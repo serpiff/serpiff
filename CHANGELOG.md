@@ -4,6 +4,23 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.11] - 2026-11-29
+
+### Added
+
+- Added voice input to the Claude chat composer. Record with the microphone button or ⌘⇧Space, and on-device Whisper turns your speech into text at the cursor. The model is downloaded the first time you use it. Choose the language (auto, English, Japanese) in the settings
+- Bots can now be woken by GitHub events: a review requested from you, CI failing or passing on your open PRs, and comments or reviews from others. Set them up from `GitHub…` in a bot row's … menu
+- A bot's memory is now tidied every day. From `Memory…` you can view and edit `SOUL.md` and the memory files, and see the tidy history and undo it
+- Bots can now look around read-only and suggest next steps. Choose how often in `Look around…`; put a suggestion into the composer to ask for it, or dismiss it
+- The settings can now be opened from Develop mode, with the gear in the header or `,`
+- Added a button (☕) to Develop's footer that keeps the Mac from idle sleep
+- Files whose language their extension does not tell, such as `go.mod`, `Makefile`, `Dockerfile`, `CMakeLists.txt` and `justfile`, are now syntax highlighted
+
+### Fixed
+
+- While a dialog (such as rewinding a conversation) was open, the App's single-key shortcuts still worked and moved the screen behind it
+- A run that ended after a bot's conversation was forgotten put an unread mark on the bot's row
+
 ## [0.4.10] - 2026-11-28
 
 ### Added
