@@ -4,6 +4,12 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.12] - 2026-11-29
+
+### Added
+
+- When Claude asks you questions (AskUserQuestion) in the Claude chat, you can now answer them in the chat. The questions appear one at a time in place of the composer; pick an option, write your own under Other, or decline to answer. A half-written message is kept, and your answers stay in the timeline
+
 ## [0.4.11] - 2026-11-29
 
 ### Added
