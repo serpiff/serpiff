@@ -4,6 +4,17 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.13] - 2026-12-01
+
+### Added
+
+- Bots can now have an avatar. Pick one of 10 glyphs on one of 8 tile colors, or use your own image (its middle square is cropped). Choose it when you create a bot or from `Edit…` in a bot row's … menu; it shows in the Bots list, the chat header and the bell list. `Rename` is now `Edit…`
+
+### Fixed
+
+- While following a pull request was paused because new commits arrived during a review, it was unclear why line comments could not be sent. The editor now says to Refresh to comment, and the `New commits` row in the ⚠ list has a `Refresh` button
+- When the base branch moved later (for example in a stacked PR), the merge-base was not recomputed and the base's changes stayed in the diff. The diff is now updated when the base moves, even if the head does not
+
 ## [0.4.12] - 2026-11-29
 
 ### Added
