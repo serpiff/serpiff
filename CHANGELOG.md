@@ -4,6 +4,17 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.15] - 2026-12-02
+
+### Changed
+
+- The Free plan's limit on new sessions (private pull requests and local branches) is back to 20 a month, up from 5. The reminder now shows every 3 sessions. The EULA moves to its 4th edition for this, so the app asks for your consent on the next launch
+- Removed the `Open in Orca` button from the header and the `Open in Orca` item from the Session menu. To develop with Claude in a worktree, use Develop mode. Opening serpiff from Orca's "Open in app" still works
+
+### Fixed
+
+- When a rebase or a merge from main changed a Viewed declaration only on the main side, the declaration got a `!`. It now stays Viewed when the pull request's side has not changed. The `from viewed` diff shows the main-side lines as context and gives their count in its header
+
 ## [0.4.14] - 2026-12-02
 
 ### Added
