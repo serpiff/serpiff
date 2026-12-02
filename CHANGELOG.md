@@ -4,6 +4,20 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.14] - 2026-12-02
+
+### Added
+
+- The app can now show Review and Develop in two separate windows at once. Open the second one from `Open Develop in New Window` / `Open Review in New Window` in the Window menu, or with the button right of the mode toggle. While both are open, each window keeps its mode, and actions that go to the other mode open in the other window. If you quit with both open, the next launch opens both again
+
+### Changed
+
+- The app's message and confirmation dialogs (update notices, confirmations such as deleting, and failures exporting the Chrome extension or of `Open at Login`) now appear inside the window instead of as OS dialogs
+
+### Fixed
+
+- A pull request merged after its head was rewritten on GitHub (Update branch, a stack rebase and so on) lost its `Merged #N` mark on the Develop worktree. The mark now stays while the worktree's head does not move
+
 ## [0.4.13] - 2026-12-01
 
 ### Added
