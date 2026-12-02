@@ -4,6 +4,20 @@ serpiffの利用者向けの変更点を、版ごとにまとめています。�
 
 [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md) | 日本語
 
+## [0.4.14] - 2026-12-02
+
+### 追加
+
+- アプリでReviewとDevelopを別々のウィンドウで同時に開けるようにしました。Windowメニューの`Open Develop in New Window`／`Open Review in New Window`か、モードの切り替えの右のボタンで開きます。2つの間はそれぞれのウィンドウのモードが固定され、もう一方のモードへ移る操作はそちらのウィンドウで開きます。2つ開いたまま終了すると、次の起動でも2つで開きます
+
+### 変更
+
+- アプリのメッセージと確認のダイアログ（更新の案内、削除などの確認、Chrome拡張の書き出しや`Open at Login`の失敗）を、OSのダイアログではなく画面の中に出すようにしました
+
+### 修正
+
+- GitHub側でheadが書き換わってから（Update branch、stackのrebaseなど）マージされたPRで、Developのワークツリーの`Merged #N`の印が外れていたのを直しました。ワークツリーのheadが動かない間は印を残します
+
 ## [0.4.13] - 2026-12-01
 
 ### 追加
