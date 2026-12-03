@@ -4,6 +4,26 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.16] - 2026-12-04
+
+### Added
+
+- You can now use Review in serpiff on your own Mac from your phone while away, over Tailscale. Reading diffs, Viewed, comments, submitting reviews, peeks and language server features all work. Turn on accepting connections with the phone button at the bottom of the left rail in Review or from "Connect from phone…" in settings, start forwarding with "Run tailscale serve" in the dialog, and pair your phone with the QR code and code from "Add a device". You can revoke paired devices from the list in the dialog. Actions that run commands on the Mac, such as Develop, chat and repository management, are not shown on the phone
+- In a browser narrower than 800px, Review now uses a layout for phones. From the "+ Open a PR" sheet you can search pull requests and create Review sessions
+- The web UI is now a PWA, so you can add it to the home screen of a phone or iPad and open it from there
+- serpiff can now notify a paired phone of review requests to you, CI failing or passing on your pull requests, and other people's comments and reviews on your pull requests. Turn it on from "⋯" → "Notifications…" on the phone and choose which events to receive. Tapping a notification opens that pull request in Review
+- Develop's chat now shows the time under messages. Your own messages are formatted as Markdown, the same as Claude's
+
+### Changed
+
+- When a peek card's header scrolls off the top, it now sticks right below the file header. While reading a long card you can see which declaration you are in and press Viewed or × where you are
+- Opening a peek no longer scrolls. On close, the original row is aligned right below the header only when it is off screen
+- Double circles (◎) on call marks whose jump target is outside the diff are now shown in blue (the info colour). Double circles for "no implementation changed" through an interface now have a faint double circle stacked behind them
+
+### Fixed
+
+- While the app showed Review and Develop in two windows, the consent screen and first-run guide, the "Opening" notice and the auto-run when creating a Viewed pattern appeared in both windows. They now appear in one window only
+
 ## [0.4.15] - 2026-12-02
 
 ### Changed
