@@ -50,7 +50,7 @@ GitHubのViewedはファイル単位ですが、serpiffではもっと細かく�
 <kbd>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/peek-dark.gif">
-  <img src="https://serpiff.com/img/readme/peek-light.gif" alt="Greet、titleCase、splitWordsをCtrl+クリックして3つのピークを入れ子に開き、それぞれをViewedにすると閉じる">
+  <img src="https://serpiff.com/img/readme/peek-light.gif" alt="Greet、titleCase、splitWordsをCmd+クリックして3つのピークを入れ子に開き、それぞれをViewedにすると閉じる">
 </picture>
 </kbd>
 
@@ -95,6 +95,28 @@ Viewedにした宣言がその後のpushで変更されると、serpiffは`!`の
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/storybook-dark.png">
   <img src="https://serpiff.com/img/readme/storybook-light.png" alt="Button.stories.tsxの差分（Primaryのargsが変更されている）と、その下に開いたStoriesパネル。PrimaryとSecondaryのベースとヘッドが並び、Button.tsxの変更ですべてのヘッドのボタンの見た目が変わっている">
+</picture>
+</kbd>
+
+### 行についてClaudeに質問
+
+行コメントの欄をQuestionのタブに切り替えると、その行（または範囲）についてローカルの`claude`に質問できます。回答は結論から始まり、行のすぐ下のカードに出ます。同じスレッドで続けて質問することもできます。ClaudeにはPull Requestのタイトルと本文、そのファイルの差分と全文を渡すので、変更についての質問の多くは差分を離れずに答えが得られます。質問と回答はserpiffの中に残り、GitHubには送られません。
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/questions-dark.png">
+  <img src="https://serpiff.com/img/readme/questions-light.png" alt="greet.goのFarewellのreturnの行で、Byeとの違いと共通化すべきかを質問し、行のすぐ下のカードにClaudeの回答が出ている">
+</picture>
+</kbd>
+
+### Claudeにレビューさせ、納得したものだけ残す
+
+Suggestionsを実行すると、ローカルの`claude`が差分をレビューします。行コメントは対象の行のすぐ下にカードで出ます。組み込みのレビューの指示では、それぞれに重要度を付けるよう頼んでいます。勝手にGitHubへ送られることはありません。Acceptすると（必要なら先に編集して）pendingのレビューに入り、Denyすると脇に除けられます（あとで戻せます）。公開されるのは、いつもどおりレビューを送信したときだけです。
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/suggestions-dark.png">
+  <img src="https://serpiff.com/img/readme/suggestions-light.png" alt="Claudeの提案が、対象の行の下にカードで出ている。カードにはそれぞれDeny、Edit、Acceptのボタンがある">
 </picture>
 </kbd>
 
