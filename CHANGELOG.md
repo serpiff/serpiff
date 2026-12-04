@@ -4,6 +4,19 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.17] - 2026-12-04
+
+### Added
+
+- You can now use Develop from your phone while away. Read the Claude conversations in the worktrees running on your Mac and ask for more (send, Stop, permission cards, new conversations, switching conversations, choosing the model, mode and effort). You can also read Changes. Any device paired after turning on connections from your phone can use it, with no separate setting. The terminal, creating and deleting worktrees, bots, attachments, voice input and rewind are not shown on the phone
+- Develop now also works on screens narrower than 800px, switching between the list, the conversation and Changes full screen
+- A button for reporting bugs and requesting features now sits on the left rail in Review and at the bottom left of the worktree list in Develop. It opens GitHub's issue form in your browser with only the serpiff version, the macOS version and how serpiff was launched filled in
+- The button that keeps your Mac awake (☕) now also appears in Review's footer and on the screen shown when a pull request's session cannot be opened
+
+### Changed
+
+- Double circles (◎) on call marks are now all shown in blue (the info colour), so they are easier to tell apart from the grey dot for not viewed. For "no changed implementations" through an interface whose declaration is outside the diff, the tooltip now says "Outside the diff"
+
 ## [0.4.16] - 2026-12-04
 
 ### Added
