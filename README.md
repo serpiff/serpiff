@@ -50,7 +50,7 @@ Ctrl+click (Cmd+click on macOS) a call to open its definition right below that l
 <kbd>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/peek-dark.gif">
-  <img src="https://serpiff.com/img/readme/peek-light.gif" alt="Ctrl+clicking Greet, titleCase and splitWords opens three nested peeks; marking each one Viewed closes it">
+  <img src="https://serpiff.com/img/readme/peek-light.gif" alt="Cmd+clicking Greet, titleCase and splitWords opens three nested peeks; marking each one Viewed closes it">
 </picture>
 </kbd>
 
@@ -95,6 +95,28 @@ When a diff includes a Storybook story file, or the component paired with one (`
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/storybook-dark.png">
   <img src="https://serpiff.com/img/readme/storybook-light.png" alt="A diff of Button.stories.tsx (Primary's args changed) with its Stories panel open below, showing Primary and Secondary base and head side by side, and every head button restyled by a Button.tsx change">
+</picture>
+</kbd>
+
+### Ask Claude about a line
+
+Switch a line comment box to the Question tab to ask your local `claude` about that line or range. The answer shows up in a card right below the line, starting with the conclusion, and you can keep asking follow-ups in the same thread. Claude gets the pull request's title and description plus the file's diff and full text, so most questions about a change get answered without leaving the diff. Questions and answers stay in serpiff and are never posted to GitHub.
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/questions-dark.png">
+  <img src="https://serpiff.com/img/readme/questions-light.png" alt="A question asked on Farewell's return line in greet.go, how it differs from Bye and whether the two should share code, with Claude's answer in a card right below the line">
+</picture>
+</kbd>
+
+### Let Claude review, then keep what you agree with
+
+Run Suggestions and your local `claude` reviews the diff. Its line comments appear as cards right below the lines they are about, and the built-in review prompts ask Claude to tag each one with how much it matters. Nothing goes to GitHub on its own. Accept a suggestion to add it to your pending review (edit it first if you like), or Deny it to set it aside (you can restore it later). As always, the review is published only when you submit it.
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/suggestions-dark.png">
+  <img src="https://serpiff.com/img/readme/suggestions-light.png" alt="Claude's suggestions shown as cards below the lines they are about, each with Deny, Edit and Accept buttons">
 </picture>
 </kbd>
 
