@@ -120,6 +120,17 @@ Run Suggestions and your local `claude` reviews the diff. Its line comments appe
 </picture>
 </kbd>
 
+### Go from review to fix with Claude
+
+Found something to fix while reviewing? Press Open in Develop in the Review header (the button with the D), and serpiff switches to Develop mode and opens the worktree on the pull request's branch. If there is none yet, the New worktree dialog opens with the pull request filled in, so creating one takes a single click. Tell Claude what to change in the chat in the middle, and it edits the files in that worktree. You can also create a worktree on a new branch with New worktree (the + above the list) and give Claude its instructions there. Your worktrees are listed on the left, so you can switch between them and keep several pieces of work going.
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/develop-dark.png">
+  <img src="https://serpiff.com/img/readme/develop-light.png" alt="Develop mode with the worktrees listed on the left and a Claude chat in the middle, where Claude has changed Farewell in greet.go to reuse Bye">
+</picture>
+</kbd>
+
 ## Supported languages
 
 Files in these languages are split into declarations (sections for Markdown), each with its own Viewed checkbox. Hover docs, peeks and the Calls tree come from the language server in the table.
