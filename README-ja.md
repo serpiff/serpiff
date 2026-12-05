@@ -120,6 +120,17 @@ Suggestionsを実行すると、ローカルの`claude`が差分をレビュー�
 </picture>
 </kbd>
 
+### レビューからそのままClaudeと修正へ
+
+レビュー中に直したい点が見つかったら、Reviewのヘッダーの「Developで開く」（Dのボタン）を押します。Developモードに切り替わり、そのPull Requestのブランチのワークツリーが開きます。まだ無ければ、そのPull Requestを入れた「新しいワークツリー」のダイアログが開くので、そのまま作れます。中央のチャットでClaudeに直す内容を伝えると、そのワークツリーのファイルを編集します。一覧の「新しいワークツリー」（＋）から新しいブランチのワークツリーを作り、そこでClaudeに指示を出すこともできます。ワークツリーは左の一覧に並ぶので、切り替えながら複数の作業を進められます。
+
+<kbd>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://serpiff.com/img/readme/develop-dark.png">
+  <img src="https://serpiff.com/img/readme/develop-light.png" alt="Developモード。左にワークツリーの一覧、中央にClaudeのチャットがあり、Claudeがgreet.goのFarewellをByeを使うように直している">
+</picture>
+</kbd>
+
 ## 対応言語
 
 次の言語のファイルは宣言（Markdownではセクション）ごとに分割され、それぞれにViewedのチェックボックスが付きます。ホバーで出るドキュメント、ピーク、Callsのツリーは表の言語サーバーが提供します。
