@@ -4,6 +4,13 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.18] - 2026-12-05
+
+### Added
+
+- Terminal shells now survive app updates (Update Now). Running commands, their output (up to the last 256 KiB), the tab and split layout, and whether the terminal panel is open all carry on. Quitting with ⌘Q still stops the shells, as before
+- URLs and hyperlinks (OSC 8) in terminal output can now be opened with ⌘+click. A plain click does not open them. Full-width brackets and Japanese characters right after a URL are not treated as part of it
+
 ## [0.4.17] - 2026-12-04
 
 ### Added
