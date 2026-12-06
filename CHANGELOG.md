@@ -4,6 +4,12 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.19] - 2026-12-06
+
+### Fixed
+
+- When an old function's body was moved into a new function, or a function was deleted right after a changed one, the new function's range line could break up and short lines without a checkbox appeared on the scattered deleted rows. Rows paired as unchanged across declarations are now split into deletions and additions and grouped by declaration. As a result, moved lines show as deletions and additions, and the `+N -M` counts may differ from GitHub
+
 ## [0.4.18] - 2026-12-05
 
 ### Added
