@@ -4,6 +4,16 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.20] - 2026-12-09
+
+### Added
+
+- The worktree list in Develop can now be folded per repository by clicking the repository heading. Folded repositories stay folded after restarting the app. A folded heading shows the number of worktrees and Claude's most urgent mark (waiting for permission, bell, responding). A repository opens automatically when you start creating a worktree in it, bring in an existing worktree, or open one from outside
+
+### Fixed
+
+- After a declaration was marked Viewed, deleting a declaration the pull request had not changed in a later push left it Viewed. Declarations removed from head now lose Viewed and open. Viewed marks set before this version on declarations that were not in head are cleared once on the next push
+
 ## [0.4.19] - 2026-12-06
 
 ### Fixed
