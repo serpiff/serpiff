@@ -4,6 +4,16 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.22] - 2026-12-10
+
+### Changed
+
+- The app now saves its display settings (theme, color-vision palette, diff signs, whitespace display, diff layout, hide Viewed, rendered view, rendered SVG view, ⌘Enter to send) directly in its database. A change in one window shows up in the other windows right away. Your existing settings carry over. Browsers keep saving them in the browser as before
+
+### Fixed
+
+- After switching a declaration to `from base`, marking it Viewed with a Viewed pattern, through the GitHub Viewed import or from another window made it open in `from base` again at the next change. Viewed marks from another window take effect once this window reads Changes again
+
 ## [0.4.21] - 2026-12-10
 
 ### Added
