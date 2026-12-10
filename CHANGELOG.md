@@ -4,6 +4,23 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.4.21] - 2026-12-10
+
+### Added
+
+- Claude chats now keep running across app updates (Update Now). Responses in progress, pending permission requests, unanswered AskUserQuestion prompts and background tasks carry on as they were
+- Files without declaration units (YAML, JSON, TOML, shell scripts and so on) now show the diff since they were last marked Viewed when they have changed since then. `from base` switches back to the previous view
+- In AskUserQuestion in Claude chats, pressing Enter in the Other field now does the same as Next or Answer. Confirming IME input does not trigger it
+
+### Changed
+
+- The per-declaration UI (checks per function) is now always shown. The setting that turned it off, the `{}` header button and the `d` key have been removed
+- serpiff is now less likely to use up the GitHub API rate limit. Requests for unchanged data are sent in a form that does not count against the limit, and polling pauses when the limit is close
+
+### Fixed
+
+- In the default-branch row in Develop, switching the clone to another branch did not show the PR mark for that branch
+
 ## [0.4.20] - 2026-12-09
 
 ### Added
