@@ -4,6 +4,14 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.0] - 2026-12-12
+
+### Changed
+
+- serpiff is now completely free. The Free/Paid split, the monthly limit of 20, the purchase prompts and the license key are gone, and serpiff no longer talks to Polar. The window title is always `serpiff`, and the footer's `Free · N/20`, the `serpiff ▸ License` menu item and `Help ▸ Legal Notice` have been removed. A stored license key is deleted at startup
+- The License Agreement is now in its 5th edition and the Privacy Policy in its 4th. You are asked to agree again the first time you start the app after updating
+- The Reviewers request dialog and the Details dialogs Add assignees, Add labels and Add to projects now apply the checked items even when closed without the submit button (✕, Escape or a click on the backdrop). Enter now means "decide and close", and checks are toggled with Space or a click
+
 ## [0.4.22] - 2026-12-10
 
 ### Changed
