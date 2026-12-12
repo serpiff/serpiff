@@ -4,6 +4,14 @@ serpiffの利用者向けの変更点を、版ごとにまとめています。�
 
 [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md) | 日本語
 
+## [0.5.0] - 2026-12-12
+
+### 変更
+
+- serpiffを完全に無料にしました。Free/Paidの区別、月20回の上限、購入の案内、ライセンスキーは無くなり、Polarとの通信もしません。窓の題は常に`serpiff`になり、フッターの`Free · N/20`、メニューの`serpiff ▸ License`と`Help ▸ Legal Notice`は無くなりました。保存していたライセンスキーは起動時に消します
+- 使用許諾契約を第5版、プライバシーポリシーを第4版に改めました。更新後の初回の起動で、改めて同意を求めます
+- Reviewersの依頼と、DetailsのAdd assignees、Add labels、Add to projectsのダイアログで、送信ボタンを押さずに閉じても（✕、Escape、背景のクリック）チェックした項目を反映するようにしました。Enterは「決めて閉じる」になり、チェックの切り替えはSpaceとクリックで行います
+
 ## [0.4.22] - 2026-12-10
 
 ### 変更
