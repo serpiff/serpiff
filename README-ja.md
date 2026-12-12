@@ -173,8 +173,7 @@ GitHubのPull Requestのページで、ツールバーのボタンか、ヘッ�
 
 ## 問い合わせ
 
-使い方や不具合の問い合わせはsupport@serpiff.comで受け付けますが、サポートは約束しておらず（[使用許諾契約書](https://serpiff.com/legal/eula)第10条）、答えるかどうかは提供者の判断によります。解約・返金と個人情報に関する請求は、使用許諾契約書とプライバシーポリシーのとおりに扱います。
+使い方や不具合の問い合わせはsupport@serpiff.comで受け付けますが、サポートは約束しておらず（[使用許諾契約書](https://serpiff.com/legal/eula)第10条）、答えるかどうかは提供者の判断によります。個人情報に関する請求は、プライバシーポリシーのとおりに扱います。
 
 - [使用許諾契約書](https://serpiff.com/legal/eula)
 - [プライバシーポリシー](https://serpiff.com/legal/privacy)
-- [特定商取引法に基づく表記](https://serpiff.com/legal/tokushoho)
