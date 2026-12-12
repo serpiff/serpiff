@@ -173,8 +173,7 @@ On a GitHub pull request page, you can open that pull request in serpiff from th
 
 ## Contact
 
-You can send questions and bug reports to support@serpiff.com. Support is not promised ([License Agreement (Japanese)](https://serpiff.com/legal/eula), Article 10), and whether to reply is up to the provider. Requests about cancellation, refunds and personal information are handled as the License Agreement and the Privacy Policy provide.
+You can send questions and bug reports to support@serpiff.com. Support is not promised ([License Agreement (Japanese)](https://serpiff.com/legal/eula), Article 10), and whether to reply is up to the provider. Requests about personal information are handled as the Privacy Policy provides.
 
 - [License Agreement (Japanese)](https://serpiff.com/legal/eula)
 - [Privacy Policy (Japanese)](https://serpiff.com/legal/privacy)
-- [Legal Notice (Japanese)](https://serpiff.com/legal/tokushoho)
