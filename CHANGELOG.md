@@ -4,6 +4,26 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.1] - 2026-12-13
+
+### Added
+
+- The Develop list now shows repositories and worktrees as cards. You can reorder them by dragging or with ⌥↑/⌥↓, and the order is saved. `serp worktree list` follows the same order
+- Develop's Changes has a new `Files` range. You can open and read every file in the worktree from a tree, including files that are not in the diff
+- You can write "notes for Claude" on lines of Develop's diffs and full files. The `Send to Claude` button in the band sends the collected notes to the selected chat as one message. A note shows `Lines changed` when its lines change after you wrote it
+- The sidebar and Develop's right-hand menu can now be resized while they are shown overlapping (as a card)
+
+### Changed
+
+- The minimum width of Develop's chat is now 400px instead of 480px. When the center is narrow, the band's notes and buttons wrap onto a second line
+- Choosing a range in Develop's band, or switching to Changes, now switches the right-hand menu to the Files section even when another section (such as Calls) is open
+- The License Agreement is now in its 6th edition and the Privacy Policy in its 5th, fixing wording left over from making serpiff free. You are asked to agree again the first time you start the app after updating
+
+### Fixed
+
+- When an unsent note draft could not be shown on the current screen, the `+` on other lines did nothing. The band now shows a line about it, with `Show` to go to where it was written and `Discard` to throw it away
+- Full-file notes on files whose declarations can't be read (such as a Makefile) were always marked `Lines changed` in the list, even when the lines had not changed
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed
