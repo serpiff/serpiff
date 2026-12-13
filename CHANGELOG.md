@@ -4,6 +4,21 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.2] - 2026-12-13
+
+### Added
+
+- The top of the Develop list has a new `Chats` section. You can casually start and throw away Claude chats that belong to no repository with `+`. A chat is named from its first message, and the row's "…" menu has `Rename`, `Open folder` and `Delete`. Each chat runs in `~/serpiff/chats/<number>/` and starts with the `Opus` model, `Manual` mode and `Medium` effort
+- The `Chats`, `Bots` and worktree sections of the Develop list can now be folded by their headings. While a section is folded, its heading shows the count and the strongest mark
+
+### Changed
+
+- The bottom left of the Develop list now shows the button for connecting from a phone to the right of the feedback button
+
+### Fixed
+
+- When Develop was open in two browser tabs, creating a bot or chat in one tab cleared the selection in both tabs
+
 ## [0.5.1] - 2026-12-13
 
 ### Added
