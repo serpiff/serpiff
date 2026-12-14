@@ -4,6 +4,17 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.3] - 2026-12-14
+
+### Added
+
+- The sidebar's Files tree has a new input for filtering by path. It also matches directory names and the old path of renamed files. `/` moves to the input, Enter goes to the first match, and Esc clears it
+
+### Fixed
+
+- Opening a PR that changes more than 1,000 files no longer freezes the screen for a long time on every action
+- Right after a fast scroll stopped, a file that finished loading could change height and shift the content below it
+
 ## [0.5.2] - 2026-12-13
 
 ### Added
