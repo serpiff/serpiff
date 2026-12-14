@@ -4,6 +4,12 @@ serpiffの利用者向けの変更点を、版ごとにまとめています。�
 
 [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md) | 日本語
 
+## [0.5.4] - 2026-12-14
+
+### 修正
+
+- serpiffのチャットで、Claude in Chromeがつながらず、Chromeを操作するツールが使えなかったのを直しました
+
 ## [0.5.3] - 2026-12-14
 
 ### 追加
