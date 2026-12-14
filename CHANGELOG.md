@@ -4,6 +4,12 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.4] - 2026-12-14
+
+### Fixed
+
+- Claude in Chrome now connects in serpiff's chats, so Claude can use the tools that operate Chrome
+
 ## [0.5.3] - 2026-12-14
 
 ### Added
