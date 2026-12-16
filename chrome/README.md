@@ -26,29 +26,25 @@ GitHub moves between pages without reloading; the extension follows those moves.
 
 ## Requirements
 
-- serpiff 0.3.10 or later: the bundled serpiff app (the `.app`), which carries this extension and registers the `serpiff://` URL scheme.
+- serpiff 0.3.10 or later: the bundled serpiff app (the `.app`), which registers the `serpiff://` URL scheme.
+  The D button needs 0.4.5 or later; older versions open the pull request in Review.
   If serpiff is not running, macOS starts it. `serpiffd serve` and the `app:dev` build do not receive the scheme.
 - The pull request's repository must already be registered in serpiff.
 
 ## Install
 
-The extension is not on the Chrome Web Store. The serpiff app bundles it and writes it to
-`~/.local/share/serpiff/chrome-extension/` on every launch. See <https://serpiff.com/en/#chrome> as well.
+If you loaded the extension from a folder before ("Load unpacked"), remove that one in `chrome://extensions` first. The
+IDs differ, so having both shows the buttons twice. Older versions of the serpiff app still show the steps for loading
+the folder; you do not need them.
 
-1. Launch serpiff once.
-2. Open `chrome://extensions` and turn on Developer mode.
-3. In serpiff, choose Help > "Show Chrome Extension in Finder", then click "Load unpacked" in Chrome and select that
-   folder. The folder is inside the hidden `.local` folder, so drag it from Finder into the dialog, or paste its path
-   with ⌘⇧G.
-4. Open a GitHub pull request and click the serpiff button in the toolbar (pin it from the puzzle-piece menu).
+1. Open [serpiff on the Chrome Web Store](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj) and click "Add to Chrome".
+2. Open a GitHub pull request and click the serpiff button in the toolbar (pin it from the puzzle-piece menu).
 
-After installing or reloading the extension, reload any GitHub tabs that are already open.
+After installing the extension, reload any GitHub tabs that are already open. Chrome updates it automatically.
 
-To update, update serpiff (it rewrites the folder on launch), then click the reload button (↻) on serpiff's card in
-`chrome://extensions`. Do not move the folder; Chrome reads it from there.
-
-If you installed the Chrome Web Store version, remove it before loading this one. The IDs differ, so having both shows
-the button twice.
+The serpiff app keeps writing the extension to `~/.local/share/serpiff/chrome-extension/` on every launch, for those who
+still use the folder. To update that one, update serpiff, then click the reload button (↻) on serpiff's card in
+`chrome://extensions`.
 
 The page button opens `serpiff://` from github.com, so Chrome asks per site whether to open serpiff, and you can
 choose "Always allow". The toolbar button opens it from the extension instead, so Chrome may ask in a different way

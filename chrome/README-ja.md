@@ -16,23 +16,19 @@ GitHubはページを読み込み直さずに移動します。拡張はその�
 
 ## 必要なもの
 
-- serpiff 0.3.10以降。この拡張を内蔵し、`serpiff://`のURLスキームを登録する、アプリのserpiff（`.app`）が必要です。serpiffが起動していなければmacOSが起動します。`serpiffd serve`と`app:dev`のビルドはこのスキームを受け取りません。
+- serpiff 0.3.10以降。`serpiff://`のURLスキームを登録する、アプリのserpiff（`.app`）が必要です。Dのボタンには0.4.5以降が必要で、それより古い版ではReviewで開きます。serpiffが起動していなければmacOSが起動します。`serpiffd serve`と`app:dev`のビルドはこのスキームを受け取りません。
 - Pull Requestのリポジトリが、あらかじめserpiffに登録されていること。
 
 ## インストール
 
-この拡張はChromeウェブストアでは配布していません。serpiffのアプリが拡張を内蔵していて、起動のたびに`~/.local/share/serpiff/chrome-extension/`へ書き出します。[serpiff.com](https://serpiff.com/#chrome)にも同じ手順があります。
+以前にフォルダーから（「パッケージ化されていない拡張機能を読み込む」で）入れた版がある場合は、先に`chrome://extensions`でそれを削除してください。IDが違うので、両方あるとボタンが二重に出ます。古い版のserpiffのアプリにはフォルダーを読み込む手順が出ますが、その手順は要りません。
 
-1. serpiffを一度起動します。
-2. `chrome://extensions`を開き、デベロッパーモードをオンにします。
-3. serpiffのメニューの「ヘルプ」→「Chrome拡張をFinderで表示」を選び、Chromeで「パッケージ化されていない拡張機能を読み込む」を選んでそのフォルダーを指定します。フォルダーは隠しフォルダーの`.local`の中にあるので、Finderからダイアログにドラッグするか、パスを⌘⇧Gで貼ってください。
-4. GitHubのPull Requestを開き、ツールバーのserpiffのボタンをクリックします（パズルのピースのメニューからピン留めできます）。
+1. [Chromeウェブストアのserpiffのページ](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj)を開き、「Chromeに追加」をクリックします。
+2. GitHubのPull Requestを開き、ツールバーのserpiffのボタンをクリックします（パズルのピースのメニューからピン留めできます）。
 
-拡張をインストールしたり読み込み直したりしたら、すでに開いているGitHubのタブを再読み込みしてください。
+拡張を入れたら、すでに開いているGitHubのタブを再読み込みしてください。更新はChromeが自動で行います。
 
-更新するには、serpiffを更新し（起動のときにフォルダーを書き直します）、`chrome://extensions`でserpiffの再読み込みボタン（↻）をクリックします。フォルダーは動かさないでください（Chromeはそこから読みます）。
-
-Chromeウェブストアの版を入れていた場合は、この版を読み込む前に削除してください。IDが違うので、両方あるとボタンが2つ出ます。
+フォルダーの版を使い続けている人のために、serpiffのアプリは起動のたびに`~/.local/share/serpiff/chrome-extension/`へ拡張を書き出します。フォルダーの版を更新するには、serpiffを更新し、`chrome://extensions`でserpiffの再読み込みボタン（↻）をクリックします。
 
 ページ上のボタンはgithub.comから`serpiff://`を開くので、Chromeはサイトごとにserpiffを開くかを尋ねます。「常に許可」を選べます。ツールバーのボタンは拡張から開くので、Chromeの尋ね方が違う場合があります（毎回尋ねられるかもしれません）。尋ねられたら許可してください。
 
