@@ -169,7 +169,7 @@ marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選
 
 ## Chrome拡張
 
-GitHubのPull Requestのページで、ツールバーのボタンか、ヘッダーのR（Review）とD（Develop）のボタン（Pull Requestの一覧では各行の右端のボタン）から、そのPull Requestをserpiffで開けます。serpiff 0.3.10以降が必要です。serpiffのアプリは起動のたびに拡張をフォルダーに書き出します。serpiffのメニューの「ヘルプ」→「Chrome拡張をFinderで表示」でそのフォルダーを出し、`chrome://extensions`でデベロッパーモードをオンにして「パッケージ化されていない拡張機能を読み込む」で読み込みます。手順は[serpiff.com](https://serpiff.com/#chrome)にあり、ソースはこのリポジトリの`chrome/`として公開しています。詳しくは[`chrome/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README-ja.md)をご覧ください。
+GitHubのPull Requestのページで、ツールバーのボタンか、ヘッダーのR（Review）とD（Develop）のボタン（Pull Requestの一覧では各行の右端のボタン）から、そのPull Requestをserpiffで開けます。serpiff 0.3.10以降が必要です（Dは0.4.5以降。それより古い版ではReviewで開きます）。[Chromeウェブストア](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj)から入れてください。以前にフォルダーから読み込んだ版がある場合は、先に`chrome://extensions`で削除してください。ソースはこのリポジトリの`chrome/`として公開しています。詳しくは[`chrome/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README-ja.md)をご覧ください。
 
 ## 問い合わせ
 
