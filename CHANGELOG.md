@@ -4,6 +4,22 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.5] - 2026-12-17
+
+### Added
+
+- You can now write comments and questions on the lines of a peek card, just like in the diff itself. In cards for files that are part of the diff, `+` appears on changed lines and the 3 lines around them. Selecting multiple lines and Suggest change work too, and comments and questions already on those lines appear inside the card. If you close a card with an unfinished draft, the draft moves to the same line in the diff
+- The bottom left of the Develop list now also has the Chrome extension button (the puzzle piece)
+
+### Changed
+
+- The Chrome extension can now be installed from the Chrome Web Store. The puzzle-piece button and Help > Chrome Extension open its store page. If you loaded the extension from a folder before, remove that one in `chrome://extensions` first (keeping both shows the buttons twice)
+- In Japanese, the checkbox in the dialog shown after approving now says "delete the session" instead of "also delete the session"
+
+### Fixed
+
+- When opening from the Chrome extension and elsewhere, loading displays such as `Opening…` and `Loading session…` no longer appear in the mode that is not being opened
+
 ## [0.5.4] - 2026-12-14
 
 ### Fixed
