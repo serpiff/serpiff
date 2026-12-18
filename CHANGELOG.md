@@ -4,6 +4,30 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.6] - 2026-12-18
+
+### Added
+
+- Added the Orca plugin "serpiff Review for Orca". It opens the workspace you are viewing in Orca as a serpiff Review in an Orca browser tab. See the README in `integrations/orca` in the repository for how to install it
+- Added `serp session url <target>`. It prints the URL that opens a session in the browser (`--review-only` shows only Review). The URL may contain serpiff's access token, so do not share it
+- Running `serp` with `SERPIFF_START_HIDDEN=1` now starts the serpiff app without showing a window
+
+### Fixed
+
+- While the OS considered itself offline, loading file diffs and other data stayed stuck, and writes such as comments stayed sending. serpiff runs on this Mac, so it now fetches and writes regardless of what the OS says
+- When the thread or comment you were replying to or editing disappeared on a refetch, or when you folded the file or hid it with `h`, the draft's editor vanished from the screen and other `+` buttons stopped working. Drafts in files renamed to a distant place now show too
+- If the editor was hidden or rebuilt while sending, or you moved to Commits or another session, the error of a failed send could be missing, a successful send could leave the draft behind so it could be sent again, or the result could apply to another session's draft. Sends in the Conversation panel are fixed the same way
+- If a reply or edit editor was rebuilt while you were typing, the focus could be lost and the following keys could act as shortcuts
+- The draft's editor was not shown while the diff since last Viewed was loading
+- When the head moved while the Develop diff was open, the draft kept in Review was not marked as refreshed by the head move
+- While moving to a draft after `+` and similar actions, scrolling yourself could still be pulled back afterwards
+- If another window switched or closed the Review session while you were in Develop mode, the previous session's view and dialogs remained when you returned to Review
+- When the Develop diff showed the same session as Review, returning to Review did not tell you the head had moved
+- Moving to Develop while Party Snake played after approving showed the question about closing the session on the Develop screen
+- The confirmation for a PR action (Close and others) in the Details panel stayed open when an open request from the CLI arrived
+- When the app was started without a window, such as at login, and consent was needed, the consent screen stayed hidden
+- In Unified on the narrow Review-only view, Shift+clicking a context line in the single line-number column reselected one line on the right instead of extending the left selection
+
 ## [0.5.5] - 2026-12-17
 
 ### Added
