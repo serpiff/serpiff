@@ -171,6 +171,10 @@ When asked whether to add the marketplace, answer `y`, then choose a scope. For 
 
 On a GitHub pull request page, you can open that pull request in serpiff from the toolbar button or from the R (Review) and D (Develop) buttons in the header (on pull request lists, the buttons at the right end of each row). It needs serpiff 0.3.10 or later (0.4.5 or later for D; older versions open in Review). Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj). If you loaded the extension from a folder before, remove that one in `chrome://extensions` first. The source is published as `chrome/` in this repository. For more, see [`chrome/README.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README.md).
 
+## Orca plugin
+
+From Orca's command palette or status bar, you can open the workspace you are viewing as a serpiff Review in an Orca browser tab, beside the terminal. It needs serpiff 0.5.6 or later. Install it from Orca's community catalog (`serpiff.serpiff`) or with `orca plugin install serpiff/orca-plugin`. For more, see the README of [serpiff/orca-plugin](https://github.com/serpiff/orca-plugin).
+
 ## Contact
 
 You can send questions and bug reports to support@serpiff.com. Support is not promised ([License Agreement (Japanese)](https://serpiff.com/legal/eula), Article 10), and whether to reply is up to the provider. Requests about personal information are handled as the Privacy Policy provides.
