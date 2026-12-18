@@ -171,6 +171,10 @@ marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選
 
 GitHubのPull Requestのページで、ツールバーのボタンか、ヘッダーのR（Review）とD（Develop）のボタン（Pull Requestの一覧では各行の右端のボタン）から、そのPull Requestをserpiffで開けます。serpiff 0.3.10以降が必要です（Dは0.4.5以降。それより古い版ではReviewで開きます）。[Chromeウェブストア](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj)から入れてください。以前にフォルダーから読み込んだ版がある場合は、先に`chrome://extensions`で削除してください。ソースはこのリポジトリの`chrome/`として公開しています。詳しくは[`chrome/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README-ja.md)をご覧ください。
 
+## Orcaのプラグイン
+
+Orcaのコマンドパレットかステータスバーから、Orcaで見ているワークスペースを、ターミナルの横のOrcaのブラウザのタブに、serpiffのReviewとして開けます。serpiff 0.5.6以降が必要です。Orcaのコミュニティカタログ（`serpiff.serpiff`）か、`orca plugin install serpiff/orca-plugin`で入れてください。詳しくは[serpiff/orca-plugin](https://github.com/serpiff/orca-plugin)のREADMEをご覧ください。
+
 ## 問い合わせ
 
 使い方や不具合の問い合わせはsupport@serpiff.comで受け付けますが、サポートは約束しておらず（[使用許諾契約書](https://serpiff.com/legal/eula)第10条）、答えるかどうかは提供者の判断によります。個人情報に関する請求は、プライバシーポリシーのとおりに扱います。
