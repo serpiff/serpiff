@@ -4,6 +4,12 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.5.7] - 2026-12-19
+
+### Fixed
+
+- In the app launched from Finder, the Tailscale row of the dialog for connecting from a phone showed the error "could not read the output of tailscale status" and could not read Tailscale's state. Reading Tailscale's state and running and stopping serve now work from the app too. When Tailscale's output cannot be read, the error message includes the head of that output
+
 ## [0.5.6] - 2026-12-18
 
 ### Added
