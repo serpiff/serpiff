@@ -173,7 +173,7 @@ On a GitHub pull request page, you can open that pull request in serpiff from th
 
 ## Orca plugin
 
-From Orca's command palette or status bar, you can open the workspace you are viewing as a serpiff Review in an Orca browser tab, beside the terminal. It needs serpiff 0.5.6 or later. Install it from Orca's community catalog (`serpiff.serpiff`) or with `orca plugin install serpiff/orca-plugin`. For more, see the README of [serpiff/orca-plugin](https://github.com/serpiff/orca-plugin).
+From Orca's command palette or status bar, you can open the workspace you are viewing as a serpiff Review in an Orca browser tab, beside the terminal. It needs serpiff 0.5.6 or later. Orca does not come with the community catalog, so add it once (Settings, Plugins, Add marketplace, URL `https://github.com/stablyai/orca-community-plugins.git`, Ref `main`) then search for `serpiff` and install it (page: [orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)). Or install without the catalog with `orca plugin install serpiff/orca-plugin`. For more, see the README of [serpiff/orca-plugin](https://github.com/serpiff/orca-plugin).
 
 ## Contact
 
