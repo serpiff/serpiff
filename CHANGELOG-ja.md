@@ -4,6 +4,12 @@ serpiffの利用者向けの変更点を、版ごとにまとめています。�
 
 [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md) | 日本語
 
+## [0.5.7] - 2026-12-19
+
+### 修正
+
+- Finderから起動したアプリで、スマホからの接続のダイアログのTailscaleの行が「could not read the output of tailscale status」のエラーになり、Tailscaleの状態を読めなかったのを直しました。Tailscaleの状態の読み取りとserveの実行・停止が、アプリからも動きます。Tailscaleの出力を読めなかったときは、その出力の先頭をエラー文に出します
+
 ## [0.5.6] - 2026-12-18
 
 ### 追加
