@@ -173,7 +173,7 @@ GitHubのPull Requestのページで、ツールバーのボタンか、ヘッ�
 
 ## Orcaのプラグイン
 
-Orcaのコマンドパレットかステータスバーから、Orcaで見ているワークスペースを、ターミナルの横のOrcaのブラウザのタブに、serpiffのReviewとして開けます。serpiff 0.5.6以降が必要です。Orcaのコミュニティカタログ（`serpiff.serpiff`）か、`orca plugin install serpiff/orca-plugin`で入れてください。詳しくは[serpiff/orca-plugin](https://github.com/serpiff/orca-plugin)のREADMEをご覧ください。
+Orcaのコマンドパレットかステータスバーから、Orcaで見ているワークスペースを、ターミナルの横のOrcaのブラウザのタブに、serpiffのReviewとして開けます。serpiff 0.5.6以降が必要です。Orcaには最初はコミュニティカタログが入っていないので、一度だけ足して（設定のPlugins、Add marketplace、URLは`https://github.com/stablyai/orca-community-plugins.git`、Refは`main`）、`serpiff`を検索して入れてください（ページは[orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)）。カタログを使わず、`orca plugin install serpiff/orca-plugin`で入れることもできます。詳しくは[serpiff/orca-plugin](https://github.com/serpiff/orca-plugin)のREADMEをご覧ください。
 
 ## 問い合わせ
 
