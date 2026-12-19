@@ -1,0 +1,181 @@
+/* The two Viewed-by-pattern dialogs (Issue #773, docs/design.md §40 「画面」); the chrome is `Dialog`'s (§48). */
+
+/* The layout of the frame's content (the box itself is `Dialog`'s): a column whose list gives way
+ * when the window is short. */
+.dialog {
+  display: flex;
+  flex-direction: column;
+}
+.dialog > * {
+  flex-shrink: 0;
+}
+
+.dialog > .list {
+  flex-shrink: 1;
+  min-height: 48px;
+}
+/* Two rows or fewer are shorter than the 48px floor above, which would leave blank space under
+ * them: they do not shrink and take their content's height. Placed after `.dialog > .list`
+ * (same specificity) so it wins. */
+.dialog > .listFew {
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.summaryRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.summary {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin: 6px 0;
+  font-size: 12.5px;
+}
+.lineMuted {
+  color: var(--text-muted);
+  background: var(--panel-bg);
+}
+.lineDanger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* A section's heading: a plain label (`Will be marked viewed`) or the toggle of the folded one. */
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  margin-top: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+button.sectionHead {
+  cursor: pointer;
+}
+button.sectionHead:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+/* Scrolls inside itself, and gives way to the buttons: with both lists long they shrink
+ * together (`.dialog > .list` beats `.dialog > *`) and the buttons stay in view. */
+.list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.list[hidden] {
+  display: none;
+}
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+.badge {
+  width: 1ch;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.badgeA {
+  color: var(--added);
+}
+.badgeM,
+.badgeR {
+  color: var(--modified);
+}
+.badgeD {
+  color: var(--removed);
+}
+.changed {
+  width: 1ch;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--modified);
+}
+.path {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+}
+.label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.matches {
+  margin: 6px 0 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.actions {
+  margin-top: 14px;
+}
+/* The count on the confirmation's `Apply` (`Apply ❹`): a filled circle, widening into a pill for
+ * more digits. */
+.countBadge {
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}

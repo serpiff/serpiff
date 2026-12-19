@@ -1,0 +1,37 @@
+/* Same centering trick as FileTree's `.badge` (FileTree.module.css): a bold
+ * monospace glyph's ink isn't necessarily centered within its own font's
+ * line-height box, so `display: flex` + `line-height: 1` center it exactly
+ * rather than relying on `text-align: center` alone. */
+.badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  width: 12px;
+  flex-shrink: 0;
+}
+
+/* `size="tree"` (`DeclStatusBadge.tsx`) — matches FileTree's per-file
+ * `.badge` box (FileTree.module.css) so the letter sits the same distance
+ * from the cursor bar on both rows. Source order alone makes this win over
+ * `.badge` above (same specificity, both in this one file), unlike the
+ * cross-module override class this replaced. */
+.tree {
+  width: 14px;
+  font-size: 10px;
+}
+
+.added {
+  color: var(--added);
+}
+
+.modified {
+  color: var(--modified);
+}
+
+.deleted {
+  color: var(--removed);
+}

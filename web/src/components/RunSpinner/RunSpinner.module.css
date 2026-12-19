@@ -1,0 +1,19 @@
+.spin {
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--border);
+  border-top-color: var(--ai);
+  border-radius: 50%;
+  animation: runSpinnerSpin 0.8s linear infinite;
+}
+@keyframes runSpinnerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

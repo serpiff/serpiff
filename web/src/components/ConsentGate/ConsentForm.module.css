@@ -1,0 +1,75 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.changed {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  font-size: 13px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: 4px;
+}
+
+.note {
+  composes: muted lg from '../../styles/text.module.css';
+  margin: 0;
+}
+
+/* The tabs and the text in one grey frame (docs/design.md §22 「同意画面の見た目」): the text's own
+ * box sits 8px inside it on every side, the tab row starts 8px in so the first tab's left line
+ * lines up with the text box's, and the selected tab shares the text box's ground and runs over
+ * its top edge (no line under the tab, no line along the text box's top). */
+.frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.tabs {
+  padding: 8px 8px 0;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 8px 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 6px 6px;
+  background: var(--bg);
+}
+
+/* 号 (`- (1) …`, docs/design.md §22 「文書と版」): the text numbers them itself, so no bullet, and a
+ * wrapped line hangs after the `(1) `; the ones inside a 項 stay indented under it. `.body.body`
+ * (0,2,1) outweighs Markdown's `.html :is(ul, ol)` (0,1,1) whatever the import order; `.html` here
+ * would be this module's own hashed class, not Markdown's. */
+.body.body ul {
+  list-style: none;
+  padding-left: 0;
+}
+.body.body ul > li {
+  padding-left: 2em;
+  text-indent: -2em;
+}
+.body.body li > ul {
+  padding-left: 1.4em;
+}
+
+.error {
+  composes: danger lg from '../../styles/text.module.css';
+  margin: 0;
+}
+

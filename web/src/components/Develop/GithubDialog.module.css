@@ -1,0 +1,74 @@
+/* The GitHub dialog of a bot (docs/design.md §81). The body is BotDialog.module.css's. */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.repos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0 22px;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.repoHint {
+  composes: muted sm from '../../styles/text.module.css';
+  margin: 0;
+}
+
+.repoHintWarn {
+  composes: sm from '../../styles/text.module.css';
+  color: var(--warn);
+  margin: 0;
+}
+
+.notice {
+  composes: muted from '../../styles/text.module.css';
+  margin: 0;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.checked {
+  composes: muted sm from '../../styles/text.module.css';
+  margin: 0;
+}
+
+.error {
+  composes: sm from '../../styles/text.module.css';
+  color: var(--warn);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}

@@ -1,0 +1,170 @@
+/* The detail dialog's Log (Issue #427 stage 4, docs/design.md §29 "ログ"). `.log` is its own
+ * fixed-height scroll area (the dialog's body scrolls too); rows are absolutely placed by the
+ * virtual list, never wrap, and the area scrolls sideways for a long one. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.note {
+  composes: muted md from '../../styles/text.module.css';
+  overflow-wrap: anywhere;
+}
+.loadError {
+  composes: danger from '../../styles/text.module.css';
+}
+.hint {
+  composes: faint sm from '../../styles/text.module.css';
+  margin-top: 4px;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
+}
+
+/* The 16 ANSI colours. `--danger` / `--ok` / `--warn` / `--info` are the app's own tones; the
+ * rest are chosen to read on the page background in each theme (black and white are swapped to
+ * greys, since a literal black on dark or white on light would vanish). The dark set hangs off
+ * `index.css`'s `data-theme` the way the tokens do. */
+.log {
+  --c-black: #24292f;
+  --c-red: var(--danger);
+  --c-green: var(--ok);
+  --c-yellow: var(--warn);
+  --c-blue: var(--info);
+  --c-magenta: #8250df;
+  --c-cyan: #1b7c83;
+  --c-white: #6e7781;
+  --c-bright-black: #57606a;
+  --c-bright-red: #a40e26;
+  --c-bright-green: #116329;
+  --c-bright-yellow: #7d4e00;
+  --c-bright-blue: #0550ae;
+  --c-bright-magenta: #6639ba;
+  --c-bright-cyan: #0e6a72;
+  --c-bright-white: #818b98;
+
+  height: 60vh;
+  min-height: 240px;
+  overflow: auto;
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+:global(:root[data-theme='dark']) .log {
+  --c-black: #6e7681;
+  --c-magenta: #bc8cff;
+  --c-cyan: #56d4dd;
+  --c-white: #c9d1d9;
+  --c-bright-black: #8b949e;
+  --c-bright-red: #ff7b72;
+  --c-bright-green: #56d364;
+  --c-bright-yellow: #e3b341;
+  --c-bright-blue: #79c0ff;
+  --c-bright-magenta: #d2a8ff;
+  --c-bright-cyan: #76e3ea;
+  --c-bright-white: #f0f6fc;
+}
+.log:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.inner {
+  position: relative;
+  min-width: 100%;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: baseline;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  padding: 0 8px 0 0;
+  white-space: pre;
+  color: var(--text);
+}
+.gutter {
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+  font-weight: 700;
+}
+.inGroup {
+  padding-left: 14px;
+}
+
+.groupRow {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-weight: 600;
+}
+.groupRow:hover {
+  background: var(--hover-bg);
+}
+
+.command {
+  color: var(--text-faint);
+}
+.error {
+  background: var(--danger-bg);
+}
+.warning {
+  background: var(--warn-bg);
+}
+.notice {
+  background: var(--info-bg);
+}
+.row.error .gutter {
+  color: var(--danger);
+}
+.row.warning .gutter {
+  color: var(--warn);
+}
+.row.notice .gutter {
+  color: var(--info);
+}
+
+.bold {
+  font-weight: 700;
+}
+.fg-black { color: var(--c-black); }
+.fg-red { color: var(--c-red); }
+.fg-green { color: var(--c-green); }
+.fg-yellow { color: var(--c-yellow); }
+.fg-blue { color: var(--c-blue); }
+.fg-magenta { color: var(--c-magenta); }
+.fg-cyan { color: var(--c-cyan); }
+.fg-white { color: var(--c-white); }
+.fg-bright-black { color: var(--c-bright-black); }
+.fg-bright-red { color: var(--c-bright-red); }
+.fg-bright-green { color: var(--c-bright-green); }
+.fg-bright-yellow { color: var(--c-bright-yellow); }
+.fg-bright-blue { color: var(--c-bright-blue); }
+.fg-bright-magenta { color: var(--c-bright-magenta); }
+.fg-bright-cyan { color: var(--c-bright-cyan); }
+.fg-bright-white { color: var(--c-bright-white); }

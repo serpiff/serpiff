@@ -1,0 +1,36 @@
+/*
+ * Shared sentence classes (docs/design.md §53). A module picks a tone and a size, as in
+ * `composes: muted md from '../../styles/text.module.css';`. Only color and font-size live
+ * here; spacing, overflow-wrap and display stay with the module that uses them.
+ */
+
+/* Tones. Keep this order (muted, faint before danger, warn): FileDiffSection puts `.status`
+ * (muted) and `.error` (danger) on one element and relies on danger coming later. */
+.muted {
+  color: var(--text-muted);
+}
+
+.faint {
+  color: var(--text-faint);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.warn {
+  color: var(--warn);
+}
+
+/* Sizes */
+.sm {
+  font-size: 11px;
+}
+
+.md {
+  font-size: 12px;
+}
+
+.lg {
+  font-size: 13px;
+}

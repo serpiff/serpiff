@@ -1,0 +1,75 @@
+/* The dimmed logo shown instead of a message once a sidebar tree has
+ * nothing to show — faint enough to be scenery rather than a control.
+ * Follows the APP's RESOLVED theme (docs/design.md §7 "テーマ"): the
+ * favicon/`sleeping`/`sonar` SVGs each carry their own
+ * `prefers-color-scheme` rule, but `EmptyMark.tsx` loads them through
+ * `lib/themedSvg.ts`'s `useThemedSvgSrc`, which rewrites that rule to
+ * always match the resolved theme instead. Shared by
+ * `FileTree` (M3's `h` toggle emptying the tree) and `CallsTree`
+ * (docs/design.md §12: all six of its own empty states) — moved here, out
+ * of `FileTree.module.css`, so the two trees can't drift apart. */
+.emptyMark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  /* `flex: 1`, not a fixed `min-height` (a `60vh` matching the diff pane's
+   * own "everything viewed" mark, until docs/design.md §13's vertical
+   * Files/Calls split): once Files/Calls became two
+   * independently-sized panels sharing the sidebar's height, a viewport-
+   * relative height stopped meaning anything sensible — a short Calls
+   * panel got a `60vh` mark taller than the panel itself. `flex: 1` instead
+   * grows this to fill whatever height its own flex-column parent
+   * (`FileTree.module.css`'s `.list`, `CallsTree.module.css`'s `.tree`)
+   * actually has, and `justify-content` above centres the logo+text within
+   * that — the diff pane's own check keeps its `60vh` unchanged, since it
+   * isn't inside a similarly resizable panel. */
+  flex: 1;
+  padding: 24px 10px;
+  text-align: center;
+}
+
+.emptyMark img {
+  opacity: 0.3;
+}
+
+/* docs/design.md §12, "息をする蛇" — `EmptyMark`'s `busy`
+ * prop, the breathing-opacity variant: the same favicon "breathes"
+ * instead of sitting at a flat 0.3, distinguishing a WAITING state from
+ * a genuinely empty one while keeping the exact same look-and-feel. Only
+ * the `animation` is set here (no static `opacity` of its own) so
+ * `prefers-reduced-motion: reduce` below can simply turn the animation
+ * off and fall back to `.emptyMark img`'s own static 0.3 — the same rest
+ * state an ordinary (non-busy) mark uses — rather than needing a second,
+ * separate "reduced motion but still busy" opacity value. */
+.breathe {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breathe {
+    animation: none;
+  }
+}
+
+/* What the snake has to say about it — the logo's own description is "a
+ * snake-shaped S that stares at a diff" (docs/logo/README.md), and there
+ * is nothing left to stare at. */
+.emptySpeech {
+  margin: 0;
+  max-width: 180px;
+  color: var(--text-faint);
+  font-size: 12px;
+  font-style: italic;
+}

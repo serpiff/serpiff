@@ -1,0 +1,11 @@
+/* The body of `QuitConfirmDialog` (the frame is `Dialog`'s, on `layer="gate"`, above the consent screen and the guide). */
+.body {
+  margin: 0;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.actions {
+  margin-top: 12px;
+}

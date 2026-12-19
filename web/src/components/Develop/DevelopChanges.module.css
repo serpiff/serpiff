@@ -1,0 +1,135 @@
+/* docs/design.md §69 「画面」: the Develop screen's middle while the worktree's changes show. The band
+ * (range, summary, Refresh) on top and the diff under it, in the place of the chat. */
+.changes {
+  outline: none;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Also the search bar's containing block (`SearchBar` anchors to the band's right end). */
+.band {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* docs/design.md §103「範囲 `Files`」: when the middle is too narrow for one line (it goes down to 400px, §68), the
+ * notes and the buttons wrap to a second line rather than squeezing the range segments, which clip what does not
+ * fit. The summary's basis is 0, so it only takes what is left and never causes a wrap by itself. */
+.bandRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.range {
+  flex-shrink: 0;
+}
+
+.summary {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.noCommits {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--warn);
+}
+
+/* docs/design.md §103 「メモ」: the line for a note draft that can't be shown; a "+" that the draft kept lights it (the same tint as a file header's flash). */
+.unshown {
+  border-radius: 4px;
+  transition: background-color 0.3s ease;
+}
+
+.unshownText {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.unshownFlash {
+  background: var(--selected-bg);
+}
+
+/* docs/design.md §103: `Notes N ▾` and `Send to Claude`, left of the Files button and Refresh. */
+.notes {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.refreshSpinning {
+  animation: refreshSpin 0.9s linear infinite;
+}
+
+@keyframes refreshSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshSpinning {
+    animation: none;
+  }
+}
+
+/* The diff column under the band. */
+.body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.messageText {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.messageError {
+  margin: 0;
+  color: var(--danger);
+  max-width: 480px;
+  text-align: center;
+}

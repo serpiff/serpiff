@@ -1,0 +1,158 @@
+/* Issue #161 (docs/design.md §21 "Storybook") — the view `FileDiffSection`
+ * swaps in for the diff body while a story file's `Stories` toggle is on.
+ * Same "this card's actual bottom rounds its own bottom corners" convention
+ * as `FileDiffSection.module.css`'s `.status`/`ImageDiff.module.css`'s
+ * `.body` — see either's own comment. */
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 0 0 5px 5px;
+  background: var(--bg);
+}
+
+.loading {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 4px 0;
+}
+
+.trustNotice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+}
+
+.trustText {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.trustError {
+  composes: danger sm from '../../styles/text.module.css';
+  margin: 0;
+}
+
+.sides {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+}
+
+.sideRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.sideLabel {
+  min-width: 36px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sideState {
+  color: var(--text);
+}
+
+.stateReady {
+  color: var(--ok);
+}
+
+.stateFailed {
+  color: var(--danger);
+}
+
+.stateAbsent {
+  color: var(--text-faint);
+}
+
+.elapsed {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.reason {
+  color: var(--text-faint);
+}
+
+.retryButton {
+  margin-left: auto;
+}
+
+.logToggle {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.logToggle:hover {
+  background: var(--hover-bg);
+}
+
+.log {
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  max-height: 200px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text-muted);
+}
+
+.notice {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.empty {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px 0;
+}
+
+.stories {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Issue #604: the live row that announces Base / Head state changes. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

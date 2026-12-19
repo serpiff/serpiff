@@ -1,0 +1,17 @@
+/* docs/design.md §95. In a home-screen app iOS 27 lays a progressive blur over the top edge (the header hid behind it) unless the page has a
+ * `position: fixed` element there taller than 10px; then the blur is dropped and the status bar takes that element's `background-color`.
+ * The decision is made on the CSS, not on what is drawn, so this band must not be hidden by `opacity`, `visibility` or `display` (each
+ * takes it out of the decision). It is invisible by having no text: `background-clip: text` paints the background only where glyphs
+ * are, and there are none, so nothing shows on the desktop, in the Tauri app or in a browser tab. `--panel-bg` is the header's colour. */
+.fill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 11px;
+  z-index: 2147483647;
+  pointer-events: none;
+  background-color: var(--panel-bg);
+  -webkit-background-clip: text;
+  background-clip: text;
+}

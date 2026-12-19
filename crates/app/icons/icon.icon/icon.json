@@ -1,0 +1,73 @@
+{
+  "fill": {
+    "solid": "srgb:0.92941,0.92941,0.92941,1.00000"
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:0.92941,0.92941,0.92941,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.20392,0.21961,0.23922,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.90196,0.92941,0.95294,1.00000"
+              }
+            }
+          ],
+          "image-name": "snake.svg",
+          "name": "snake"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.24706,0.72549,0.31373,1.00000"
+              }
+            }
+          ],
+          "image-name": "added.svg",
+          "name": "added"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.97255,0.31765,0.28627,1.00000"
+              }
+            }
+          ],
+          "image-name": "removed.svg",
+          "name": "removed"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

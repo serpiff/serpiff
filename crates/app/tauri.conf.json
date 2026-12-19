@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "serpiff",
+  "mainBinaryName": "serpiff",
+  "identifier": "com.serpiff",
+  "build": {
+    "beforeDevCommand": {
+      "script": "npm run build",
+      "cwd": "../../web",
+      "wait": true
+    },
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": "../../web"
+    }
+  },
+  "app": {
+    "windows": []
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGMTBGNEU3QTU5OUU3RkIKUldUNzU1bWw1L1FRcndEMkIxWWtNUG5RYjZVdzBYbkJmd3NkYkllWXZVM1M1cmozM0lxN1RNQzgK",
+      "dangerousInsecureTransportProtocol": true,
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/serpiff/serpiff/releases/latest/download/latest.json"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "copyright": "Copyright (c) 2026 Nobuki Fujii",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.icon"
+    ],
+    "targets": "all",
+    "macOS": {
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "lproj/en.lproj/InfoPlist.strings",
+        "Resources/ja.lproj/InfoPlist.strings": "lproj/ja.lproj/InfoPlist.strings"
+      },
+      "entitlements": "Entitlements.plist",
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "name": "gomod",
+  "scopeName": "source.gomod",
+  "displayName": "go.mod",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#block" },
+    { "include": "#go-directive" },
+    { "include": "#toolchain-directive" },
+    { "include": "#directive" },
+    { "include": "#tokens" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-slash.gomod",
+      "match": "//.*$"
+    },
+    "block": {
+      "begin": "^\\s*(module|go|toolchain|godebug|require|replace|exclude|retract|use|tool|ignore)\\s*(\\()",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.gomod" },
+        "2": { "name": "punctuation.section.block.begin.gomod" }
+      },
+      "end": "^\\s*(\\))",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.block.end.gomod" }
+      },
+      "patterns": [{ "include": "#comment" }, { "include": "#tokens" }]
+    },
+    "go-directive": {
+      "match": "^\\s*(go)\\s+(\\d+(?:\\.\\d+)*(?:(?:rc|beta|alpha)\\d+)?)(?=\\s|$)",
+      "captures": {
+        "1": { "name": "keyword.control.directive.gomod" },
+        "2": { "name": "constant.numeric.version.gomod" }
+      }
+    },
+    "toolchain-directive": {
+      "match": "^\\s*(toolchain)\\s+(go\\d[0-9A-Za-z.+\\-]*|default)(?=\\s|$)",
+      "captures": {
+        "1": { "name": "keyword.control.directive.gomod" },
+        "2": { "name": "constant.numeric.version.gomod" }
+      }
+    },
+    "directive": {
+      "match": "^\\s*(module|go|toolchain|godebug|require|replace|exclude|retract|use|tool|ignore)(?=\\s|\\(|$)",
+      "captures": {
+        "1": { "name": "keyword.control.directive.gomod" }
+      }
+    },
+    "tokens": {
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "name": "keyword.operator.replace.gomod",
+          "match": "=>"
+        },
+        {
+          "name": "string.quoted.double.gomod",
+          "match": "\"(?:[^\"\\\\\\n]|\\\\.)*\""
+        },
+        {
+          "name": "string.quoted.other.gomod",
+          "match": "`[^`]*`"
+        },
+        {
+          "name": "constant.numeric.version.gomod",
+          "match": "v\\d+(?:\\.\\d+){0,2}(?:-[0-9A-Za-z.\\-]+)?(?:\\+[0-9A-Za-z.\\-]+)?(?=[\\s,\\]\\)]|$)"
+        },
+        {
+          "name": "punctuation.definition.range.gomod",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.separator.comma.gomod",
+          "match": ","
+        },
+        {
+          "name": "string.unquoted.path.gomod",
+          "match": "[^\\s\"`,\\[\\]()=]+"
+        }
+      ]
+    }
+  }
+}

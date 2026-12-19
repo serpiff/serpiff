@@ -1,0 +1,89 @@
+/* The left rail's buttons (docs/design.md §13「レールと 1 区画ずつの表示」). The 40px column itself
+ * (`.rail` in `SidebarShell.module.css`) is the shell's; these are what is drawn in it. */
+.rail {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+/* Apart from the panels' icons, at the bottom (docs/design.md §13「レールと 1 区画ずつの表示」). */
+.railFooter {
+  margin-top: auto;
+  /* Never flush against the panels' icons when the rail is short. */
+  padding-top: 8px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The footer holds the feedback, phone and Chrome extension buttons; each renders nothing in some places (the phone's page and the narrow screen for
+ * the first two, `serpiffd serve` for the extension's), and all three may be absent: leave no empty 8px. */
+.railFooter:empty {
+  display: none;
+}
+
+.railButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.railButton:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.railButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The open panel: its icon in the text colour and a vertical line on the inner (right) edge,
+ * over the rail's own 1px border. */
+.railButtonActive {
+  color: var(--text);
+}
+.railButtonActive::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+/* The right rail: the inner edge is the left one. */
+.railButtonActiveRight::after {
+  right: auto;
+  left: 0;
+}
+
+/* A dot at the icon's upper right: what is worth noticing with the panel closed. */
+.mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--panel-bg);
+}
+.new {
+  background: var(--accent);
+}
+.failing {
+  background: var(--danger);
+}
+.pending {
+  background: var(--warn);
+}
+.ai {
+  background: var(--ai);
+}

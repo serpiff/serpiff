@@ -1,0 +1,269 @@
+/* The Conversation panel's body (M4 段階 5, #41, docs/design.md §16
+ * "Conversation") — mounted inside `SidebarPanels.module.css`'s `.pbody`,
+ * which already supplies `overflow: hidden`/`min-height: 0`.
+ *
+ * `.root` is a plain flex column, not itself scrollable: `.scroll` is its
+ * one scrolling child, and `.composer` (below) is a second, fixed-height
+ * sibling under it — always visible, even while `.scroll` is still
+ * loading/erroring (`ConversationPanel`'s own doc comment). */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Plain status text for the loading/error states — same treatment as
+ * `DiffView.module.css`'s own `.loading`/`.error` (docs/design.md §16
+ * "Conversation": errors are short text inside the panel, never a toast). */
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 4px 2px;
+}
+
+/* Docs/design.md §16 "Conversation" "区画": the description is a card
+ * (`--card-bg` on the sidebar's `--panel-bg`, `--border` edge, rounded), same look as
+ * `.item`; the gap to the items below is `.scroll`'s own. */
+.description {
+  font-size: 13px;
+  padding: 8px 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.empty {
+  composes: muted md from '../../styles/text.module.css';
+  margin: 0;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Docs/design.md §16 "Conversation" "区画": each item is a card like
+ * `.description`; the space between cards is `.items`' `gap`, not a divider. */
+.item {
+  padding: 8px 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Docs/design.md §16 "Conversation" "区画": a review's card has a 3px left band in its state's
+ * color (Approved `--ok`, Changes requested `--removed`, Commented/Dismissed `--text-muted`);
+ * the left padding shrinks by 2px so the content lines up with the comment cards'. */
+.bandOk,
+.bandRemoved,
+.bandDefault {
+  padding-left: 8px;
+}
+.bandOk {
+  border-left: 3px solid var(--ok);
+}
+.bandRemoved {
+  border-left: 3px solid var(--removed);
+}
+.bandDefault {
+  border-left: 3px solid var(--text-muted);
+}
+
+.itemHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Docs/design.md §16 "Conversation" "区画": Approved/Changes requested get
+ * `ReviewDialog`'s own `--ok`/`--removed`; Commented/Dismissed stay the
+ * default text color. */
+.state {
+  font-weight: 600;
+}
+.state.ok {
+  color: var(--ok);
+}
+.state.removed {
+  color: var(--removed);
+}
+.state.default {
+  color: var(--text);
+}
+
+/* Docs/design.md §16 "Conversation" "区画": the state icon takes the band's color. */
+.stateIcon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.stateIcon.ok {
+  color: var(--ok);
+}
+.stateIcon.removed {
+  color: var(--removed);
+}
+
+.author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* `.avatar`/`.avatarBot` live in `components/Avatar/Avatar.module.css`
+ * (shared with `ThreadCard.tsx`, #41 stage 2 review). */
+
+.when {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.itemBody {
+  font-size: 13px;
+}
+
+/* -- 投稿欄 (M4 段階 5 段階 3, docs/design.md §16 "Conversation" "投稿欄") ---
+ *
+ * `.root`'s second flex child, below `.scroll` — always visible, never
+ * scrolled away BY THE PANEL itself (`overflow-y: auto` below is what
+ * happens when IT can't fully fit). The textarea's look is `TextArea`'s
+ * (docs/design.md §52); the bar/error rules match `Comment.module.css`'s
+ * `.ebar`/`.eline` look, rather than importing that module — see
+ * `ConversationComposer`'s own doc comment in the .tsx for why.
+ *
+ * `flex: 0 1 auto; min-height: 0` (SHRINK: 1, unlike the original
+ * `flex: 0 0 auto`) lets this shrink below its natural content height when
+ * the panel is dragged small, same as `.scroll` above it. Once it can't
+ * show the textarea and the Comment button at once, `overflow-y: auto`
+ * turns this box into its own scroll container instead of letting the
+ * `.pbody` ancestor's plain `overflow: hidden` clip the button away for
+ * good — scrolling this small box is how it stays reachable. */
+.composer {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* Only the size: the look is `TextArea`'s (docs/design.md §52). Shorter than
+ * `Comment.module.css`'s `.textarea` (`min-height: 48px` vs its `64px`, plus
+ * this `max-height` it doesn't have) — a small sidebar composer doesn't get the main diff column's
+ * room, and `ConversationComposer`'s own doc comment has the full
+ * reasoning for capping rather than letting it auto-grow. */
+.textarea {
+  width: 100%;
+  min-height: 48px;
+  max-height: 140px;
+  resize: vertical;
+  display: block;
+}
+
+.bar {
+  margin-top: 6px;
+}
+
+.barHint {
+  composes: faint sm from '../../styles/text.module.css';
+  font-family: var(--font-mono);
+}
+
+.eline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.elineDanger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* -- 自分の項目の編集 (Issue #43) --------------------------------------------- */
+
+/* The Edit / Delete `IconButton` 20s (docs/design.md §51), pushed to the header's right end. */
+.actions {
+  margin-left: auto;
+}
+.actions + .actions {
+  margin-left: 0; /* a second button sits next to the first, which already took the right end */
+}
+
+.editBox {
+  margin-top: 2px;
+}
+
+/* -- 行コメントのスレッド (Issue #1019, docs/design.md §16 "Conversation" "行コメントとスレッド") --
+ *
+ * The threads a review started, under its body: each is `path:line` over the diff's own
+ * `ThreadCard` (a card inside the review's card, so it keeps its own gap and is not packed against
+ * the body). The label is link-like when it jumps to the diff, plain faint text when the thread's
+ * path is not in the diff. */
+.threads {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.threadLabel {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.threadLink {
+  appearance: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.threadLink:hover {
+  text-decoration: underline;
+}
+.threadLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* The editor of a Conversation reply / edit whose thread (comment) is gone, at the end of the panel's scroll (docs/design.md §16
+ * "送り先が消えた下書き"). */
+.lostDraft {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}

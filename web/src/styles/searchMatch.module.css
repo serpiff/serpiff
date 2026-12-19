@@ -1,0 +1,18 @@
+/*
+ * The search match count badge (docs/design.md §20 "検索", §53): the "N matches" in a folded row or
+ * a diff pane's header. It is a count, not a label, so it is not a Badge. Modules use it through
+ * `composes: badge from '../../styles/searchMatch.module.css';` and keep their own differences
+ * (font-family, user-select). FileTree's count (a narrow row, 14px tall) stays separate.
+ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--search-match);
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+}

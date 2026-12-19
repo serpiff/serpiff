@@ -1,0 +1,15 @@
+/* The path line with `Change name` at its end (docs/design.md §59 「作成」): the path gives way. */
+.pathRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

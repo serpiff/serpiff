@@ -1,0 +1,15 @@
+.chevron {
+  display: block;
+  transform-origin: center;
+  transition: transform 120ms ease;
+  flex-shrink: 0;
+}
+
+.open {
+  transform: rotate(90deg);
+}
+
+/* `Caret`'s own "open" rotation — 180° (points up), not `Chevron`'s 90°
+ * (points down): a dropdown caret and a disclosure triangle start from
+ * different drawn orientations (down vs. right), so they need different
+ * end rotations to both read as "now pointing the other way". */

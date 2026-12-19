@@ -1,0 +1,58 @@
+/* docs/design.md §49. `position: fixed`, with `left` / `top` / `max-height` written by
+ * `usePopoverPlacement`. Drawn where their opener is (inside the header bar's stacking context #117,
+ * the footer slot's, or the Develop list); the panel is not portaled on its own (the one exception is the feedback menu
+ * of the left rail, `FeedbackButton`, which is portaled to `modalPortalRoot()` because the rail is its own stacking context and scrolls, §13). `z-index: 1`, not
+ * auto: without it, an element later in the DOM in the same stacking context that is painted at the
+ * z-index auto / 0 level (`opacity` < 1, `position: relative`, ...) is drawn over the panel, e.g. a
+ * deleting row in Develop (#1244). Going from auto to 1 only lifts the panel inside the context it is
+ * in: a later z-index 1, or 2 and up, still draws over it, and nothing that was under it is now over
+ * it. */
+.popover {
+  position: fixed;
+  z-index: 1;
+  /* Before the first measure: no shrink-to-fit against the viewport's far edge. */
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  /* The opener's own bold or small text must not leak into the panel. */
+  font-weight: 400;
+}
+
+.popover[data-width='wide'] {
+  width: min(340px, calc(100vw - 32px));
+}
+
+.popover[data-width='fit'] {
+  /* `max-content`, not the fixed element's own shrink-to-fit: that one is capped by the viewport width
+   * minus the current `left`, so after `align="end"` pushed the panel right, content that grew later
+   * wrapped and only widened a little per re-measure. */
+  width: max-content;
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 32px));
+}
+
+.popover[data-padding='panel'] {
+  padding: 12px;
+  gap: 8px;
+}
+
+.popover[data-padding='menu'] {
+  padding: 4px;
+  gap: 0;
+}
+
+/* Past `max-height` the content scrolls inside the panel. With a `bodyRef` the caller's body does
+ * that (under its fixed header), so the panel itself does not. */
+.popover[data-scroll='panel'] {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.popover[data-scroll='body'] {
+  overflow: hidden;
+}

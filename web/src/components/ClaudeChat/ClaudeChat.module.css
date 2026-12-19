@@ -1,0 +1,1317 @@
+/* The Claude chat in the right panel (docs/design.md §47 "画面"). */
+.chat {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* In a wide pane (the Develop screen, docs/design.md §59): every band (controls, strips, the
+ * timeline, the status line, the composer) still spans the pane, so their borders and backgrounds
+ * run edge to edge; only their contents are held to a readable width (860px) in the middle. */
+.chat[data-readable-width='true'] > * {
+  padding-inline: max(10px, calc((100% - 860px) / 2));
+}
+/* The timeline's frame (it carries the scroll-to-bottom button) spans the pane without padding: the scrolling
+ * element inside holds it, so its scrollbar stays at the edge of the pane. */
+.chat[data-readable-width='true'] > .timelineFrame {
+  padding-inline: 0;
+}
+.chat[data-readable-width='true'] .timeline {
+  padding-inline: max(10px, calc((100% - 860px) / 2)) max(48px, calc((100% - 860px) / 2));
+}
+
+/* -- Controls (top) --------------------------------------------------------- */
+
+.controls {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+.sessionSelect {
+  flex: 1 1 140px;
+  max-width: 100%;
+}
+
+/* -- Timeline --------------------------------------------------------------- */
+
+/* The frame carries the scroll-to-bottom button over the scrolling element (docs/design.md §47). */
+.timelineFrame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The right one is the scroll-to-bottom button's column (16 + 28 + 4), so the button never covers the text. */
+  padding: 10px 48px 4px 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The content's wrapper (observed for its height): fills the viewport and never shrinks, so the
+ * empty note's `margin: auto` still centres and an overflowing conversation scrolls. */
+.timelineContent {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toBottom {
+  position: absolute;
+  /* 16px: clear of a scrollbar that takes up space. */
+  right: 16px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-bg);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  font: inherit;
+  cursor: pointer;
+}
+.toBottom:hover {
+  border-color: var(--accent);
+}
+.toBottom:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.empty {
+  composes: muted md from '../../styles/text.module.css';
+  margin: auto;
+  padding: 16px;
+  text-align: center;
+}
+
+.note {
+  composes: muted sm from '../../styles/text.module.css';
+  align-self: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  text-align: center;
+}
+
+.noteAction {
+  margin-top: 6px;
+}
+
+.apiError {
+  composes: warn sm from '../../styles/text.module.css';
+  align-self: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.bubbleRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.bubbleRowUser {
+  align-items: flex-end;
+}
+/* The time under a bubble (docs/design.md §47 "発言の時刻"): small and dim. */
+.bubbleTime {
+  margin-top: 2px;
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.2;
+  /* Not copied with a drag-selected conversation. */
+  user-select: none;
+}
+
+.bubble {
+  position: relative;
+  max-width: 92%;
+  min-width: 0;
+  padding: 6px 28px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bubbleUser {
+  background: var(--selected-bg);
+  border-color: transparent;
+  border-bottom-right-radius: 3px;
+}
+.bubbleClaude {
+  background: var(--panel-bg);
+  border-bottom-left-radius: 3px;
+}
+.bubblePartial {
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+.bubbleQueued {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.userText {
+  white-space: pre-wrap;
+}
+
+.userLink {
+  color: var(--accent);
+}
+
+/* -- Attachments (docs/design.md §63) ------------------------------------------------ */
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.bubbleUser .attachments {
+  justify-content: flex-end;
+}
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.chipThumb {
+  width: 40px;
+  padding: 0;
+  overflow: hidden;
+}
+.thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.chipName {
+  min-width: 0;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chipSize {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chip:not(.chipThumb):last-child {
+  padding-right: 8px;
+}
+.chipRemove {
+  flex-shrink: 0;
+}
+.chipThumb .chipRemove {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: var(--bg);
+  border-radius: 50%;
+}
+.attachNotice {
+  margin: 0;
+  padding-bottom: 4px;
+  color: var(--danger, var(--text-muted));
+  font-size: 12px;
+}
+.attachNotice:empty {
+  padding: 0;
+}
+.dropOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  color: var(--text);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.queuedMark {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* The copy `IconButton` 22 (docs/design.md §51) at the bubble's top right. */
+.copyBtn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+/* The rewind `IconButton` 22 (docs/design.md §61) left of the copy button; the bubble makes room. */
+.rewindBtn {
+  position: absolute;
+  top: 3px;
+  right: 27px;
+}
+.bubbleRewindable {
+  padding-right: 52px;
+}
+
+/* Markdown inside a Claude bubble: no outer margins. */
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* The user's bubble is tinted (`--selected-bg`), unlike Claude's (`--panel-bg`): the Markdown's muted text and
+ * hairlines (`--text-muted`, `--border`, tuned for the plain backgrounds) fall short of contrast on it in the dark
+ * theme, so they are drawn from `--text` here. Links keep `--accent`, the color of `.userLink` before
+ * (4.45:1 in light, 4.16:1 in dark on the tint). */
+.bubbleUser .markdown :is(blockquote, del, :global(.suggestion-link)) {
+  color: color-mix(in srgb, var(--text) 80%, transparent);
+}
+.bubbleUser .markdown blockquote {
+  border-left-color: color-mix(in srgb, var(--text) 35%, transparent);
+}
+.bubbleUser .markdown :is(th, td) {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+/* `th` twice: `.html th:not([align])` (0,2,1) in Markdown.module.css would otherwise win over this rule. */
+.bubbleUser .markdown th:not([align]),
+.bubbleUser .markdown th[align] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.bubbleUser .markdown hr {
+  border-top-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+/* -- Tool row ----------------------------------------------------------------- */
+
+.tool {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.toolHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.toolHead:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.toolHead:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.toolIcon {
+  flex: none;
+}
+.toolName {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+.toolTarget {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.toolError {
+  color: var(--danger);
+}
+
+.toolBody {
+  margin: 2px 0 4px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.toolLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.pre {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* -- Permission card ---------------------------------------------------------------- */
+
+.permission {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.permissionTitle {
+  font-weight: 600;
+}
+.permissionDesc {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.permissionSummary {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.permissionDone {
+  align-self: flex-start;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* -- Scheduled runs (docs/design.md §77) --------------------------------------------- */
+
+/* The divider of a run: a rule, the words, a rule. A button, so it opens the prompt (or what a quiet run did). */
+.runDivider {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 2px 0;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.runDivider::before,
+.runDivider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.runDivider:hover {
+  color: var(--text);
+}
+.runDivider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.runDividerText {
+  flex: none;
+  max-width: 80%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.runEnd {
+  /* Marks the end of an opened run for the scroll; takes no room (the timeline's gap is taken back). */
+  height: 0;
+  margin-top: -8px;
+}
+.runPrompt {
+  align-self: center;
+  max-width: 100%;
+  margin: 0 0 4px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.runFailed {
+  composes: warn sm from '../../styles/text.module.css';
+  align-self: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.runDenied {
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: var(--warn-bg);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.runDeniedHint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* A worker's report (docs/design.md §80): one card per worker, stacked. */
+.workerCards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.workerCard {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.workerHead {
+  display: flex;
+  align-items: baseline;
+}
+.workerSep {
+  margin: 0 0.2em;
+  white-space: pre;
+  color: var(--text-muted);
+}
+.workerName {
+  font-weight: 600;
+}
+.workerEnd,
+.workerAsked {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.workerToggle {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.workerToggle:hover {
+  color: var(--text);
+}
+.workerToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.workerMessage {
+  padding: 4px 0 0 8px;
+  border-left: 2px solid var(--border);
+}
+
+/* The suggestions of a look around (docs/design.md §84): a card each, under the bot's answer. */
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.suggestion {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.suggestionDismissed {
+  opacity: 0.6;
+}
+.suggestionTitle {
+  font-weight: 600;
+}
+.suggestionWhy,
+.suggestionNote {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+.suggestionError {
+  composes: warn sm from '../../styles/text.module.css';
+}
+.suggestionActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* -- Footer, notices, composer ----------------------------------------------------- */
+
+.status {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  min-height: 18px;
+}
+
+.resultLine {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.resultMessage {
+  display: block;
+  padding-top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--danger);
+}
+.resultError {
+  color: var(--danger);
+}
+
+.strip {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.stripButton {
+  width: 100%;
+  cursor: pointer;
+}
+.stripButton:hover {
+  filter: brightness(0.96);
+}
+.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.errorStrip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.errorText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.block {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.blockMessage {
+  margin: 0;
+  color: var(--text);
+}
+.blockHint {
+  margin: 0;
+  max-width: 340px;
+}
+.code {
+  font-family: var(--font-mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--hover-bg);
+}
+
+/* The message box (docs/design.md §47 「入力欄の形」): one rounded frame around the attachment row, the line of what
+ * was turned away, the borderless text area and the foot. Only the text area's focus lights the frame; the foot's
+ * buttons and selects show their own focus. */
+.composer {
+  position: relative;
+  flex-shrink: 0;
+  padding: 4px 8px 8px;
+}
+.composerBox {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--input-bg);
+}
+.composerBox:has(textarea:focus) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.composerBox .attachments {
+  margin: 8px 10px 0;
+}
+.composerBox .attachNotice {
+  padding: 4px 12px 0;
+}
+.composerBox .attachNotice:empty {
+  padding: 0;
+}
+.input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  max-height: 160px;
+}
+.composerFoot {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px 6px 6px;
+}
+.footSpacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* Voice input (docs/design.md §82 「入力欄での操作」): the line above the box, and the strip beside the microphone button
+   (the meter and the clock while recording, the wait while it becomes text, the progress of the model). It shrinks before
+   the send key does and cuts its text with an ellipsis. */
+.voiceNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px 0 12px;
+  color: var(--danger, var(--text-muted));
+  font-size: 12px;
+}
+.voiceNotice[data-tone='info'] {
+  color: var(--text-muted);
+}
+.voiceNoticeText {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 1px;
+  overflow-wrap: anywhere;
+}
+.composerFoot .voiceStrip {
+  flex: 0 1000 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.voiceDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger, #d1242f);
+}
+.voiceMeter {
+  flex: none;
+  width: 40px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-muted) 25%, transparent);
+}
+.voiceMeterFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(var(--voice-level, 0));
+  transition: transform 80ms linear;
+}
+.voiceTime {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.voiceText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voiceMeterFill {
+    transition: none;
+  }
+}
+/* Narrow: the model shrinks first, down to its min-width, then the send key, then the effort (the shrink factors are 1000000 / 1000 / 1: the room
+   is shared by factor times width, so each neighbour is 1000 times the next and reaches its min-width before the next starts); the rest (clip, mode, Send / Stop) keeps its size. */
+.composerFoot .footFixed {
+  flex-shrink: 0;
+}
+.composerFoot .modelSelect {
+  flex: 0 1000000 auto;
+  min-width: 36px;
+}
+.composerFoot .sendKeySelect {
+  flex: 0 1000 auto;
+  min-width: 36px;
+}
+.composerFoot .effortSelect {
+  flex: 0 1 auto;
+  min-width: 36px;
+}
+
+.roundButton {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font: inherit;
+  cursor: pointer;
+}
+.roundButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sendButton {
+  background: var(--accent);
+  color: var(--bg);
+}
+.sendButton:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.sendButton:disabled {
+  background: var(--border);
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.stopButton {
+  background: var(--danger);
+  color: var(--bg);
+}
+.stopButton:hover {
+  filter: brightness(1.1);
+}
+/* While a turn runs the ring around Stop turns: that is the "working" mark. */
+.stopButton::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--danger) 22%, transparent);
+  border-top-color: var(--danger);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: stopRingSpin 0.9s linear infinite;
+}
+@keyframes stopRingSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stopButton::before {
+    animation: none;
+    border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  }
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* -- Sub-agents (docs/design.md §71) ------------------------------------------ */
+
+.agentChevron {
+  flex: none;
+  width: 10px;
+  text-align: center;
+  line-height: 1;
+}
+.agentStatus {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.agentHeader {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.agentCrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agentCrumbButton {
+  padding: 1px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.agentCrumbButton:hover {
+  background: var(--hover-bg);
+}
+.agentCrumbButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.agentCrumbCurrent {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentMeta {
+  color: var(--text-muted);
+}
+.agentMetaStatus {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+/* One row for each (a button): the dot, the name, what it is doing. About 4 rows (22px each) show; more scroll. */
+.backgroundStrip {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 92px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  background: var(--hover-bg);
+  color: var(--text);
+  font-size: 12px;
+}
+.backgroundItem {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 22px;
+  padding: 2px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.backgroundItem:hover {
+  background: var(--selected-bg);
+}
+.backgroundItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.backgroundName {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backgroundDetail {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+/* The completion of skills and commands (docs/design.md §73): over the message box, opening upwards; 8 rows, then it scrolls. */
+.commandList {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% - 2px);
+  z-index: 5;
+  box-sizing: border-box;
+  max-height: calc(8 * 28px + 8px + 2px); /* 8 rows of 28px, the padding and the border (border-box) */
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+.commandRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.commandRow:hover {
+  /* --hover-bg is nearly the panel's colour; the selected row's colour, lighter, like the other candidate lists */
+  background: color-mix(in srgb, var(--selected-bg) 50%, transparent);
+}
+.commandRow[aria-selected='true'] {
+  background: var(--selected-bg);
+}
+.commandName {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+.commandMuted {
+  color: var(--text-muted);
+}
+.commandRow > .commandMuted:not(.commandDesc):not(.commandSource) {
+  flex: none;
+}
+.commandDesc {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commandSource {
+  flex: none;
+}
+.commandLoading {
+  padding: 0 8px;
+  line-height: 28px;
+  color: var(--text-muted);
+}
+
+/* -- Questions (AskUserQuestion, docs/design.md §87) --------------------------------- */
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: 14px;
+  background: var(--warn-bg);
+  outline: none;
+}
+.questionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.questionSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.questionStep {
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.questionStep[aria-current='step'] {
+  color: var(--text);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.questionStep[data-answered='true'] {
+  color: var(--text);
+}
+.questionStep:disabled {
+  cursor: default;
+}
+.questionProgress {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.questionText {
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.questionOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.questionChoice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.questionChoice input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.questionChoiceText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.questionHint {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.questionOther {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.questionOther > :last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.questionError {
+  color: var(--danger);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.questionDone {
+  align-self: flex-start;
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* The message box's parts that go while a question waits: the box itself stays mounted, so its text and files stay. */
+.composerBox[data-asking] [data-ask-hide] {
+  display: none !important;
+}
+.composerBox .question {
+  border: 0;
+  border-radius: 14px 14px 0 0;
+  background: transparent;
+}
+.composerBox[data-asking] .attachments {
+  display: none;
+}
+
+/* -- The narrow screen (docs/design.md §98) --------------------------------------------- */
+
+/* The "⋯" menu's row (conversations, new conversation, End): a sheet of controls under the header, one control per line. */
+.controlsNarrow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.controlsNarrow .sessionSelect {
+  flex: none;
+}
+
+/* Model, mode and effort in one row above the text, when the box is wide enough (`SETTINGS_ROW_MIN_WIDTH` in `ChatComposer`). */
+.settingsRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 0 6px;
+  min-width: 0;
+}
+.settingsRow > * {
+  min-height: 32px;
+}
+
+/* Too narrow for the row: one `Settings` button in the foot, and a bottom sheet with the three. */
+.settingsButton {
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.settingsBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* The visible part above the soft keyboard (docs/design.md §92, §98). */
+  top: var(--vv-top, 0px);
+  height: var(--vvh, 100dvh);
+  bottom: auto;
+  background: rgba(0, 0, 0, 0.45);
+}
+.settingsSheet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 14px 14px 0 0;
+  background: var(--panel-bg);
+}
+.settingsSheet > * {
+  min-height: 44px;
+}
+.settingsSheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settingsSheetTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+.settingsClose {
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+/* Nothing makes the whole screen scroll sideways: the page's width is the screen's, wide things scroll inside their own frames. */
+:global(:root[data-narrow]) .chat {
+  overflow-x: clip;
+}
+:global(:root[data-narrow]) .timeline {
+  overflow-x: clip;
+}
+:global(:root[data-narrow]) .bubble {
+  max-width: 100%;
+}
+:global(:root[data-narrow]) .markdown :is(pre, table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+:global(:root[data-narrow]) .markdown table {
+  display: block;
+}
+/* The skills' completion: the rows keep their height, the description is the part that is cut (it is `min-width: 0` already). */
+:global(:root[data-narrow]) .commandList {
+  left: 4px;
+  right: 4px;
+}
+/* Permission and question cards (§47, §87) keep their layout (the rows wrap) and get finger-sized targets. */
+:global(:root[data-narrow]) .permission button {
+  min-height: 40px;
+}
+:global(:root[data-narrow]) .questionChoice {
+  min-height: 36px;
+  align-items: center;
+}
+:global(:root[data-narrow]) .questionStep {
+  padding: 6px 12px;
+}
+:global(:root[data-narrow]) .questionOptions {
+  max-height: 30vh;
+}

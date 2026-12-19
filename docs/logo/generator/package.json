@@ -1,0 +1,15 @@
+{
+  "name": "serpiff-logo-generator",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Regenerates the serpiff logo files from logo-geometry.json",
+  "scripts": {
+    "export": "node export.mjs",
+    "glass": "node glass.mjs",
+    "orca-media": "node orca-media.mjs"
+  },
+  "dependencies": {
+    "opentype.js": "^2.0.0"
+  }
+}

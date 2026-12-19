@@ -1,0 +1,295 @@
+/* #108 ("差分で画像ファイルを画像として表示する") — the image-diff body
+ * `ImageDiff.tsx` renders in place of `FileDiffBody`'s `Binary file`/raw
+ * text diff. Same "this card's actual bottom rounds its own bottom
+ * corners" convention as `SplitDiff.module.css`'s `.grid`/
+ * `FileDiffSection.module.css`'s `.status` — see either's own comment. */
+.body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  /* 5px, not `.section`'s own 6px — see `FileHeader`'s `.header` comment. */
+  border-radius: 0 0 5px 5px;
+  background: var(--bg);
+}
+
+/* -- 2-up ----------------------------------------------------------------- */
+
+.twoUp {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.shot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.caption {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.shotBase .caption {
+  color: var(--diff-inline-removed-line);
+}
+
+.shotHead .caption {
+  color: var(--diff-inline-added-line);
+}
+
+/* The checkerboard behind a (possibly transparent) image — `--check-a`/
+ * `--check-b` (index.css). Border color says which side this is (the
+ * inline-diff underline colors `--diff-inline-removed-line` "Before" /
+ * `--diff-inline-added-line` "After": red / green, orange / blue in the P/D
+ * palette, red / blue in the Tritanopia palette; #489, #493), same as GitHub's own image diff. `line-height: 0` avoids the
+ * few stray px of inline-image whitespace under the `<img>` that would
+ * otherwise show as a gap between the frame's bottom border and the image
+ * itself. */
+.frame {
+  border: 1px solid;
+  max-width: 100%;
+  min-height: 48px;
+  line-height: 0;
+  background-color: var(--check-a);
+  background-image:
+    linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%),
+    linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.frameBase {
+  border-color: var(--diff-inline-removed-line);
+}
+
+.frameHead {
+  border-color: var(--diff-inline-added-line);
+}
+
+/* Shrinks to fit the pane, never grows past the image's own natural size,
+ * never zooms (#108 decision h3 — no magnify-on-click in this first cut). */
+.frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A failed `<img>` load (`onError`) replaces the image with this short,
+ * muted line instead of the browser's own broken-image icon — sized by
+ * `.frame`'s own `min-height` so the card doesn't collapse to nothing. */
+.frameStatus {
+  composes: muted md from '../../styles/text.module.css';
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 16px;
+}
+
+/* -- Swipe / Onion skin: shared `.stage` ----------------------------------- */
+
+/* Wraps `.stage` (Swipe) — or `.stage` plus `.onionSlider` (Onion, its own
+ * `.onionWrap` below) — with room for `.stageNote` (review fix n-c)
+ * UNDERNEATH the stage, never overlaid on top of it. */
+.stageWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+/* The comparison surface both modes stack their two image layers into
+ * (review fix m2) — sized via `width`/`aspect-ratio` set INLINE by
+ * `SwipeView`/`OnionView` from `lib/imageStage.ts`'s `maxStageSize`: the
+ * larger of the two images' own width/height, capped by this class's own
+ * `max-width` so the whole stage (and, along with it, every
+ * proportionally-sized `.layerImg` inside — see `.layerImg`'s own comment)
+ * shrinks down together to fit its pane, but never grows past either
+ * image's own natural size.
+ *
+ * `box-sizing: content-box` (review fix r2) overrides the project-wide
+ * `border-box` (index.css, same override `HoverTooltip.module.css`'s own
+ * `.code` already makes, for an unrelated reason — see its own comment) ON
+ * PURPOSE: with border-box, the inline `width`/`aspect-ratio` above would
+ * include this class's own 1px border on every side, so the CONTENT box
+ * `.layer`'s `inset: 0` (and every `.layerImg`'s own percentage sizing) is
+ * actually measured against would end up 2px narrower/shorter than the
+ * image's real natural size — for a small image (or a thin one, e.g. a
+ * 100×10 banner) that's a visible stretch/distortion, not just a rounding
+ * error. Content-box makes the inline `width`/`aspect-ratio` describe the
+ * CONTENT box exactly, matching what `.layer` is actually measured against.
+ * `max-width: calc(100% - 2px)` (rather than plain `100%`) makes up for the
+ * border no longer being included in `width`'s own budget, so the stage's
+ * full rendered box (content + 2px of border) still never exceeds its
+ * pane's own width — without the `-2px`, a stage already at its cap could
+ * overflow by exactly the border's own width.
+ *
+ * Before either side has loaded, there's no inline `width`/`aspect-ratio`
+ * yet — `.stageLoading` (below) is what gives the stage SOME height in
+ * that case (and in the case BOTH sides fail to load, which never gets an
+ * inline size either — `StageLayer`'s own `failed` state renders nothing
+ * to size a box by on its own). */
+.stage {
+  position: relative;
+  box-sizing: content-box;
+  max-width: calc(100% - 2px);
+  line-height: 0;
+  touch-action: none; /* dragging the Swipe handle shouldn't also scroll a touch screen */
+  border: 1px solid var(--border);
+  background-color: var(--check-a);
+  background-image:
+    linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%),
+    linear-gradient(45deg, var(--check-b) 25%, transparent 25%, transparent 75%, var(--check-b) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+/* review fix r1: `min-height` lives HERE, not on `.stage` itself — applied
+ * only while `stage` (the caller's own `lib/imageStage.ts` computation) is
+ * still `null`, i.e. exactly when `.stage` has no inline `width`/
+ * `aspect-ratio` of its own to conflict with. Combining this with `.stage`
+ * unconditionally used to fight the inline `aspect-ratio` the moment BOTH
+ * were present: for a short stage (e.g. a 16×16 `.ico`, or any image scaled
+ * down to under 48px tall), `min-height: 48px` on the SAME element as
+ * `aspect-ratio` widens the box back out to whatever WIDTH satisfies a
+ * 48px-tall box at that ratio — a 16×16 icon rendered as a 48×48 stage, a
+ * wide banner scaled down rendered 3× too tall — with every percentage-sized
+ * `.layerImg` inside stretching right along with it. */
+.stageLoading {
+  min-height: 48px;
+}
+
+/* review fix n-c: shown BELOW `.stage` (via `.stageWrap`/`.onionWrap`,
+ * never inside `.stage` itself) when `stageFailureNote`
+ * (`lib/imageStage.ts`) has something to say — see `StageLayer`'s own
+ * comment in `ImageDiff.tsx` for why a failed side renders nothing inside
+ * the stage rather than an overlay that would sit on top of the OTHER,
+ * successfully-loaded side. */
+.stageNote {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+/* An overlay layer (`StageLayer` — Swipe's clipped "Before", Onion's faded
+ * "After"): always exactly covers `.stage`'s own FULL box (`inset: 0`),
+ * regardless of the actual image's own smaller size — this is what keeps
+ * the caller's own `style` (Swipe's `clip-path` inset, Onion's `opacity`)
+ * working in STAGE coordinates rather than the image's own (see
+ * `StageLayer`'s own doc in `ImageDiff.tsx`). */
+.layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* review fix m2: positioned (not stretched) — top-left-anchored within its
+ * own full-stage `.layer`, at its OWN natural aspect ratio. `width`/
+ * `height` are set INLINE per image, as a percentage of `.layer`'s box
+ * (`lib/imageStage.ts`'s `stageLayerPercent`) — a percentage stays
+ * proportionally correct as `.stage` itself scales, with no JS resize
+ * handling needed, same trick `.stage`'s own `max-width`/`aspect-ratio`
+ * combo relies on for the stage as a whole. */
+.layerImg {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* The draggable divider (Swipe only) — a focusable `role="slider"`
+ * (`ImageDiff.tsx`'s `SwipeView`). This box itself stays INVISIBLE — it's
+ * only the pointer/keyboard-focus hit area, wider (14px) than the 2px line
+ * its own `::before` (below) actually draws, same "hit target wider than
+ * what's drawn" idiom `SidebarResizer.module.css`'s own resizer uses.
+ * `top`/`bottom: -8px` extends the HIT AREA 8px past the stage's own top/
+ * bottom for an easier grab; the visible line itself stops exactly at the
+ * stage's own edges (see `::before`'s own `top`/`bottom: 8px`, which insets
+ * it back by that same amount). */
+.handle {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 14px;
+  margin-left: -7px;
+  cursor: ew-resize;
+}
+
+/* review fix u3: a plain 1–2px vertical line spanning the STAGE's own full
+ * height — replaces the earlier 10×22 rounded pill, which only covered the
+ * stage's vertical middle (centered in `.handle`'s own, taller box) and
+ * read as a chunky handle rather than a divider. */
+.handle::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+}
+
+/* A visible focus ring for keyboard users — outlines the WHOLE hit area
+ * (`.handle`'s own invisible box), not just the thin `::before` line, which
+ * both reads as a subtler ring than one hugging a 2px line and gives a
+ * bigger, easier-to-spot target for keyboard focus. */
+.handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* -- Onion skin's own slider ------------------------------------------------ */
+
+.onionWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.onionSlider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.onionBefore {
+  color: var(--diff-inline-removed-line);
+  font-weight: 600;
+}
+
+.onionAfter {
+  color: var(--diff-inline-added-line);
+  font-weight: 600;
+}
+
+.onionSlider input {
+  width: 200px;
+  max-width: 50vw;
+  accent-color: var(--accent);
+}
+
+.onionSlider input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+

@@ -1,0 +1,57 @@
+/* The file header's call-marks status (docs/design.md §72): a small ring, the colour of a not viewed dot. */
+.status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  color: var(--call-mark-unviewed);
+}
+
+.status svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.track,
+.arc,
+.slash {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* While loading, only the arc is solid; the rest of the ring is faint. */
+.spin .track {
+  opacity: 0.3;
+}
+
+.spin {
+  animation: call-marks-spin 1s linear infinite;
+}
+
+/* Unavailable: a faint ring with a slash. */
+.faint {
+  opacity: 0.6;
+}
+
+@keyframes call-marks-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .status {
+    color: CanvasText;
+  }
+}

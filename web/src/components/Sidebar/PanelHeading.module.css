@@ -1,0 +1,71 @@
+/* The one-row heading of a panel, shared by the left sidebar (`SidebarPanels.tsx`) and the right panel
+ * (`RightPanel.tsx`), docs/design.md §13「レールと 1 区画ずつの表示」: icon, name, the right-end
+ * info, the panel's own buttons and the close button. */
+
+.plabel {
+  white-space: nowrap;
+}
+
+/* Files' own "viewed/total" (docs/design.md §13) — pushed to the
+ * header's right edge, deliberately not uppercase/letter-spaced like the
+ * rest of the header (it's a plain count, not a label). */
+.pcount {
+  margin-left: auto;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text-faint);
+}
+
+/* The open panel's heading row: the label with the right-end info (`.pheadMain`), the panel's own
+ * buttons (`.popout`, `Run…`) and the close button (`CloseButton`) as siblings. */
+.pheadRow {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  width: 100%;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+/* The label and the info. `flex: 1; min-width: 0` is what lets `.plabel` truncate before this
+ * pushes the buttons out of the row on a narrow sidebar. */
+.pheadMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+/* Suggestions' header (Issue #347, docs/design.md §24 "画面"): the count is
+ * `--ai` at 600, the icon `--ai`, and `Run` sits at the right end — outlined
+ * in `--ai`, no fill. */
+.pcountAi {
+  color: var(--ai);
+  font-weight: 600;
+}
+.aiIcon {
+  color: var(--ai);
+}
+/* The panel's `CloseButton` at the heading's right end (docs/design.md §13「レールと 1 区画ずつの表示」):
+ * `.pheadRow` stretches its children, so centre it vertically and keep a gap to the edge.
+ * It sets `focusRing="inside"`: the header bar (z-index 30) covers an outside ring's top edge (§51). */
+.sidebarClose {
+  align-self: center;
+  margin-right: 6px;
+}
+/* The pop-out / `+` button (an `IconButton` 22, docs/design.md §51) right of `.pheadMain`'s `.pcount`
+ * (that span's `margin-left: auto` already pushes it flush against this). Centred like `.sidebarClose`,
+ * and likewise `focusRing="inside"` (§51). */
+.popout {
+  align-self: center;
+  margin-right: 6px;
+}

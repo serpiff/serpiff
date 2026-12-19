@@ -1,0 +1,113 @@
+/* Issue #161 (docs/design.md §21 "Storybook") — the shared dock below the
+ * diff pane's own scroll area. Same "overlaps the border it sits on" trick
+ * as `SidebarResizer.module.css`'s own `.resizer`, just horizontal instead
+ * of vertical. */
+.resizer {
+  height: 6px;
+  margin-block: -3px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+  cursor: row-resize;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer:active,
+.active {
+  opacity: 0.35;
+}
+
+.resizer:focus-visible {
+  opacity: 0.5;
+  outline: none;
+}
+
+/* Applied to `document.body` for the duration of a drag — see
+ * `SidebarResizer.module.css`'s own `.dragging` for why (keeps the cursor
+ * `row-resize` and text unselectable everywhere, not just over the handle
+ * itself, while a fast drag crosses over other content). */
+.dragging {
+  cursor: row-resize;
+  user-select: none;
+}
+
+/* Review "e5": disables EVERY iframe's own hit-testing for the whole drag,
+ * not just the two belonging to whichever story a `StoryFrame` resizer
+ * happens to be dragging (`StoryFrame.module.css`'s own `.iframeInert`,
+ * which only ever covers ITS OWN pair) — dragging the dock's own top-edge
+ * handle can just as easily sweep the pointer across a DIFFERENT story's
+ * iframes (or the SAME story's, before the pointer ever reaches a
+ * `StoryFrame` resizer), and a cross-origin iframe would otherwise steal
+ * the drag's hover/cursor feedback (`setPointerCapture` still keeps this
+ * element's own listeners firing regardless — see `SidebarResizer.tsx`'s
+ * own comment on that). `.dragging` is set on `document.body`, so this
+ * `iframe` descendant selector matches every iframe on the page for as
+ * long as the class is present, not just ones inside this dock. */
+.dragging iframe {
+  pointer-events: none;
+}
+
+.dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.title:hover {
+  background: var(--hover-bg);
+}
+
+/* Issue #161 stage 3 ("コンポーネントとペアの story"): marks the heading when
+ * `path` is a paired story that was never itself changed — muted, small
+ * text rather than a colored badge (this isn't a warning, just context). */
+.notInDiff {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* The dock's own body scrolls independently of the diff pane above it — a
+ * file with several stories can easily exceed even a generously resized
+ * dock. */
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}

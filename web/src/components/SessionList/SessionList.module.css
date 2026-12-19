@@ -1,0 +1,609 @@
+/* The optional repo-name label to the trigger's left (only rendered when
+ * more than one repo is registered — see `SessionSwitcher`'s
+ * `showRepoLabel`) — shrinks first when the header bar is squeezed, well
+ * before the trigger itself gives up any of its own `min-width`. There is
+ * no floor (`min-width: 0`) so `HeaderBar` sees it get cut off (ellipsis)
+ * right away and hides it entirely (`.headerRepoLabelHidden`, docs/design.md
+ * §7 "縮める順番" 1.) — a half-cut name is never left on screen. */
+.headerRepoLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.headerRepoLabelHidden {
+  display: none;
+}
+
+/* Anchors `.panelFloating`'s absolute positioning to right under the
+ * trigger button, not to some further-out ancestor (DiffView's own
+ * `.headerBar`).
+ *
+ * The trigger, not `.sha` (base ref, DiffView.module.css) or
+ * `.headerRepoLabel` above, is the one that should keep its text legible
+ * when the header bar is squeezed — it's the session's actual name, the
+ * others are supplementary — so this gets the bigger `min-width` floor
+ * (200px) and `flex-grow: 1` to claim all spare room — everything else in
+ * the header (progress, chips, buttons) is fixed-width and right-aligned. */
+/* Also lays out the trigger `<button>` next to `.headerPrLink` (M4 "PR へ
+ * のリンク", #72) — the link has to be a sibling of the trigger, not
+ * inside it (`PullRequestLink`'s own doc), so THIS is what gives the
+ * trigger the rest of the row's width now, not the trigger's own former
+ * `width: 100%`. */
+.headerRoot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 200px;
+}
+
+/* Issue #160 stage 1's own last resort (docs/design.md §7 "縮める順番"
+ * 4.) — `SessionSwitcher`'s `narrow` prop adds this alongside
+ * `.headerRoot` once every earlier shrink step is exhausted, dropping the
+ * floor from 200px to 120px so the header bar can keep shrinking past the
+ * point every OTHER step has already given up whatever room it had. */
+.headerRootNarrow {
+  min-width: 120px;
+}
+
+/* The switcher trigger, styled like a compact select/combobox control —
+ * same single-line height as DiffView's former `.refreshButton` (same font-size/
+ * padding/border/radius language), `#N`/title/SHA/caret all on one line. */
+.headerTrigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto; /* claims the rest of `.headerRoot`'s width past `.headerPrLink` */
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.headerTrigger:hover,
+.headerTriggerOpen {
+  background: var(--hover-bg);
+}
+
+/* Issue #131 i3, review fix f11: while search is open this trigger is
+ * `disabled` (`SessionSwitcher`'s own doc) — no hover background (the
+ * `:hover` rule above would otherwise still apply: a `disabled` element can
+ * still match `:hover` in every browser, it just stops firing click/key
+ * events) and no pointer cursor, so it still reads as inert while the bar
+ * (at the header bar's right end, `lib/searchBarAnchor.ts`) leaves it visible.
+ * `pointer-events: none` also stops `:hover` itself from matching at all,
+ * belt-and-braces with the background override above. */
+.headerTrigger:disabled {
+  background: var(--input-bg);
+  cursor: default;
+  pointer-events: none;
+}
+
+.headerTrigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.headerTriggerLabel {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.headerTriggerKind {
+  font-weight: 600;
+}
+
+.headerTriggerCaret {
+  flex-shrink: 0;
+}
+/* Same line as the header bar's icon buttons — see `.headerIcon svg *`
+ * in DiffView.module.css. */
+.headerTriggerCaret * {
+  stroke-width: 1.4;
+}
+
+/* The "open on GitHub" link at the right end of the trigger row (M4 "PR
+ * へのリンク", #72 — `PullRequestLink`, only rendered for a `pull_request`
+ * session). Muted at rest, full `--text` on hover — like `.deleteButton`
+ * below, but always visible rather than hover-revealed: unlike delete,
+ * following the PR isn't destructive, so there's no reason to hide it. */
+/* Accent-coloured, like every other external link in the app (a rendered
+ * Markdown link, docs/design.md §14 "アイコンとアニメーション"): the square+arrow
+ * mark says "this leaves the app", the colour says "this is a link"
+ * (2026-09-22, from the real app). */
+.headerPrLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--accent);
+}
+
+.headerPrLink:hover {
+  background: var(--hover-bg);
+  filter: brightness(1.1);
+}
+
+.headerPrLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The dropdown panel, floating below the header trigger — sized per the
+ * design (a comfortable minimum so a repo/session name has room, capped so
+ * it can't dominate a narrow viewport), scrolling internally rather than
+ * growing past its own max-height. */
+.panelFloating {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  min-width: 480px;
+  max-width: 70vw;
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.panelFloating:focus-visible {
+  outline: none;
+}
+
+/* The same panel, rendered in-flow and always open — `App.tsx`'s
+ * empty-state card, in place of the trigger+floating-popover pair (there's
+ * no "selected session" to summarize into a trigger yet). */
+.panelInline {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.panelInline:focus-visible {
+  outline: none;
+}
+
+.newSessionRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The "+ New session" line when the in-flow panel has a trailing element
+ * (`SessionPanelInline`'s chip): the line carries the divider, the button
+ * stretches, the trailing part keeps its size. `--review-chip-ring` is the red
+ * dot's rim — the panel's background, which the line sits on. */
+.newSessionLine {
+  --review-chip-ring: var(--panel-bg);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.newSessionLine > .newSessionRow {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+
+.newSessionTrailing {
+  flex-shrink: 0;
+  display: flex;
+  padding: 0 10px 0 6px;
+}
+
+.newSessionRow:hover,
+.newSessionRowHighlighted {
+  background: var(--hover-bg);
+}
+
+/* Fixed-width slot for the leading "+", matching the pattern `FileTree`'s
+ * own badges use — keeps "New session" starting at the same horizontal
+ * position as the repo group headers/session rows below it. */
+.newSessionIcon {
+  width: 14px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 700;
+}
+
+.repoGroup {
+  padding: 4px 0;
+}
+
+/* The repo group's header line. Flex, not just a text block, so the
+ * Issue #159 stage 2 "+" (`.repoAddButton`) can sit at this row's own right
+ * edge without pushing a long repo name off the panel's own right edge —
+ * `.repoNameText` below is the flex item that shrinks/ellipsizes, not this
+ * row itself. */
+.repoName {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+/* The clickable name part of the header (Issue #343): folds/unfolds the
+ * repo. A reset `<button>` that keeps `.repoName`'s uppercase/tracking and
+ * lets `.repoNameText` ellipsize inside it, so the row looks like a text-only
+ * header plus the leading chevron. A same-name repo's path suffix undoes the
+ * uppercase/tracking itself (`RepoLabel.module.css`). */
+.repoToggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repoToggle:hover {
+  color: var(--text);
+}
+
+/* Inside the toggle the name only takes what it needs (still shrinking and
+ * ellipsizing), so a folded repo's "(N)" sits right next to it; the click
+ * area still reaches the right edge through the button's own `flex: 1`. */
+.repoToggle .repoNameText {
+  flex: 0 1 auto;
+}
+
+/* The folded repo's session count, "(3)" — normal weight so it reads as a
+ * note next to the name. */
+.repoCount {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+/* One repo's session rows once there are more than 5 (`RepoSessions` in
+ * SessionList.tsx sets `max-height` inline to the measured bottom of the
+ * 5th row). Scrolls on its own, inside the panel's own 60vh scroll. */
+.repoSessionsScroll {
+  overflow-y: auto;
+}
+
+.repoNameText {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The `Clone missing` mark (Issue #356): a small bordered chip
+ * in the danger colour; always visible, unlike the hover-revealed
+ * buttons beside it. Resets `.repoName`'s uppercase/tracking. */
+.cloneMissing {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--danger);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cloneMissing:hover {
+  background: var(--danger-bg);
+}
+
+/* The header's own "+ New session in this repo" — a 20px `IconButton` (docs/design.md §51),
+ * hover-revealed like `.deleteButton` below, and likewise a mouse-only affordance (`tabIndex={-1}`
+ * in the markup; keyboard users have the panel's top "+ New session" row — there's no
+ * `:focus-visible` rule here at all, since `tabIndex={-1}` means Tab can never actually land on
+ * it). `visibility` is not set by the button, so it does not clash with its CSS.
+ * `margin-block: -4px` makes the button count as 12px tall in the layout (smaller than
+ * `.repoNameText`'s 11px text line), so the row keeps the height of a text-only header while
+ * the 20px box stays the hit area (same as `.repoDeleteButton`). */
+.repoAddButton,
+.repoSettingsButton {
+  visibility: hidden;
+  margin-block: -4px;
+}
+
+/* The "+" glyph's weight (the button sets the size; `.repoName`'s uppercase/tracking are for
+ * the repo name, not this "+"). */
+.repoAddGlyph {
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.repoName:hover .repoAddButton,
+.repoName:hover .repoSettingsButton,
+.repoName:hover .repoDeleteButton {
+  visibility: visible;
+}
+
+/* The header's "✕ delete this repository" (Issue #401) — a 20px `CloseButton` (docs/design.md
+ * §51), hover-revealed like `.repoAddButton` and mouse-only. `visibility: hidden` still takes
+ * room, and the row's content is only the 11px text line (~13px; the row is 4px + 4px padding
+ * around it, ~22px). `margin-block: -4px` makes the button count as 12px tall in the layout
+ * (smaller than the text line), so the row keeps its old height while the 20px box stays the
+ * hit area. `visibility` is not set by the button, so it does not clash with its CSS. */
+.repoDeleteButton {
+  visibility: hidden;
+  margin-block: -4px;
+}
+
+/* "Deleting…" in place of the hover buttons while the repository's DELETE is in flight
+ * (docs/design.md §1「削除中の表示」). Always visible, muted like the rest of the heading;
+ * uppercase/tracking are for the name, so they are reset (as for `.cloneMissing`). The spinner
+ * is 12px and the text line ~13px; `line-height: 12px` keeps a Japanese font (about 16px at
+ * 11px with `normal`) from making the heading taller, and the `+`/gear/`✕` with their negative
+ * margins are not rendered, so the heading keeps its height. */
+.repoDeleting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 12px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
+/* A repo group with no sessions (Issue #159 stage 2 "入口 2") — muted, not
+ * a `role="option"`/button (see the markup's own comment for why it's kept
+ * out of `flatItems`). Indented to `.sessionRow`'s own left text edge
+ * (10px padding + 14px inset − the 2px `.sessionRowWrap` border a real row
+ * reserves) so it reads as "this group's one line" rather than a stray
+ * label. */
+.repoEmpty {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 3px 10px 5px 22px;
+}
+
+/* The main clickable area and the delete control are siblings (not a
+ * button nested inside a button — invalid HTML and unreachable by
+ * assistive tech) inside this flex wrapper. Hover/active background and
+ * the left accent border live HERE, not on `.sessionRow`: `.sessionRow` is
+ * only the text/sha part of the row, and putting the highlight on it alone
+ * left the `.deleteButton` area unhighlighted, making the row look cut off
+ * on its right edge. Putting them on the wrapper instead means the
+ * highlight spans the row's full width, delete button included.
+ * `padding-right` (not just `.deleteButton`'s own `margin-right`) gives
+ * that highlight a little breathing room before the panel's edge,
+ * matching the inset the button's margin already gives it on the inside. */
+.sessionRowWrap {
+  display: flex;
+  align-items: center;
+  border-left: 2px solid transparent;
+  padding-right: 6px;
+}
+
+.sessionRowWrap:hover {
+  background: var(--hover-bg);
+}
+
+.sessionRowWrapActive {
+  background: var(--selected-bg);
+  border-left-color: var(--accent);
+}
+
+/* The keyboard-highlighted row (ArrowUp/ArrowDown in the panel), distinct
+ * from `.sessionRowWrapActive` (the currently-open session) — both can
+ * apply to the same row at once, in which case they simply combine. */
+.sessionRowWrapHighlighted {
+  background: var(--hover-bg);
+}
+
+/* A row of a repository being deleted (docs/design.md §1「削除中の表示」): dimmed with the same
+ * 0.5 as a disabled `IconButton`, and no hover background (it cannot be opened; the open
+ * session keeps its selected background). The PR link
+ * and the state icons stay (they only look at GitHub). */
+.sessionRowWrapDeleting {
+  opacity: 0.5;
+}
+
+.sessionRowWrapDeleting:hover:not(.sessionRowWrapActive) {
+  background: transparent;
+}
+
+.sessionRowWrapDeleting .sessionRow {
+  cursor: not-allowed;
+}
+
+.sessionRow {
+  display: flex;
+  /* `flex-start`, not `center`: `.sessionLabel` below can now wrap to two
+   * lines (a long PR title), and the short SHA should line up with its
+   * FIRST line, not float centered against the label's full (possibly
+   * two-line) height. */
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  /* 14px, not 16px: the wrapper's own 2px `border-left` above now accounts
+   * for the other 2px, so the text lines up exactly where it did when this
+   * button carried the full 16px + border itself. */
+  padding: 5px 10px 5px 14px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The kind (`#N`/branch name) and, for a PR, its title — wrapped to at
+ * most two lines (a `-webkit-line-clamp` box, not single-line ellipsis)
+ * so a long title still reads as actual words instead of being cut off
+ * after a few characters. `#N` itself (`.sessionKind`) is bold so it reads
+ * as a label the title trails after, even once title text wraps onto its
+ * own second line below it. */
+.sessionLabel {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sessionKind {
+  font-weight: 600;
+}
+
+/* The Develop mark (docs/design.md §59): inline before the name; `.icon` is `display: block`, hence the two classes. */
+.sessionLabel .developMark {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+/* The "open on GitHub" link at the right edge of a pull-request row (M4
+ * "PR へのリンク", #72 — `PullRequestLink`, only rendered for a
+ * `pull_request` session; `local_branch` rows get nothing here at all).
+ * Sits just before `.deleteButton`, which is itself hover-revealed — this
+ * one stays visible, so in the row's resting state (delete hidden) it
+ * reads as the rightmost control, same as the header trigger's own
+ * `.headerPrLink`. */
+/* Same accent as `.headerPrLink` — see its own comment. `margin-right`
+ * keeps it clear of the hover-revealed `.deleteButton` beside it, so the
+ * two never read as one control (2026-09-22, from the real app). */
+.rowPrLink {
+  display: flex;
+  margin-right: 6px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  color: var(--accent);
+}
+
+/* The review-state badge's slot (Issue #80, `ReviewStateIcon`) — sits just
+ * left of `.rowPrLink`, in every `pull_request` row regardless of whether
+ * `ReviewStateIcon` actually renders an icon into it (it renders nothing
+ * for a `null` `review_state`). A fixed-width slot, not just margin on the
+ * icon itself, so a row with no badge takes exactly as much width as one
+ * with one — otherwise `.rowPrLink` (and the delete button beside it)
+ * would shift left/right row to row, and a wrapping title's line width
+ * would differ depending on whether this session has ever been reviewed
+ * (2026-09-22, from review). 14px icon + 4px each side, rounded up.
+ *
+ * The PR-state and Checks slots (Issue #1152) use this class too, but unlike the review-state
+ * one they are rendered only while there is a mark (the PR-state one only for merged / closed). */
+.rowReviewStateSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  margin-right: 4px;
+}
+
+/* A session's Suggestions run mark (Issue #380, `SuggestionRunMark`), left of
+ * `.rowReviewStateSlot`: a spinner while running, `✦` once finished and not
+ * yet opened — `--ai` (the Suggestions accent) for done, `--danger` for
+ * failed. Only rendered when there is something to show. Same 18px slot as
+ * the review-state one. */
+.rowRunSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  margin-right: 4px;
+}
+
+.rowRunDone {
+  color: var(--ai);
+}
+
+.rowRunFailed {
+  color: var(--danger);
+}
+
+.rowPrLink:hover {
+  background: var(--hover-bg);
+  filter: brightness(1.1);
+}
+
+.rowPrLink:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.deleteButton {
+  visibility: hidden;
+}
+
+.sessionRowWrap:hover .deleteButton,
+.deleteButton:focus-visible {
+  visibility: visible;
+}
+
+/* The row's `✕` stays (disabled) so the PR link and icons keep their place, but is never
+ * shown, not even on hover (placed after `.sessionRowWrap:hover .deleteButton`, which it ties on specificity). */
+.sessionRowWrapDeleting .deleteButton,
+.sessionRowWrapDeleting:hover .deleteButton {
+  visibility: hidden;
+}
+
+.empty {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 12px 10px;
+}

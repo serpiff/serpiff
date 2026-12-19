@@ -1,0 +1,641 @@
+# Builds the macOS installer on this repository's Actions when a release is merged
+# to main, and drafts the release (docs/design.md §17 "Release", "Auto update" and
+# "ソースの公開と public でのビルド"). This file lives in noi/serpiff as
+# public/.github/workflows/release.yml; scripts/export-public.sh moves it to
+# .github/workflows/release.yml of serpiff/serpiff. Nothing is signed or notarized by
+# Apple (the bundle is ad-hoc signed, see bundle.macOS.signingIdentity in
+# tauri.conf.json). The updater files are signed with the Tauri (minisign) key, which
+# is unrelated to Apple.
+#
+# A push to main is a release only when the source version ([workspace.package]
+# version in Cargo.toml) is a plain X.Y.Z, greater than every existing tag vX.Y.Z,
+# and has no tag of its own yet. Any other push does nothing past `check`. ci.yml
+# (`release-check`) tells the pull request whether merging it would be a release.
+#
+# - `check` (Ubuntu) decides that, and for a release also checks that both
+#   changelogs have the version's section.
+# - `build` (macOS) runs for a release, and for a manual run. It keeps the .dmg and an
+#   unsigned serpiff_<version>_aarch64.app.tar.gz (the updater payload) as two workflow
+#   artifacts for 7 days. It never sees the signing key or a write token: npm
+#   postinstall scripts and build.rs run on that runner and could steal them (for
+#   example by replacing a binary on PATH). That is also why `createUpdaterArtifacts`
+#   is not used: it needs the private key inside the build.
+# - `sign` (Ubuntu) runs after `build`. It checks out and builds nothing. It signs the
+#   .app.tar.gz with a pinned Tauri CLI and writes latest.json, and holds only the
+#   signing key (the Environment `release`, usable from main only). Its artifact is
+#   serpiff_<version>_aarch64_updater.
+# - `release` (Ubuntu) runs only for a release made by a push. It downloads the artifacts,
+#   makes the tags v<version> and (if missing) chrome/v<chrome version>, and creates a
+#   DRAFT release with scripts/install.sh (the one-line installer, copied as it is)
+#   added to the files. Publishing is done by hand, and that moment starts the
+#   delivery (the install.sh and the auto update). It holds only `contents: write`
+#   of GITHUB_TOKEN. A manual run (workflow_dispatch) never reaches Releases.
+#
+# Third-party actions are pinned to a commit SHA (the tag is in the comment) because
+# the `sign` and `release` jobs handle a secret and a write token.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# `release` adds `contents: write` for itself. No other job writes, and there is no PAT.
+permissions:
+  contents: read
+
+env:
+  # The Tauri CLI that `sign` installs. Keep it equal to @tauri-apps/cli in
+  # web/package-lock.json (the version that signs is the version that is tested).
+  TAURI_CLI_VERSION: 2.12.1
+  # The app's updater public key. Keep it equal to plugins.updater.pubkey in
+  # crates/app/tauri.conf.json (and to UPDATER_PUBKEY in ci.yml): change all together.
+  # `sign` compares its key ID with the one of the signature, to stop a key in the
+  # Environment that is not the app's. `build` also checks that this equals the
+  # pubkey in tauri.conf.json.
+  UPDATER_PUBKEY: dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGMTBGNEU3QTU5OUU3RkIKUldUNzU1bWw1L1FRcndEMkIxWWtNUG5RYjZVdzBYbkJmd3NkYkllWXZVM1M1cmozM0lxN1RNQzgK
+
+# One run per ref. A newer run waits instead of cancelling a release in flight.
+concurrency:
+  # The event is in the group: a manual run (a trial) must not replace the run of a
+  # release that is waiting for its turn on the same ref.
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# `bash -eo pipefail`, so a failing `gh` in a pipeline stops with gh's own error
+# instead of being read as an empty result.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Decide whether this is a release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+      chrome-version: ${{ steps.decide.outputs.chrome-version }}
+    steps:
+      # All history and tags: the decision compares with every existing tag.
+      - name: Check out (with the tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      # Read as text, cargo is not needed. The same rule as `release-check` in ci.yml.
+      - name: Decide
+        id: decide
+        run: |
+          version="$(awk '
+            /^\[/ { in_pkg = ($0 == "[workspace.package]") }
+            in_pkg && /^version[[:space:]]*=/ { gsub(/^[^"]*"|".*$/, ""); print; exit }' Cargo.toml)"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          echo "source version: ${version:-<none>}"
+          if ! [[ $version =~ $semver ]]; then
+            echo "::error::[workspace.package] version in Cargo.toml is '$version', not X.Y.Z"
+            exit 1
+          fi
+          chrome="$(jq -r .version integrations/chrome/manifest.json)"
+          if ! [[ $chrome =~ $semver ]]; then
+            echo "::error::\"version\" in integrations/chrome/manifest.json is '$chrome', not X.Y.Z"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "chrome-version=$chrome" >> "$GITHUB_OUTPUT"
+
+          latest="$(git tag --list 'v*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V | tail -n 1 || true)"
+          echo "latest version tag: ${latest:-<none>}"
+          # true if the version is not smaller than the greatest tag (or there is none).
+          not_smaller=false
+          if [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)" = "$version" ]; then
+            not_smaller=true
+          fi
+          release=false
+          if git rev-parse --verify --quiet "refs/tags/v$version" > /dev/null; then
+            # `release` makes the tag before it makes the draft. If the run failed
+            # after that, running it again (the tag is on this very commit) must go on
+            # instead of finding "a tag exists, so not a release". A tag on another
+            # commit means the version was released from another commit: not a release.
+            # The version must also still be the greatest: a commit that went before a
+            # newer release is not resumed.
+            if [ "$(git rev-parse "refs/tags/v$version^{commit}")" = "$GITHUB_SHA" ] && [ "$not_smaller" = true ]; then
+              release=true
+              echo "The tag v$version is on this commit already (a run made it and stopped): going on."
+            else
+              echo "The tag v$version exists already (on another commit, or a newer version is released): not a release."
+            fi
+          elif [ "$not_smaller" = true ]; then
+            release=true
+            echo "The version $version is greater than every tag and has none: a release."
+          else
+            echo "The version $version is not greater than the latest tag v$latest: not a release."
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+      # The same check as `chrome-tag` in ci.yml and the one in `release`, here so that a
+      # wrong extension version stops before the build. A tag that does not exist yet is
+      # fine (`release` makes it). The tag was first made by the old chrome.yml and has
+      # the extension at chrome/; a newer one has it at integrations/chrome/.
+      - name: Check the chrome tag
+        if: steps.decide.outputs.release == 'true'
+        env:
+          CHROME_VERSION: ${{ steps.decide.outputs.chrome-version }}
+        run: |
+          tag="chrome/v$CHROME_VERSION"
+          if ! git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null; then
+            echo "The tag $tag does not exist yet; the release makes it."
+            exit 0
+          fi
+          want="$(git rev-parse "HEAD:integrations/chrome")"
+          have="$(git rev-parse --verify --quiet "$tag:integrations/chrome" || git rev-parse --verify --quiet "$tag:chrome" || true)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::the tag $tag already exists with an extension that differs from integrations/chrome here. Raise \"version\" in integrations/chrome/manifest.json (in noi/serpiff) and release again."
+            exit 1
+          fi
+          echo "The tag $tag exists and matches integrations/chrome."
+
+      - name: Check the changelogs have the version
+        if: steps.decide.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          for f in CHANGELOG.md CHANGELOG-ja.md; do
+            if ! grep -q -F "## [$VERSION] - " "$f"; then
+              echo "::error::$f has no section '## [$VERSION] - '. Write the changelog for $VERSION in noi/serpiff and release again."
+              exit 1
+            fi
+          done
+
+  build:
+    name: Build macOS (aarch64)
+    needs: check
+    # A release, or a manual run (a manual run is a trial that never reaches Releases).
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.release == 'true'
+    runs-on: macos-latest
+    # The runner is free here (public repository); stop a runaway build early anyway.
+    timeout-minutes: 60
+    # The artifact is named after the dmg file; `release` downloads it by this name.
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dmg-name: ${{ steps.dmg.outputs.name }}
+      app-archive-name: ${{ steps.archive.outputs.name }}
+    env:
+      # Tauri skips the Finder AppleScript when building the dmg on CI.
+      CI: 'true'
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The pubkey is public, so this check can live in `build`. It stops the two
+      # copies of the key (here and in tauri.conf.json) from drifting apart.
+      - name: Check the updater public key matches tauri.conf.json
+        run: |
+          conf="$(jq -r .plugins.updater.pubkey crates/app/tauri.conf.json)"
+          if [ -z "$conf" ] || [ "$conf" != "$UPDATER_PUBKEY" ]; then
+            echo "::error::plugins.updater.pubkey in crates/app/tauri.conf.json differs from UPDATER_PUBKEY in this workflow. Change both together."
+            exit 1
+          fi
+
+      # Pinned like the developer machine (rustc 1.98.1); the repository has no
+      # rust-toolchain.toml on purpose. The branch-named ref carries the version.
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+
+      # The product version lives in [workspace.package] in Cargo.toml, and
+      # serpiff-app inherits it. The workspace root also has a `serpiff` package,
+      # so ask cargo for serpiff-app by name.
+      - name: Read the app version
+        id: version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "serpiff-app") | .version')"
+          if [ -z "$version" ]; then
+            echo "::error::could not read the serpiff-app version from cargo metadata"
+            exit 1
+          fi
+          echo "serpiff-app version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The tag does not exist yet (`release` makes it, after the build), so the
+      # version `check` decided on, from Cargo.toml [workspace.package], is what the
+      # tag will be named after. The updater compares versions, so the version the
+      # app is built with must be that one.
+      - name: Check the app version is the one the tag will carry
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CHECKED: ${{ needs.check.outputs.version }}
+        run: |
+          if [ "$VERSION" != "$CHECKED" ]; then
+            echo "::error::serpiff-app is version $VERSION, but Cargo.toml [workspace.package] says $CHECKED. Make crates/app/Cargo.toml use version.workspace = true."
+            exit 1
+          fi
+
+      # A run on main has the cache scope of main, which pull requests can read
+      # (ci.yml has a key of its own, see there), so a push to main saves. A manual run
+      # on another branch only reads what main saved.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: macos-aarch64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The npm cache (cache: npm) is read from main as above. setup-node has no
+      # save-if, so a manual run on a branch still saves its own.
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # app:build collects dependency licenses with `cargo about generate`
+      # (docs/design.md §22). The prebuilt release binary is built with the
+      # `cli` feature, so it avoids a slow `cargo install` on every run.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: cargo-about@0.9.2
+
+      - name: Build the app
+        run: make app-build
+
+      # The bundler makes Assets.car (the Liquid Glass icon) from icons/icon.icon
+      # with actool and writes CFBundleIconName (docs/design.md §17 "アイコン").
+      # If actool is older than 26, or its version can't be read, the bundler only
+      # logs an error and skips Assets.car, so the build still succeeds and would
+      # ship the old flat icon without any failure. Fail here instead. The actool
+      # version is printed first so that a failure leaves it in the log.
+      - name: Check the Liquid Glass icon is in the app
+        run: |
+          xcrun actool --version --output-format human-readable-text || true
+          app=target/release/bundle/macos/serpiff.app
+          if [ ! -f "$app/Contents/Resources/Assets.car" ]; then
+            echo "::error::$app has no Contents/Resources/Assets.car. Tauri skips it (and only logs an error) when actool is older than 26 or its version can't be read, or when bundle.icon has no icons/icon.icon; see the actool version above and the build log"
+            exit 1
+          fi
+          if ! name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Contents/Info.plist" 2>/dev/null) || [ -z "$name" ]; then
+            echo "::error::$app has Assets.car but Info.plist has no CFBundleIconName. Tauri could not read the icon name with 'assetutil --info'; see the lines containing \"icon name from Assets.car\" in the build log"
+            exit 1
+          fi
+          echo "Assets.car present, CFBundleIconName=$name"
+
+      - name: Find the dmg
+        id: dmg
+        run: |
+          shopt -s nullglob
+          files=(target/release/bundle/dmg/serpiff_*_aarch64.dmg)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one dmg, found ${#files[@]}: ${files[*]}"
+            exit 1
+          fi
+          echo "dmg: ${files[0]}"
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "${files[0]}")" >> "$GITHUB_OUTPUT"
+
+      # The updater payload. The plugin drops the first path component of every
+      # entry and unpacks the rest as the contents of the .app, so the top level
+      # must be `serpiff.app` (not `./serpiff.app`). COPYFILE_DISABLE and the --no-*
+      # flags keep bsdtar from adding AppleDouble (`._*`) files and extended
+      # attributes, which can break the ad-hoc signature. Not signed here.
+      - name: Archive the app for the updater
+        id: archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          name="serpiff_${VERSION}_aarch64.app.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "target/release/bundle/$name" \
+            --no-mac-metadata --no-xattrs --no-acls --no-fflags \
+            -C target/release/bundle/macos serpiff.app
+          bad="$(tar -tzf "target/release/bundle/$name" | awk '($0 !~ /^serpiff\.app(\/|$)/ || $0 ~ /(^|\/)\._/) && n++ < 5 { print }')"
+          if [ -n "$bad" ]; then
+            echo "::error::unexpected entries in $name (every entry must start with serpiff.app/ and none may be an AppleDouble file): $bad"
+            exit 1
+          fi
+          echo "archive: target/release/bundle/$name"
+          echo "path=target/release/bundle/$name" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the dmg
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.dmg.outputs.name }}
+          path: ${{ steps.dmg.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the app archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign the updater files
+    needs: build
+    # A manual run on main signs too, so the updater flow can be tried without a
+    # release. A manual run on another branch does not: the Environment `release`
+    # (where the signing key is) accepts only main, so the job would fail there.
+    # `build` does run on any branch, and that is what a manual run on a branch is for.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The signing key is a secret of the Environment `release` of this repository,
+    # whose deployment branches are only `main`, not a secret of the repository: a
+    # workflow of a pull request from a branch of this repository could read a
+    # repository secret, but cannot enter this Environment. No other job uses it.
+    environment: release
+    outputs:
+      updater-name: ${{ steps.names.outputs.updater }}
+    # No checkout: this job builds nothing from the repository. `jq`, `node`,
+    # `npm` and `python3` come with the runner image.
+    steps:
+      - name: Download the app archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.app-archive-name }}
+          path: updater
+
+      # A separate step with no secrets in its environment: the install runs with
+      # --ignore-scripts, and the version is pinned.
+      - name: Install the Tauri CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tauri-cli" --no-save --ignore-scripts --no-audit --no-fund "@tauri-apps/cli@${TAURI_CLI_VERSION}"
+          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" --version
+
+      - name: Name the files
+        id: names
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          echo "archive=serpiff_${VERSION}_aarch64.app.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "updater=serpiff_${VERSION}_aarch64_updater" >> "$GITHUB_OUTPUT"
+
+      # The key and its password go in through the environment only (never an
+      # argument, `set -x` or `echo`): `tauri signer sign` reads
+      # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+      # --app-version puts `version:<version>` in the signed trusted comment. The
+      # plugin checks it against `version` in latest.json, so a tampered manifest
+      # cannot pair a new version number with an older signed archive.
+      - name: Sign the app archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+            echo "::error::secret TAURI_SIGNING_PRIVATE_KEY or TAURI_SIGNING_PRIVATE_KEY_PASSWORD is empty or missing (the Environment `release`; see .claude/docs/release.md in noi/serpiff)"
+            exit 1
+          fi
+          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "updater/$ARCHIVE"
+          if [ ! -s "updater/$ARCHIVE.sig" ]; then
+            echo "::error::updater/$ARCHIVE.sig was not created"
+            exit 1
+          fi
+
+      # Both the public key and the .sig are base64 of minisign text: line 1 is
+      # `untrusted comment: ...`, line 2 is base64 of 2 bytes of algorithm, 8 bytes
+      # of key ID and the rest. Compare the key IDs as bytes.
+      - name: Check the signing key is the app's key
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          python3 -I - "updater/$ARCHIVE.sig" <<'PY'
+          import base64, os, sys
+
+          def key_id(b64):
+              lines = base64.b64decode(b64.strip()).decode().split("\n")
+              if not lines[0].startswith("untrusted comment:"):
+                  raise ValueError("not a minisign text")
+              return base64.b64decode(lines[1].strip())[2:10]
+
+          app = key_id(os.environ["UPDATER_PUBKEY"])
+          signed = key_id(open(sys.argv[1]).read())
+          if app != signed:
+              print("::error::the key in the secrets (key ID %s) is not the app's updater key (key ID %s). Set TAURI_SIGNING_PRIVATE_KEY to the key whose public key is in crates/app/tauri.conf.json (see .claude/docs/release.md in noi/serpiff)." % (signed[::-1].hex().upper(), app[::-1].hex().upper()))
+              sys.exit(1)
+          print("signing key ID: %s" % signed[::-1].hex().upper())
+          PY
+
+      # `signature` is the content of the .sig file (the Tauri format), without a
+      # trailing newline if the file has one.
+      - name: Write latest.json
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          jq -n \
+            --arg version "$VERSION" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "https://github.com/serpiff/serpiff/releases/download/v${VERSION}/${ARCHIVE}" \
+            --rawfile signature "updater/$ARCHIVE.sig" \
+            '{version: $version, pub_date: $pub_date, platforms: {"darwin-aarch64": {url: $url, signature: ($signature | rtrimstr("\n"))}}}' \
+            > updater/latest.json
+          cat updater/latest.json
+
+      - name: Upload the updater files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.names.outputs.updater }}
+          path: updater/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft the release
+    needs: [check, build, sign]
+    # Only a release made by a push; workflow_dispatch never releases.
+    if: github.event_name == 'push' && needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job with a write permission: GITHUB_TOKEN of this run, `contents: write`
+    # (tags and Releases). There is no PAT. The checkout takes only scripts/install.sh,
+    # to attach it to the release. The job never runs it (or anything else from the
+    # repository); the tree comparison below only reads git objects. `gh`, `jq` and
+    # `git` come with the runner image.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      CHROME_VERSION: ${{ needs.check.outputs.chrome-version }}
+    steps:
+      - name: Check out install.sh only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/install.sh
+          sparse-checkout-cone-mode: false
+          path: src
+
+      - name: Download the dmg
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.dmg-name }}
+          path: dist
+
+      - name: Download the updater files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.sign.outputs.updater-name }}
+          path: dist
+
+      - name: Copy install.sh next to the downloaded files
+        run: cp src/scripts/install.sh dist/install.sh
+
+      # Everything that can fail is checked before the first tag is made, then the
+      # tags, then the draft: the tag comes right before the release.
+      #
+      # - A tag pushed with GITHUB_TOKEN does not start another workflow, so making
+      #   it here does not start anything by itself.
+      # - If the run fails before the tags, nothing is left behind. If it fails
+      #   after them (while the draft is made), the tags stay, but running the run
+      #   again goes on: `check` takes "the tag is on this very commit" as a release, and
+      #   the steps below accept a tag that is on this commit already. A tag on another
+      #   commit, or a release of the same tag, stops the run.
+      # - Immutable releases is on for this repository: a published release can no longer
+      #   change its tag or files, a draft can. So the draft is made with every file in
+      #   it, and publishing it by hand is what makes it immutable. A draft that was
+      #   made badly is deleted (`gh release delete <tag> --yes`, no --cleanup-tag) and
+      #   the run is run again.
+      # - The release for chrome/v<version> is NOT made: the updater reads
+      #   releases/latest, and a Release of the extension would become Latest and break it.
+      - name: Create the tags and a draft release
+        run: |
+          shopt -s nullglob
+          tag="v$VERSION"
+          chrome_tag="chrome/v$CHROME_VERSION"
+
+          # Exactly one of each, so a stray file never reaches the release.
+          assets=()
+          for pattern in '*.dmg' '*.app.tar.gz' '*.app.tar.gz.sig' 'latest.json' 'install.sh'; do
+            files=(dist/$pattern)
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one $pattern in the artifacts, found ${#files[@]}: ${files[*]}"
+              exit 1
+            fi
+            assets+=("${files[0]}")
+          done
+
+          # The same dmg under a fixed name. The site links to
+          # https://github.com/serpiff/serpiff/releases/latest/download/serpiff_aarch64.dmg,
+          # and `latest/download/<name>` needs a name that does not contain the
+          # version. The copy lives under RUNNER_TEMP, not dist/, so the
+          # exactly-one check above is unaffected. scripts/install.sh picks the
+          # dmg with ^serpiff_.*_aarch64[.]dmg$, which needs an underscore right
+          # before "aarch64"; "serpiff_aarch64.dmg" has only the one after
+          # "serpiff", so it does not match and install.sh never sees two dmgs.
+          dmgs=(dist/*.dmg)
+          fixed_dmg="$RUNNER_TEMP/serpiff_aarch64.dmg"
+          cp "${dmgs[0]}" "$fixed_dmg"
+          assets+=("$fixed_dmg")
+
+          # 1. A release with the same tag (draft or published) is never
+          #    overwritten. Count the matches in the full list so the answer is a
+          #    number, not the success or failure of a lookup.
+          existing="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
+            | jq --arg tag "$tag" '[.[] | select(.tagName == $tag)] | length')"
+          if [ "$existing" != "0" ]; then
+            echo "::error::$GITHUB_REPOSITORY already has a release for $tag. Not overwriting. A draft: delete it with 'gh release delete $tag --repo $GITHUB_REPOSITORY --yes' and run this again; without --cleanup-tag the tag $tag stays (an earlier run made it before the draft), and this run goes on from it while it is on this commit. A published one cannot be changed (Immutable releases): raise the version."
+            exit 1
+          fi
+
+          # The commit a tag points at: "" if there is no such tag. matching-refs
+          # answers with a list (empty for none), so "no tag" is not an error.
+          tag_commit() {
+            local name=$1 info type sha
+            # Called inside $( ), where a failure would not stop the script and an
+            # empty answer would read as "no such tag". So a failed `gh api` exits
+            # (the subshell, and through the assignment, the step) with its own error.
+            # matching-refs answers an empty list, not 404, for a tag that is not there.
+            info="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$name" \
+              --jq '[.[] | select(.ref == "refs/tags/'"$name"'")][0] | select(. != null) | .object.type + " " + .object.sha')" \
+              || { echo "::error::could not look up the tag $name" >&2; exit 1; }
+            [ -n "$info" ] || return 0
+            type="${info% *}"; sha="${info#* }"
+            if [ "$type" = tag ]; then
+              sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .object.sha)" \
+                || { echo "::error::could not read the tag object of $name" >&2; exit 1; }
+            fi
+            echo "$sha"
+          }
+
+          # An annotated tag on $GITHUB_SHA (the merge commit).
+          make_tag() {
+            local name=$1 message=$2 obj
+            obj="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" \
+              -f tag="$name" -f message="$message" -f object="$GITHUB_SHA" -f type=commit \
+              -f 'tagger[name]=github-actions[bot]' \
+              -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
+              --jq .sha)"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$name" -f sha="$obj" --silent
+            echo "Made the tag $name on $GITHUB_SHA."
+          }
+
+          # 2. The tag v<version>: absent, or already on this commit.
+          have_tag="$(tag_commit "$tag")"
+          if [ -n "$have_tag" ] && [ "$have_tag" != "$GITHUB_SHA" ]; then
+            echo "::error::the tag $tag exists on $have_tag, not on this commit $GITHUB_SHA. Not touching it."
+            exit 1
+          fi
+
+          # 3. The tag chrome/v<chrome version>. If it exists, it must hold the
+          #    extension that is here (ci.yml checks the same in the pull request, but
+          #    someone may have made the tag after that). It was first made by the old
+          #    chrome.yml and has the extension at chrome/; a newer one has it at
+          #    integrations/chrome/. Only git objects are read, no file is run.
+          have_chrome="$(tag_commit "$chrome_tag")"
+          if [ -n "$have_chrome" ]; then
+            git init -q "$RUNNER_TEMP/trees"
+            git -C "$RUNNER_TEMP/trees" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+            git -C "$RUNNER_TEMP/trees" fetch -q --depth 1 --filter=blob:none origin "$GITHUB_SHA"
+            git -C "$RUNNER_TEMP/trees" fetch -q --depth 1 --filter=blob:none origin "refs/tags/$chrome_tag:refs/tags/$chrome_tag"
+            want="$(git -C "$RUNNER_TEMP/trees" rev-parse "$GITHUB_SHA:integrations/chrome")"
+            have="$(git -C "$RUNNER_TEMP/trees" rev-parse --verify --quiet "$chrome_tag:integrations/chrome" \
+              || git -C "$RUNNER_TEMP/trees" rev-parse --verify --quiet "$chrome_tag:chrome" || true)"
+            if [ "$have" != "$want" ]; then
+              echo "::error::the tag $chrome_tag exists with an extension that differs from integrations/chrome in this commit. Raise \"version\" in integrations/chrome/manifest.json (in noi/serpiff) and release again."
+              exit 1
+            fi
+            echo "The tag $chrome_tag exists and matches integrations/chrome."
+          fi
+
+          # Nothing is wrong: make what is missing, then the draft.
+          [ -n "$have_tag" ] || make_tag "$tag" "Release $tag"
+          [ -n "$have_chrome" ] || make_tag "$chrome_tag" "Chrome extension $CHROME_VERSION"
+
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 変更点
+
+          [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md) / [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md)
+
+          ## インストール方法
+
+          Apple Silicon の Mac で、`gh auth login` を済ませたうえで、ターミナルで次を実行してください。更新はアプリが自動で確認します（同じコマンドの再実行でも更新できます）。
+
+          ```
+          gh release download -R serpiff/serpiff -p install.sh -O - | sh
+          ```
+
+          ## 補足
+
+          ソースはこのリポジトリにあります（MITライセンス。名前とロゴを除く）。添付のSource codeはこの版のソースです。
+          NOTES
+
+          # The upload runs inside `gh release create`, so a failure there leaves a
+          # draft without the files (see above for what to do).
+          gh release create "$tag" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "$tag" \
+            --notes-file "$RUNNER_TEMP/notes.md"

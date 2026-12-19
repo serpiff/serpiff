@@ -1,0 +1,5 @@
+/* The keep-awake button of the Develop and Review footers (docs/design.md §86): the same rule as the terminal toggle, the container
+ * decides the line weight. */
+.toggle svg * {
+  stroke-width: 1.4;
+}

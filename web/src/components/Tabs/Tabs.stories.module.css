@@ -1,0 +1,33 @@
+.page {
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+.table {
+  border-collapse: separate;
+  border-spacing: 12px 8px;
+  font-size: 12px;
+}
+.table th {
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
+}
+.sub {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+/* The ground each size joins below it. */
+.md {
+  width: 320px;
+  padding: 8px 8px 0;
+  background: var(--panel-bg);
+  border-radius: 8px 8px 0 0;
+}
+.sm {
+  width: 320px;
+  padding: 6px 10px 0;
+  background: var(--panel-bg);
+}

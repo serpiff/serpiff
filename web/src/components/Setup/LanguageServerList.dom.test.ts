@@ -1,0 +1,477 @@
+// @vitest-environment happy-dom
+//
+// The language server rows (docs/design.md §22 「初回起動の案内」 ④): ✓ with the version, `Install…` only
+// where serpiff can install and the tool is there, a link where it cannot, `無効`, and the install step in the row.
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SETUP_OK, withDotnetRuntimeMissing, withLanguage } from '../../../.storybook/fixtures';
+import type { LspInstallPlan, SetupInfo } from '../../api/types';
+import { useAppStore } from '../../store';
+import { LanguageServerList } from './LanguageServerList';
+
+const runInstall = vi.fn<(qc: unknown, id: string) => Promise<void>>();
+const runUpdate = vi.fn<(qc: unknown, id: string, update: unknown) => Promise<void>>();
+vi.mock('../../lib/lspInstall', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/lspInstall')>()),
+  runLspInstall: (qc: unknown, id: string) => runInstall(qc, id),
+  runLspUpdate: (qc: unknown, id: string, update: unknown) => runUpdate(qc, id, update),
+}));
+
+const apiGet = vi.fn<(path: string) => Promise<unknown>>();
+vi.mock('../../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/client')>()),
+  apiGet: (path: string) => apiGet(path),
+}));
+
+const openExternal = vi.fn<(href: string, isApp: boolean) => void>();
+vi.mock('../../lib/externalLink', () => ({
+  openExternal: (href: string, app: boolean) => openExternal(href, app),
+}));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const GO_PLAN: LspInstallPlan = {
+  command: 'go install golang.org/x/tools/gopls@latest',
+  tool: { name: 'go', path: '/opt/homebrew/bin/go', version: 'go1.24.2' },
+  target_dir: '/Users/me/go/bin',
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+const click = (el: Element) =>
+  act(async () => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+const item = (name: string) =>
+  [...container.querySelectorAll('li')].find((li) => li.querySelector('span')?.textContent === name)!;
+
+async function mount(info: SetupInfo) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(createElement(QueryClientProvider, { client: qc }, createElement(LanguageServerList, { info })));
+  });
+  await settle();
+}
+
+beforeEach(() => {
+  useAppStore.setState({ ...useAppStore.getInitialState(), language: 'ja' }, true);
+  apiGet.mockReset();
+  runInstall.mockReset();
+  runUpdate.mockReset();
+  runInstall.mockImplementation(async (_qc, id) => {
+    useAppStore.getState().setLspInstallState(id, { status: 'running' });
+  });
+  apiGet.mockImplementation(async (path) => {
+    if (path === '/api/lsp/go/install-plan') return GO_PLAN;
+    if (path === '/api/lsp/rust/install-plan') return { command: 'rustup component add rust-analyzer', tool: null, target_dir: null };
+    if (path === '/api/lsp/typescript/install-plan') return { command: 'npm i -g typescript', tool: null, target_dir: null };
+    throw new Error(`unexpected GET ${path}`);
+  });
+  openExternal.mockReset();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+const extras: HTMLElement[] = [];
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  for (const el of extras.splice(0)) el.remove();
+});
+
+const UPDATES = {
+  checked_at: '2026-11-10T00:12:34Z',
+  checking: false,
+  languages: {
+    go: { current: 'v0.18.1', latest: 'v0.24.0', update_command: 'go install golang.org/x/tools/gopls@latest' },
+    rust: { current: '1.84.0', latest: '1.98.1', update_command: 'rustup update stable', note: 'rust_toolchain' },
+  },
+};
+
+describe('an installed server with a newer version (Issue #1033)', () => {
+  beforeEach(() => {
+    apiGet.mockImplementation(async (path) => {
+      if (path === '/api/lsp/updates') return UPDATES;
+      if (path === '/api/lsp/go/install-plan') return GO_PLAN;
+      if (path === '/api/lsp/rust/install-plan') {
+        return { command: 'rustup component add rust-analyzer', tool: { name: 'rustup', path: '/Users/me/.cargo/bin/rustup', version: '1.29.0' }, target_dir: null };
+      }
+      throw new Error(`unexpected GET ${path}`);
+    });
+  });
+
+  it('shows the installed version, → <new> が利用できます and Update… on that row only', async () => {
+    await mount(SETUP_OK);
+    const text = item('Go').textContent!;
+    expect(text).toContain('v0.18.1');
+    expect(text).toContain('→ v0.24.0が利用できます');
+    const update = item('Go').querySelector('button')!;
+    expect(update.textContent).toBe('更新…');
+    expect(update.getAttribute('aria-label')).toBe('goplsを更新');
+    // TypeScript has no newer version: ✓ and its version only.
+    expect(item('TypeScript').textContent).not.toContain('利用できます');
+    expect(item('TypeScript').querySelector('button')).toBeNull();
+  });
+
+  it('says it in English', async () => {
+    useAppStore.setState({ language: 'en' });
+    await mount(SETUP_OK);
+    expect(item('Go').textContent).toContain('→ v0.24.0 available');
+    expect(item('Go').querySelector('button')!.textContent).toBe('Update…');
+  });
+
+  it('shows nothing for a language that is not ok, even with an update listed', async () => {
+    await mount(withLanguage(SETUP_OK, 'go', 'too_old', 'v0.1.0'));
+    expect(item('Go').textContent).not.toContain('利用できます');
+  });
+
+  it('Update… takes the command, the version and the note into the shared state and shows the confirm step', async () => {
+    await mount(SETUP_OK);
+    await click(item('Rust').querySelector('button')!);
+    expect(useAppStore.getState().lspInstall.rust).toEqual({
+      status: 'confirm',
+      update: { command: 'rustup update stable', latest: '1.98.1', note: 'rust_toolchain' },
+    });
+    await settle();
+    const text = item('Rust').textContent!;
+    expect(text).toContain('rustup update stable');
+    expect(text).toContain('/Users/me/.cargo/bin/rustup (1.29.0)');
+    expect(text).toContain('動いているrust-analyzerは更新の後に起動し直します');
+    expect(text).toContain('rustcとcargoも更新されます');
+    // An update does not say where it installs to.
+    expect(text).not.toContain('インストール先');
+    // The right side is the step's now, not the version / Update… again.
+    expect(text).not.toContain('→ v');
+    expect(apiGet).toHaveBeenCalledWith('/api/lsp/rust/install-plan');
+  });
+
+  it('shows the install row, not the update failure, once the language went missing', async () => {
+    const update = { command: 'go install golang.org/x/tools/gopls@latest', latest: 'v0.24.0', note: null };
+    useAppStore.getState().setLspInstallState('go', { status: 'error', exitCode: 1, outputTail: 'boom', timedOut: false, update });
+    await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+    expect(item('Go').textContent).not.toContain('更新できませんでした');
+    expect(item('Go').querySelector('button')!.textContent).toBe('インストール…');
+    expect(useAppStore.getState().lspInstall.go).toBeDefined();
+  });
+
+  it('hands focus to the language name when Update… is pressed, and back to Update… after Cancel', async () => {
+    await mount(SETUP_OK);
+    const goUpdate = item('Go').querySelector('button')!;
+    goUpdate.focus();
+    await click(goUpdate);
+    await settle();
+    expect(document.activeElement).toBe(item('Go').querySelector('span'));
+    const cancel = [...item('Go').querySelectorAll('button')].find((b) => b.textContent === 'キャンセル')!;
+    await click(cancel);
+    await settle();
+    expect(document.activeElement).toBe(item('Go').querySelector('button'));
+    expect(document.activeElement?.textContent).toBe('更新…');
+  });
+
+  it('shows the configured command when it is an absolute path, and not a bare command name', async () => {
+    const info = { ...SETUP_OK, languages: { ...SETUP_OK.languages, go: { ...SETUP_OK.languages.go!, command: '/opt/tools/gopls' } } };
+    await mount(info);
+    await click(item('Go').querySelector('button')!);
+    await settle();
+    expect(item('Go').textContent).toContain('設定のコマンド');
+    expect(item('Go').textContent).toContain('/opt/tools/gopls');
+    await click(item('Rust').querySelector('button')!);
+    await settle();
+    expect(item('Rust').textContent).not.toContain('設定のコマンド');
+  });
+
+  it('does not fetch an install plan until Update… is pressed', async () => {
+    await mount(SETUP_OK);
+    expect(apiGet).not.toHaveBeenCalledWith('/api/lsp/go/install-plan');
+  });
+
+  it('runs the update (not an install) from the confirm step, and Cancel puts the row back', async () => {
+    await mount(SETUP_OK);
+    await click(item('Go').querySelector('button')!);
+    await settle();
+    const buttons = [...item('Go').querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['キャンセル', '更新']);
+    await click(buttons[1]);
+    expect(runInstall).not.toHaveBeenCalled();
+    expect(runUpdate).toHaveBeenCalledWith(expect.anything(), 'go', {
+      command: 'go install golang.org/x/tools/gopls@latest',
+      latest: 'v0.24.0',
+      note: null,
+    });
+    useAppStore.getState().setLspInstallState('go', undefined);
+    await settle();
+    expect(item('Go').textContent).toContain('→ v0.24.0が利用できます');
+  });
+
+  it('after a failed update, Try again… asks for the confirmation again with the same update', async () => {
+    await mount(SETUP_OK);
+    const update = { command: 'go install golang.org/x/tools/gopls@latest', latest: 'v0.24.0', note: null };
+    await act(async () => {
+      useAppStore.getState().setLspInstallState('go', { status: 'error', exitCode: 1, outputTail: 'boom', timedOut: false, update });
+    });
+    await settle();
+    expect(item('Go').textContent).toContain('goがステータス1で終了しました');
+    const retry = [...item('Go').querySelectorAll('button')].find((b) => b.textContent === '再試行…')!;
+    await click(retry);
+    expect(useAppStore.getState().lspInstall.go).toEqual({ status: 'confirm', update });
+  });
+});
+
+describe('LanguageServerList', () => {
+  it('shows ✓ and the version of a server that is there, and ✓ alone without a version', async () => {
+    await mount(withLanguage(SETUP_OK, 'rust', 'ok', null));
+    expect(item('Go').textContent).toContain('gopls');
+    expect(item('Go').textContent).toContain('✓');
+    expect(item('Go').textContent).toContain('v0.18.1');
+    expect(item('Rust').textContent).toContain('✓');
+    expect(item('Rust').textContent).not.toMatch(/\d/);
+    expect(container.querySelector('button')).toBeNull();
+  });
+
+  it('offers Install… where serpiff can install and the tool is there, and runs the step in the row', async () => {
+    await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+    const install = item('Go').querySelector('button')!;
+    expect(install.textContent).toBe('インストール…');
+    expect(install.getAttribute('aria-label')).toBe('goplsをインストール');
+    await click(install);
+    expect(useAppStore.getState().lspInstall.go).toEqual({ status: 'confirm' });
+    expect(item('Go').textContent).toContain('go install golang.org/x/tools/gopls@latest');
+    expect(item('Go').textContent).toContain('/Users/me/go/bin');
+    // Another language's row is left alone.
+    expect(item('TypeScript').textContent).not.toContain('Install');
+  });
+
+  it('hands focus to the language name when Install… is pressed, and back to Install… after Cancel', async () => {
+    await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+    await click(item('Go').querySelector('button')!);
+    await settle();
+    expect(document.activeElement).toBe(item('Go').querySelector('span'));
+    const cancel = [...item('Go').querySelectorAll('button')].find((b) => b.textContent === 'キャンセル')!;
+    await click(cancel);
+    await settle();
+    expect(document.activeElement?.textContent).toBe('インストール…');
+  });
+
+  it('shows the command instead when the install tool is not on the PATH', async () => {
+    await mount(withLanguage(SETUP_OK, 'rust', 'missing'));
+    expect(item('Rust').querySelector('button')).toBeNull();
+    expect(item('Rust').textContent).toContain('rustup component add rust-analyzer');
+  });
+
+  it('links to the install page when serpiff cannot install and install_command is a URL', async () => {
+    const info = withLanguage(SETUP_OK, 'swift', 'missing');
+    info.languages.swift = { ...info.languages.swift!, install_command: 'https://www.swift.org/install/' };
+    await mount(info);
+    expect(item('Swift').querySelector('button')).toBeNull();
+    const link = item('Swift').querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('https://www.swift.org/install/');
+    await click(link);
+    expect(openExternal).toHaveBeenCalledWith('https://www.swift.org/install/', false);
+  });
+
+  it('shows the command when serpiff cannot install and install_command is a command (macOS)', async () => {
+    await mount(withLanguage(SETUP_OK, 'swift', 'missing'));
+    expect(item('Swift').querySelector('a, button')).toBeNull();
+    expect(item('Swift').textContent).toContain('ターミナルでxcode-select --install' + 'を実行してください');
+  });
+
+  describe('C# missing the .NET runtime (docs/design.md §8 "C#")', () => {
+    it('shows the need and the link in Japanese, with no Install…, no command and no install-plan fetch', async () => {
+      await mount(withDotnetRuntimeMissing(SETUP_OK));
+      const row = item('C#');
+      expect(row.querySelector('button')).toBeNull();
+      expect(row.textContent).toContain('.NET 10が必要');
+      expect(row.textContent).toContain('入れ方');
+      const link = row.querySelector('a')!;
+      expect(link.getAttribute('href')).toBe('https://dotnet.microsoft.com/download');
+      expect(link.getAttribute('aria-label')).toBe('.NET SDKの入れ方（外部サイト）');
+      expect(row.textContent).toContain(
+        'roslyn-language-serverは入っていますが、動かすには.NET 10のランタイムが要ります。.NET SDK 10以上を入れてから、再チェックしてください',
+      );
+      expect(row.textContent).not.toContain('dotnet tool install');
+      expect(apiGet).not.toHaveBeenCalledWith('/api/lsp/csharp/install-plan');
+      await click(link);
+      expect(openExternal).toHaveBeenCalledWith('https://dotnet.microsoft.com/download', false);
+    });
+
+    it('says it in English when the UI language is English', async () => {
+      useAppStore.setState({ language: 'en' });
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          createElement(QueryClientProvider, { client: qc }, createElement(LanguageServerList, { info: withDotnetRuntimeMissing(SETUP_OK) })),
+        );
+      });
+      await settle();
+      const row = item('C#');
+      expect(row.textContent).toContain('.NET 10 needed');
+      expect(row.textContent).toContain('How to install');
+      expect(row.querySelector('a')!.getAttribute('aria-label')).toBe('How to install .NET SDK (external site)');
+      expect(row.textContent).toContain('roslyn-language-server is installed but needs the .NET 10 runtime. Install .NET SDK 10 or later, then Re-check.');
+      expect(row.querySelector('button')).toBeNull();
+    });
+
+    it('keeps the ordinary missing C# as it was: the plan is asked and Install… is offered', async () => {
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/lsp/csharp/install-plan') {
+          return { command: 'dotnet tool install --global roslyn-language-server', tool: { name: 'dotnet', path: '/usr/local/bin/dotnet', version: '10.0.100' }, target_dir: '/Users/me/.dotnet/tools' };
+        }
+        throw new Error(`unexpected GET ${path}`);
+      });
+      await mount(withLanguage(SETUP_OK, 'csharp', 'missing'));
+      expect(apiGet).toHaveBeenCalledWith('/api/lsp/csharp/install-plan');
+      expect(item('C#').querySelector('button')!.textContent).toBe('インストール…');
+      expect(item('C#').textContent).not.toContain('.NET 10');
+    });
+  });
+
+  it('says 古い版 for a too_old server even without a version, and adds the pnpm/yarn hint for TypeScript', async () => {
+    await mount(withLanguage(SETUP_OK, 'typescript', 'too_old', null));
+    const text = item('TypeScript').textContent!;
+    expect(text).toContain('古い版');
+    expect(text).not.toContain('古い版（');
+    expect(text).toContain('[lsp.servers.typescript].command' + 'にネイティブのtsc.exeを直接指定');
+    // With a version the shim is not the cause: no hint.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount(withLanguage(SETUP_OK, 'typescript', 'too_old', '4.9.5'));
+    expect(item('TypeScript').textContent).toContain('古い版（4.9.5）');
+    expect(item('TypeScript').textContent).not.toContain('tsc.exe');
+  });
+
+  it('says Node.js is needed when the TypeScript install command is shown instead of Install…', async () => {
+    await mount(withLanguage(SETUP_OK, 'typescript', 'missing'));
+    expect(item('TypeScript').querySelector('button')).toBeNull();
+    expect(item('TypeScript').textContent).toContain('npm install -g typescript' + 'を実行してください（Node.jsが必要です）');
+    expect(item('Rust').textContent).not.toContain('Node.js');
+  });
+
+  it('names the switch that disabled a language on hover', async () => {
+    await mount(withLanguage(SETUP_OK, 'go', 'disabled'));
+    const label = item('Go').querySelector('[title]')!;
+    expect(label.getAttribute('title')).toBe('[lsp.servers.go] enabled = false in config.toml');
+    expect(label.textContent).toBe('無効: [lsp.servers.go] enabled = false in config.toml');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount({ ...withLanguage(SETUP_OK, 'go', 'disabled'), lsp_enabled: false });
+    const again = item('Go').querySelector('[title]')!;
+    expect(again.getAttribute('title')).toBe('[lsp] enabled = false in config.toml');
+  });
+
+  it('says Node.js is required in a sentence of its own in English', async () => {
+    useAppStore.setState({ language: 'en' });
+    const qc = new QueryClient();
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(LanguageServerList, { info: withLanguage(SETUP_OK, 'typescript', 'missing') }),
+        ),
+      );
+    });
+    await settle();
+    expect(item('TypeScript').textContent).toContain('Run npm install -g typescript in a terminal. Node.js is required.');
+  });
+
+  it('says 無効 for a disabled language and 古い版 for one that is too old', async () => {
+    await mount(withLanguage(withLanguage(SETUP_OK, 'kotlin', 'disabled'), 'typescript', 'too_old', '4.9.5'));
+    expect(item('Kotlin').textContent).toContain('無効');
+    expect(item('Kotlin').querySelector('button, a')).toBeNull();
+    expect(item('TypeScript').textContent).toContain('古い版（4.9.5）');
+  });
+
+  describe('focus around Run (Issue #603)', () => {
+    const FAILED = { status: 'error', exitCode: 1, outputTail: 'boom', timedOut: false } as const;
+    const name = (li: Element) => li.querySelector('span')!;
+    const buttonNamed = (li: Element, text: string) => [...li.querySelectorAll('button')].find((b) => b.textContent === text)!;
+    const setGo = (state: Parameters<ReturnType<typeof useAppStore.getState>['setLspInstallState']>[1]) =>
+      act(async () => useAppStore.getState().setLspInstallState('go', state));
+
+    async function run() {
+      await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+      await click(item('Go').querySelector('button')!);
+      await click(buttonNamed(item('Go'), '実行'));
+    }
+
+    it('moves focus to the language name when Run is pressed', async () => {
+      await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+      await click(item('Go').querySelector('button')!);
+      buttonNamed(item('Go'), '実行').focus();
+      await click(buttonNamed(item('Go'), '実行'));
+      expect(runInstall).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(name(item('Go')));
+      expect(name(item('Go')).getAttribute('tabindex')).toBe('-1');
+    });
+
+    it('hands focus to the retry button on failure', async () => {
+      await run();
+      await setGo(FAILED);
+      expect(document.activeElement).toBe(buttonNamed(item('Go'), '再試行…'));
+    });
+
+    it('leaves focus alone on failure when the reader moved it', async () => {
+      await run();
+      const other = document.createElement('button');
+      document.body.appendChild(other);
+      extras.push(other);
+      other.focus();
+      await setGo(FAILED);
+      expect(document.activeElement).toBe(other);
+    });
+
+    it('does not take focus for a failure that comes after a run ended in success', async () => {
+      await run();
+      await setGo({ status: 'success' });
+      name(item('Go')).focus();
+      await setGo(FAILED);
+      expect(document.activeElement).toBe(name(item('Go')));
+    });
+
+    it('does not move focus when the row mounts on an error already showing', async () => {
+      useAppStore.getState().setLspInstallState('go', FAILED);
+      await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+      // The reader parks focus on the name; an unrelated re-render must not take it away.
+      name(item('Go')).focus();
+      await act(async () => useAppStore.getState().setLspInstallState('rust', { status: 'confirm' }));
+      await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+      expect(document.activeElement).toBe(name(item('Go')));
+    });
+
+    it('hands focus to the retry button again on a second failure', async () => {
+      await run();
+      await setGo(FAILED);
+      const retry = () => buttonNamed(item('Go'), '再試行…');
+      await click(retry());
+      await click(buttonNamed(item('Go'), '実行'));
+      expect(document.activeElement).toBe(name(item('Go')));
+      await setGo(FAILED);
+      expect(document.activeElement).toBe(retry());
+    });
+
+    it('reads the state in a live region that stays the same element', async () => {
+      await mount(withLanguage(SETUP_OK, 'go', 'missing'));
+      await click(item('Go').querySelector('button')!);
+      const live = item('Go').querySelector('[aria-live="polite"]')!;
+      expect(live.textContent).toBe('');
+      await click(buttonNamed(item('Go'), '実行'));
+      expect(item('Go').querySelector('[aria-live="polite"]')).toBe(live);
+      expect(live.textContent).toBe(`${GO_PLAN.command}を実行しています`);
+      await setGo(FAILED);
+      expect(item('Go').querySelector('[aria-live="polite"]')).toBe(live);
+      expect(live.textContent).toBe('goがステータス1で終了しました');
+    });
+  });
+});

@@ -1,0 +1,350 @@
+/* A peek panel: a definition's declaration, expanded inline right after
+ * the row that Ctrl/Cmd+clicked it (see SplitDiff.tsx's `{ type: 'peek' }`
+ * display item, and hunks.ts's `insertPeeks`). Visually a distinct card
+ * inset from the surrounding diff — never confusable with an ordinary row
+ * or the folded-declaration row (dashed border), since a peek is a whole
+ * separate piece of content spliced in, not a fold state of this file's
+ * own rows. */
+
+/* Every peek — including a top-level one (`data-depth="0"`) — gets the M2
+ * declaration gutter's own width (`DECL_GUTTER_PX`, lib/diffColumns.ts) as
+ * its left indent: the rule (docs/design.md §10, "段差は全深さ一律 16px")
+ * applies to the FIRST peek too, not just nested ones — it makes nesting
+ * depth visible and ties a peek back to the gutter column it was opened
+ * from.
+ *
+ * An earlier version had each further nesting level add
+ * one more gutter width — i.e. 32px at depth 1, 48px at depth 2 — so the
+ * step between depths reads as uniform. That was wrong (2026-09-19, from
+ * the real app, measured as a 49px step, not 32px): a nested peek renders
+ * INSIDE its parent's `.body` (PeekPanel.tsx), so `margin-left` at depth 1
+ * already lands relative to depth 0's own indent, not the grid — giving
+ * it 32px stacks a second 32px-ish step ON TOP of the 16px+1px(border) it
+ * inherits from depth 0, not instead of it. The fix is the same `16px`
+ * (`DECL_GUTTER_PX`) at every depth: since each nested card's margin is
+ * relative to its parent, one uniform per-card value already compounds
+ * into a uniform per-level STEP on screen — depth 1 sits 16px inside
+ * depth 0's frame, depth 2 another 16px inside depth 1's, with no need to
+ * multiply the value itself by depth. `margin-left` (not padding) so the
+ * panel's own border shifts too, not just its content — nested peeks
+ * visibly step inward as whole cards. The frame colour still rotates with
+ * depth (`[data-hue]` below) as a second, independent cue — useful
+ * where two nested cards' edges run right next to each other and 16px of
+ * indent alone is easy to misjudge by eye. A chain has no depth limit
+ * (docs/design.md §10's chain/window model); only its last three
+ * links are ever drawn as cards, so the indent never runs away.
+ *
+ * A card, detached from the diff rows around it rather than blending into
+ * them (2026-09-19, from the real app, after a mock comparison): a plain
+ * 1px `--border` on `--panel-bg` read as just more diff rows, with no
+ * visible start/end — a boundary that thin and that close in value to the
+ * surrounding chrome doesn't register as a card edge. The fix is a
+ * coloured frame plus a tinted header (`--peek`, set from `--peek-0..3`
+ * in index.css by `[data-hue]` below, not `--accent`: `--accent` is already the
+ * focus/cursor colour — `.currentBar`, the file tree, headers — and a peek
+ * is often opened right inside the unit that's already selected, so a
+ * blue frame would merge with the cursor bar instead of standing apart
+ * from it). The colour rotates with ABSOLUTE nesting depth (`[data-hue]`
+ * below) so two nested cards stay visually distinct where their edges run
+ * right next to each other — a nested card's right edge against its
+ * parent's. Absolute, not "position within the window", so a declaration
+ * keeps the colour it was opened with even after the window slides past
+ * it: the three visible cards changing colour IS how the reader sees that
+ * the window moved.
+ * Otherwise: vertical `margin` so the card clears the rows above and below
+ * on all sides (not just left, via the indent above), `border-radius` to
+ * read as one bounded object, `background: var(--panel-bg)` (the same
+ * "raised chrome" shade `.header` below, hover tooltips, and the sticky
+ * declaration strip already use — one step off `--bg`, which is what the
+ * diff body's own context rows render in, so the two no longer match) and
+ * a `box-shadow` for the lift itself, layered with a second shadow ring
+ * that reinforces the frame colour. No `overflow` here, of any kind
+ * (Issue #1456, docs/design.md §10 "ピークのヘッダーの追従"): `.header` is
+ * `position: sticky`, and `hidden` / `auto` / `scroll` would make this the
+ * sticky's scroll container, so it would never stick to the pane at all.
+ * (`clip` would be harmless to the header, which stays inside its own
+ * containing block, this box, but it would cut off the nested-header strip
+ * below, which sticks out to the left.) The rounded corners are kept per
+ * element instead, the way `FileDiffSection.module.css`'s `.section` does:
+ * `.header` rounds its own top corners, `.body` clips its bottom ones
+ * (`overflow: clip`, which does not make a scroll container). Applies at
+ * every depth alike: only the pre-existing indent below (and the frame
+ * colour above) varies by depth, not this treatment. */
+.panel {
+  --peek: var(--peek-0);
+  margin: 10px 0;
+  border: 1px solid var(--peek);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--peek) 25%, transparent),
+    0 4px 10px color-mix(in srgb, black 20%, transparent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  margin-left: 16px;
+}
+/* The hue for one absolute depth (`hueOf`, lib/peekChain.ts), shared by
+ * every element that wears a chain link's colour: a card (`.panel`), a
+ * collapsed link (`.band`), and the frame around a banded stack
+ * (`.stack`, whose hue is the first VISIBLE depth's, not any band's).
+ * Each selector names its class: a CSS module scopes class names, not
+ * attributes, so a bare `[data-hue]` rule would apply document-wide. */
+.panel[data-hue='0'],
+.stack[data-hue='0'],
+.band[data-hue='0'] {
+  --peek: var(--peek-0);
+}
+.panel[data-hue='1'],
+.stack[data-hue='1'],
+.band[data-hue='1'] {
+  --peek: var(--peek-1);
+}
+.panel[data-hue='2'],
+.stack[data-hue='2'],
+.band[data-hue='2'] {
+  --peek: var(--peek-2);
+}
+.panel[data-hue='3'],
+.stack[data-hue='3'],
+.band[data-hue='3'] {
+  --peek: var(--peek-3);
+}
+
+/* Follows the scroll (Issue #1456, docs/design.md §10 "ピークのヘッダーの追従"):
+ * once the card's own header scrolls off the top it sticks just under the
+ * file header (`--file-header-height`, set on the file's section from the
+ * measured `FileHeader`, `FileDiffSection.tsx`, minus `--peek-item-y`, see below) and is pushed out again by
+ * the card's bottom edge (the containing block is `.panel`). Its own top
+ * corners are rounded because `.panel` does not clip them. `z-index: 1`
+ * keeps it over the card's lines yet under the file header (2): the
+ * virtualised item around the card is a stacking context (its
+ * `transform`), so this only competes with this card's own content. Nothing
+ * between the item and this header makes another stacking context (that is
+ * why `.body` / `.stack` / `.grid` use `overflow: clip`, not `clip-path`), so
+ * a nested card's header and its parent's compete in the SAME context: both
+ * stick to the same `top`, and the one later in the DOM, the inner one,
+ * paints on top. The
+ * background is opaque (a `color-mix` of two opaque colours), so lines
+ * scrolling under it do not show through. */
+/* Why `- var(--peek-item-y)`: `SplitDiff` places the virtualised item around a card with
+ * `position: absolute; top: 0; transform: translateY(y)`, and sticky is computed on the layout BEFORE the
+ * transform (where the item sits at the top of the grid), after which the transform shifts the stuck header
+ * down by `y` too. The item therefore sets its own `y` as `--peek-item-y` (a nested card's header, in the same
+ * item, inherits it), and subtracting it puts the header at the file header's bottom on screen. A negative
+ * `top` still sticks. Without the variable (a card outside the grid, e.g. Storybook) it is 0. */
+.header {
+  position: sticky;
+  top: calc(var(--file-header-height, 0px) - var(--peek-item-y, 0px));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--peek) 10%, var(--panel-bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--peek) 40%, var(--border));
+  border-radius: 5px 5px 0 0;
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+
+/* A nested card is indented 16px (`.panel`'s `margin-left`), so when its header
+ * is stuck on top of its parent's (same `top`), the parent's header text would
+ * show to its left. This strip extends the nested header over that indent
+ * (`-17px`: the 16px margin plus the nested card's 1px frame, which it leaves
+ * uncovered). Its colour is the indent's own background: the parent's `.body`
+ * has none, so the parent card's `--panel-bg` shows through. Unstuck, it is
+ * therefore invisible; stuck, it hides the parent's header. */
+.panel .panel > .header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -17px;
+  width: 16px;
+  background: var(--panel-bg);
+}
+
+/* The wrapper of the heading's `DeclControls`. On the desktop it makes no box (`display: contents`). On the narrow screen (docs/design.md
+ * §92) it is the containing block of the Viewed checkbox's tap area (`Field.module.css`), not the whole heading: the area stops at
+ * this box's right edge, 4px right of the box, short of the close button after it (8px gap), which must keep its own taps. */
+.viewedHost {
+  display: contents;
+}
+/* The heading's icon buttons (↗ and the close button, 20px in a 28px row): a tap area of the row's full height, UP AND DOWN only. Sideways
+ * they sit beside each other and beside the Viewed checkbox's own tap area, which none of them may cover. */
+:global(:root[data-narrow]) .header button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .header button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+:global(:root[data-narrow]) .viewedHost {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  position: relative;
+  padding-right: 4px;
+  --viewed-tap-right: 4px;
+}
+
+/* M3 段階 4 (docs/design.md §11, "着地点を光らせる"): a
+ * `'peek'` anchor landing on this card (`PeekPanelProps.flash`) tints
+ * `.header` with the exact same 7% film `SplitDiff.module.css`'s
+ * `.rowHovered`/`.rowFlash` use for a row — layered on top of `.header`'s
+ * own `background` above (an inset `box-shadow`, not a `background`
+ * override, so it doesn't hide the peek's hue-tinted chrome underneath).
+ * Two classes, one for the instant on/hold and one for the fading-out
+ * disappearance — see `SplitDiff.module.css`'s own `.rowFlash`/
+ * `.rowFlashOut` doc for exactly why a single class can't do both (and,
+ * 2026-09-20 review fix, for why `.headerFlashOut` doesn't ALSO belong in
+ * this first rule — it sets its own, different `box-shadow` value below,
+ * which would just override this one at equal specificity anyway). */
+.headerFlash {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.headerFlashOut {
+  transition: box-shadow 0.4s ease;
+  box-shadow: inset 0 0 0 100vmax transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headerFlashOut {
+    transition: none;
+  }
+}
+
+.headerPath {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerLabel {
+  color: color-mix(in srgb, var(--peek) 70%, var(--text));
+  font-family: var(--font-mono);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.headerSpacer {
+  flex: 1;
+}
+
+/* `overflow: clip`, not `auto` (Issue #1456): a nested card's `.header` sticks
+ * to the pane from inside this element, and a scroll container here would
+ * hold it. `clip` makes no scroll container and no stacking context, and a
+ * stuck nested header stays inside its own card, so nothing is cut off. The
+ * body never scrolled by itself anyway (no height limit; long lines wrap),
+ * so `auto` did nothing but clip. It rounds the card's bottom corners. */
+.body {
+  overflow: clip;
+  border-radius: 0 0 5px 5px;
+}
+
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 8px;
+  font-family: var(--font-sans);
+}
+
+/* A chain deeper than the window (`PEEK_WINDOW`, lib/peekChain.ts): the
+ * cards that no longer fit collapse to one-line BANDS, stacked above the
+ * outermost card still drawn, and the whole run — bands plus that card —
+ * is framed as ONE object so it reads as one chain with its top folded
+ * away, not as a pile of separate cards (docs/design.md §10's chain/window
+ * model). The frame wears the first
+ * visible depth's hue; each band keeps its own, so the colours a reader
+ * has learned stay attached to their declarations. The card inside gives up
+ * its own frame, radius, shadow and margins to this wrapper — otherwise
+ * two nested frames would sit a pixel apart along the same edge. */
+.stack {
+  margin: 10px 0 10px 16px;
+  border: 1px solid var(--peek);
+  border-radius: 6px;
+  /* `clip` (Issue #1456), not `hidden`: the card's sticky header must reach the pane. Keeps the
+   * card's square background inside the frame's rounded corners. */
+  overflow: clip;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--peek) 25%, transparent),
+    0 4px 10px color-mix(in srgb, black 20%, transparent);
+}
+
+/* `.stack > .panel > .header` is square: the bands above it round the frame's top. */
+.stack > .panel > .header {
+  border-radius: 0;
+}
+
+.stack > .panel {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* One collapsed link: the card's header, minus its body — path, label,
+ * spacer, close, same order `.header` itself uses, so a band and a card
+ * read as the same kind of row. Plain `<div>` (not a `<button>`, unlike the
+ * pre-2026-09-19 version): it now holds TWO buttons of its own
+ * (`.bandReturn`, and the `CloseButton` — see `PeekBand`'s own doc for why a band
+ * gained a × at all), and a `<button>` can't safely nest another
+ * `<button>`. */
+.band {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 3px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--peek) 40%, var(--border));
+  background: color-mix(in srgb, var(--peek) 10%, var(--panel-bg));
+  font-family: var(--font-sans);
+  font-size: 11px;
+}
+
+/* The actual "return to this peek" hit area — everything BUT the ×, so
+ * hovering the × reads as its own action rather than a hint that clicking
+ * anywhere in the band returns. `min-width: 0` lets it (and so
+ * `.headerPath` inside it) shrink for ellipsis truncation the same way
+ * `.header`'s own direct children do — without it, a flex item's automatic
+ * minimum width defaults to its content size and refuses to shrink. */
+.bandReturn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Takes the row's free space rather than leaving it dead between the
+   * label and the × — the band used to be one full-width button, so
+   * clicking anywhere along it returned, and a spacer here would silently
+   * take most of that away. `min-width: 0` keeps the path ellipsising. */
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bandReturn:hover {
+  background: color-mix(in srgb, var(--peek) 14%, var(--panel-bg));
+}
+
+/* The ▸ that says this one is folded — the same direction M2's own
+ * declaration gutter uses for a collapsed unit. */
+.bandMark {
+  color: var(--text-faint);
+}
+
+/* Issue #152: the band for lines outside a huge declaration's window. Reuses `SplitDiff.module.css`'s
+ * `.gapCell` (the hunk gap's look), which is written for a cell of the main diff's grid: here it sits
+ * outside any grid, so `grid-column` is inert and its `height: 100%` needs this wrapper's fixed
+ * height (a gap row's, `ROW_HEIGHT`) to resolve against. */
+.windowBand {
+  height: 20px;
+}

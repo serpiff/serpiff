@@ -1,0 +1,500 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  /* A flex item of `App.module.css`'s `.diffArea`: it fills what the terminal
+   * panel (docs/design.md §27) leaves, rather than `height: 100%` of a
+   * parent that now shrinks. */
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.headerBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  /* This bar's own explicit stacking context — above the diff pane's
+   * contents but below Toast (50)/HelpOverlay & ReviewDialog (100)/
+   * PartySnake (150) — is what lets its own floating panels
+   * (`SessionSwitcher`'s dropdown, `SettingsPopover`, `HeaderOverflowMenu`)
+   * reliably paint over `.scrollPane` below (`position: relative`,
+   * DOM-later) and its sticky `FileHeader` (`z-index: 2`) regardless of
+   * paint order. Originally added (#117) to work around a WebKit-only
+   * quirk: this bar used to also carry `container-type: inline-size` (for
+   * `.reviewLabel`'s own container query, removed by Issue #160 stage 1 in
+   * favor of the JS-computed overflow level below), and on WebKit from
+   * before the CSSWG dropped layout containment's stacking-context effect
+   * (w3c/csswg-drafts#10544, shipped in Chrome 129) — e.g. an older macOS
+   * system WKWebView — that containment ALSO formed a stacking context of
+   * its own, trapping `SessionSwitcher`'s floating panel
+   * (`.panelFloating`, SessionList.module.css, `z-index: 50`) inside it
+   * instead of letting it compete at the page level, painting it UNDER
+   * `.scrollPane`'s content even though 50 > 2. This explicit z-index
+   * fixed that without touching those other z-indexes, and stays useful
+   * on its own even now that `container-type` (the quirk's actual trigger)
+   * is gone — an explicit stacking context here is simply the right way
+   * to guarantee this bar's own popovers paint above the diff pane. */
+  position: relative;
+  z-index: 30;
+  /* Makes this bar a compositing layer (docs/design.md §57, Issue #1074).
+   * Under page zoom `.scrollPane` is a scroll layer whose bounds round to
+   * device pixels and can overhang this bar's `border-bottom` by one pixel,
+   * letting diff rows show through above the sticky file header; z-index
+   * only wins if this bar is a layer too. Not `transform` / `translateZ(0)`:
+   * those make this bar the containing block of its `position: fixed`
+   * popovers (§49). `opacity` doesn't, and a stacking context already exists. */
+  will-change: opacity;
+}
+
+/* The header bar's icon buttons are `IconButton`s (22, outline, docs/design.md §51); this class goes on all of them and only carries what the
+ * bar adds: the bar decides the line, not the icon — CSS `stroke-width` beats the
+ * `strokeWidth` attribute each icon carries, so an icon dropped in here is 1.4 whatever its own
+ * default (docs/design.md §14, "ヘッダーバーの 8 個のボタンは全部同じ線"). `SessionSwitcher`'s trigger
+ * (`.headerTrigger`, SessionList.module.css) carries the same rule for its caret. The content is
+ * always an `Icons/` component, never a text glyph — a character's weight comes from the font, and
+ * the rule below can't reach it. The Develop header's gear (`DevelopSettingsButton`, §83) uses it too. */
+.headerIcon svg * {
+  stroke-width: 1.4;
+}
+
+/* Wraps the Settings button (docs/design.md §7 "テーマ") and the "…" button: the actual flex child of
+ * `.headerBar`, so `HeaderBar.tsx` can hide the whole thing with `.hiddenByOverflow` (hiding only the
+ * button left an empty wrapper claiming its `gap`). Their popovers are `Popover`s (`position: fixed`,
+ * §49) placed against the button, so nothing here is positioned. The Develop header's gear (`DevelopSettingsButton`, §83) is wrapped in it too. */
+.settingsAnchor {
+  display: flex;
+}
+
+/* The stacked PR chip's wrapper (Issue #1336, docs/design.md §74): like `.settingsAnchor`, the flex child of `.headerBar`
+ * that `.hiddenByOverflow` goes on, and the element the popover is drawn in. Not shrunk. */
+.stackAnchor {
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* The "…" overflow button (Issue #160 stage 1) while its own menu is open,
+ * OR — since Settings can end up living INSIDE that menu once the gear
+ * itself has been moved — while Settings' popover is open through it:
+ * either way, the button should look pressed for as long as something
+ * anchored to it is showing, same idea as `.headerTriggerOpen`
+ * (SessionList.module.css) for the session switcher's own trigger. */
+.headerBar .moreActive[data-frame] {
+  /* (0,3,0): beats `IconButton`'s own background rules, which a className may not
+   * override in general — this open-menu look is one of the two exceptions in
+   * docs/design.md §51 (Refresh's attention border, the open More menu's background). */
+  background: var(--hover-bg);
+}
+
+/* An iPad window's controls (docs/design.md §95) sit over the bar's left end: room at the left, none above (the window is short). `SessionUnavailable`'s bar is this class too. */
+:global(:root[data-window-controls]) .headerBar {
+  padding-left: var(--window-controls-left);
+}
+
+/* Issue #160 stage 1 (review fix "self-triggering loop", 2026-09-27): every
+ * button the overflow level can move into the "…" menu — plus the "…"
+ * button itself and the Review button's plain-text label — stays MOUNTED
+ * regardless of level; this class is what actually hides it. The level
+ * used to control this by conditionally rendering the button at all, which
+ * meant every step of `HeaderBar.tsx`'s settle walk (0, 1, 2, … up to the
+ * final level) mounted and unmounted real DOM nodes as direct children of
+ * `.headerBar` — each freshly mounted node got its own brand-new
+ * `ResizeObserver` (via `syncObservedElements`), whose unconditional
+ * "first observation" callback fired `settle()` again, which mounted a
+ * fresh node again, forever (a live freeze whenever the settled level was
+ * ever > 0). Toggling `display: none` on the SAME persistent node instead
+ * means `.headerBar`'s own childList never changes just because the level
+ * did — only a genuine content change (a notice appearing, a session
+ * switching PR ⇄ local_branch) still mutates the child list, which is
+ * real, occasional, and exactly what the `MutationObserver` exists to
+ * catch. `display: none` already keeps a hidden button out of the tab
+ * order and the accessibility tree, same as removing it outright would. */
+.headerBar .hiddenByOverflow {
+  /* (0,2,0): `IconButton` sets `display` at (0,1,0) — see its `className` doc. */
+  display: none;
+}
+
+/* docs/design.md §14, the Settings gear's tick-tick while its popover is
+ * open: it LOOPS for as long as `settingsOpen` is true — one keyframe cycle
+ * is a single 60° tick (one tooth): a fast snap (~0.2s) that
+ * brakes only just before the stop (the `cubic-bezier` below: near-
+ * constant speed, flattening out at the end), never overshooting — an overshoot's settle
+ * back reads as a brief counter-clockwise turn), then a hold (~1s) before the next
+ * cycle repeats. `SettingsIcon`'s gear is 60°-symmetric (6 teeth), so
+ * looping back from 60° to the next cycle's 0° is invisible, and
+ * removing this class on close (DiffView.tsx) snaps straight back to 0°
+ * with nothing to visibly undo. Runs on the whole `<svg>` (no
+ * `transform-box` override needed: the icon is a square viewBox with
+ * equal width/height, so the default border-box centre already lands on
+ * the gear's own centre — the same default `.refreshSpinning` above
+ * already relies on). The Develop header's gear (`DevelopSettingsButton`, §83) runs it the same way. */
+@keyframes settingsGearTick {
+  0% {
+    transform: rotate(0deg);
+  }
+  17%,
+  100% {
+    transform: rotate(60deg);
+  }
+}
+.settingsGearSpinning {
+  animation: settingsGearTick 1.2s cubic-bezier(0.3, 0.7, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settingsGearSpinning {
+    animation: none;
+  }
+}
+
+/* The viewed/total progress indicator — muted text plus a thin bar
+ * underneath, both conveying the same thing (the bar mostly for an
+ * at-a-glance read without parsing the numbers); `title` on the outer span
+ * repeats it in words for a screen reader/tooltip. */
+.progress {
+  flex-shrink: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch; /* the bar spans exactly the text's width */
+  gap: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.progressText {
+  white-space: nowrap;
+}
+
+
+.progressBar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track-bg);
+  overflow: hidden;
+}
+
+.progressBarFill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: background-color 0.25s ease;
+}
+
+/* Every file viewed: the bar turns the same green a Viewed checkbox uses,
+ * so finishing a session is visible from the toolbar alone without
+ * reading the numbers (2026-09-20, at the user's request). The text goes
+ * with it — a full blue bar under grey text read as "still in progress"
+ * at a glance. */
+.progressDone .progressBarFill {
+  background: var(--ok);
+}
+
+.progressDone .progressText {
+  color: var(--ok);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressBarFill {
+    transition: none;
+  }
+}
+
+
+/* The shape of the footer's "⚠ N" / "✦ N" chips and the header's "✉ N" one
+ * (`NoticesOverflowChip.tsx`, `SuggestionsFinishedChip.tsx`,
+ * `ReviewRequestsChip.tsx`). No border: the button's default one (2px outset,
+ * `inset` while pressed) made a 0-item chip sink when clicked, though clicking
+ * it does nothing (docs/design.md §38). */
+.notice {
+  flex-shrink: 0;
+  border: none;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.noticeWarn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.noticeDanger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* Issue #1033: only newer-language-server rows, nothing wrong. */
+.noticeInfo {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+/* The Review button (docs/design.md §16 "レビュー送信"): the one "send"
+ * action in the bar — its color tracks the `N/M viewed` progress text
+ * right next to it: muted/panel while files are still unviewed, the same
+ * green/`--ok` a finished progress bar uses once every file is viewed. An
+ * outlined button (border in the same color as the text), not a filled
+ * one. Labelled "Review" (M4 stage 2) while there are no pending comments;
+ * from the first pending comment on, the count takes the label's place
+ * (`.reviewCount` below, stage 3b). */
+.reviewButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--text-muted);
+  background: var(--panel-bg);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.reviewButton:hover {
+  filter: brightness(1.06);
+}
+/* Commits is read-only (docs/design.md §28): the button stays where it is,
+ * dimmed (opacity .5 and not-allowed, like `IconButton`'s 22). */
+.reviewButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: none;
+}
+/* Same focus ring as `IconButton` (docs/design.md §51): this button is not one, but sits in its row. */
+.reviewButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.reviewButton svg * {
+  stroke-width: 1.4;
+}
+.reviewButtonDone {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+/* Issue #433 (docs/design.md §16 「マージと close」): the Merge / Merged /
+ * Closed button right of Review. Same make-up as `.reviewButton`; Merged
+ * wears GitHub's purple, Closed the danger red (§46). Merge (open) is green
+ * in the same shape. */
+.mergeButtonOpen {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.mergeButtonMerged {
+  border-color: var(--merged);
+  background: var(--merged-bg);
+  color: var(--merged);
+}
+.mergeButtonClosed {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* M4 段階 3b (docs/design.md §16 "行コメント"): the pending-comment count,
+ * plain digits right of the icon — the same "icon + number" the
+ * FileHeader's per-file count uses. No badge/outline: an outlined badge
+ * inside an already-labelled button read as two separate things
+ * (2026-09-21), so the count took the label's place instead. */
+.reviewCount {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Review fix n7: the "Review" label used to carry an empty `.reviewLabel`
+ * class (kept only for the OLD 860px `@container` query, dropped by Issue
+ * #160 stage 1's own review fix). It's unclassed when shown; hidden, it
+ * gets `.hiddenByOverflow` like every other movable piece of the bar (see
+ * that class's own doc) — `HeaderBar.tsx`'s `reviewLabelHidden`, from the
+ * measured overflow level (docs/design.md §7 "縮める順番" 3.), decides
+ * which. */
+
+/* While live updates aren't flowing (see `headerNotices`'s `connection`
+ * notice/`DiffView.tsx`'s `connectionAttention`), Refresh is the only way
+ * to pick up new commits, so its border takes the warn color to point at
+ * it. Only the frame colour changes from outside — one of the two exceptions in
+ * docs/design.md §51 to `IconButton`'s "className does not touch colour" rule (Refresh's attention
+ * border, the open More menu's background), written at (0,3,0) to beat its own `border-color`. */
+.headerBar .refreshButtonAttention[data-frame] {
+  border-color: var(--warn);
+}
+
+@keyframes refreshSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.refreshSpinning {
+  animation: refreshSpin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshSpinning {
+    animation: none;
+  }
+}
+
+.scrollPane {
+  flex: 1;
+  min-height: 0;
+  /* Vertical scrolling only: long lines wrap inside the diff grid instead
+   * of overflowing it (see SplitDiff.module.css), so the pane never needs
+   * to scroll horizontally — `overflow-x: hidden` is a deliberate belt
+   * (nothing should actually reach it) rather than the load-bearing part. */
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+  /* We position this pane's scroll offset deliberately (`scrollIntoView`
+   * in DiffView.tsx's scroll-to-file effect, and each SplitDiff's own
+   * virtualizer) — the browser's own scroll-anchoring heuristic (Chrome's
+   * default `overflow-anchor: auto`), which nudges `scrollTop` on its own
+   * whenever content above the viewport resizes, fights both of those
+   * rather than helping: it's exactly what turned a single click into a
+   * two-click affair (see DiffView.tsx's scroll-to-file effect for the
+   * full story). Disabling it here makes `scrollTop` change only when we
+   * (or the user) actually change it. */
+  overflow-anchor: none;
+}
+
+/* Issue #131 i3: `.scrollPane` is only ever focused programmatically
+ * (`tabIndex={-1}` — `SearchBar.tsx`'s Esc/× hands focus back here), never
+ * by Tab, so the usual focus-visible ring would just be a stray outline
+ * around the whole pane with nothing to indicate to. */
+.scrollPane:focus {
+  outline: none;
+}
+
+.scrollContent {
+  /* The wrapper that actually grows with each file's section; observed by
+   * SplitDiff's ResizeObserver so a file expanding/collapsing above
+   * another recomputes that file's virtualizer scrollMargin. See
+   * SplitDiff.tsx's `contentRef`. */
+  min-height: 100%;
+  /* GitHub-style cards: each file's `.section` (FileDiffSection.module.css)
+   * is its own bordered/rounded card, evenly spaced from the pane's edges
+   * and from each other. `gap` (not `margin-bottom` on `.section` itself)
+   * for the space *between* cards — including between the last real card
+   * and the trailing spacer that follows every one of them (DiffView.tsx's
+   * render): `gap` applies between ANY two adjacent flex children,
+   * whatever they are, so that pair gets this same 12px too. That one is
+   * scroll room the spacer's own height calc never budgeted for, and the
+   * spacer cancels it with `marginTop: -CARD_GAP_PX` — see its comment
+   * there. */
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+/* The narrow screen (docs/design.md §92): 4px at the top and the sides, so the diff keeps its width. The bottom keeps 12px: the trailing
+ * spacer's arithmetic (`CARD_GAP_PX`, DiffView.tsx) counts on it. */
+.scrollContent.scrollContentNarrow {
+  padding: 4px 4px 12px;
+}
+
+/* Whole-pane states (design.md §53: tone and size come from text.module.css;
+ * `composes` only works on single-class selectors, so each repeats it). */
+.empty {
+  composes: muted lg from '../../styles/text.module.css';
+  padding: 24px;
+}
+
+.loading {
+  composes: muted lg from '../../styles/text.module.css';
+  padding: 24px;
+}
+
+.error {
+  composes: danger lg from '../../styles/text.module.css';
+  padding: 24px;
+}
+
+/* The end of a review: the mark sits in the middle of the pane's own
+ * height, not just below the toolbar, so it reads as a state the whole
+ * pane is in rather than a notice pinned to the top. `min-height` against
+ * the pane rather than `height: 100%`, since `.scrollContent` is a flex
+ * column whose own height comes from its children. */
+.allViewed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 60vh;
+  padding: 24px;
+  text-align: center;
+  /* Fading back IN after Party Snake: unhurried, and a beat after the
+   * reaction has gone (it unmounts at 3.2s, already faded) — the stage
+   * empties, then the scenery returns. The OUT direction is on
+   * `.allViewedHidden` below. */
+  transition: opacity 0.5s ease 0.1s;
+}
+
+/* While Party Snake plays (`partySnakePlaying`, store.ts): the mark is the
+ * same snake, and with the reaction popping in over the middle of the pane
+ * there were two of them. Out quickly — 0.25s, about the reaction's own
+ * 0.28s pop-in, so by the time the big snake has landed the small one is
+ * gone. `opacity` on the whole block (snake AND sentence), not
+ * `visibility`/`display`, so the transition has something to run on and
+ * the layout underneath the reaction never shifts. */
+.allViewedHidden {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+/* Its own block, AFTER the two rules above rather than folded into the
+ * file's earlier `prefers-reduced-motion` one: same specificity, so the
+ * later declaration wins, and up there `.allViewed`'s own `transition`
+ * would have overridden the `none`. */
+@media (prefers-reduced-motion: reduce) {
+  .allViewed,
+  .allViewedHidden {
+    transition: none;
+  }
+}
+
+/* The snake is scenery, not a control (2026-09-20, at the user's request):
+ * dimmed like the sidebar's `EmptyMark`, but less — 0.5 rather than 0.3
+ * (0.6 was tried first and found a touch too present), since the check
+ * inside the C is also the pane's one signal that the review is done and
+ * has to stay readable in both colours. The dimming is done here, not in
+ * the SVG, so the image itself stays at full strength for any other use. */
+.allViewed img {
+  opacity: 0.5;
+}
+
+.allViewedText {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* The narrow screen's selection bar goes here (docs/design.md §92): under the pane, nothing while empty. */
+.narrowBarSlot {
+  flex-shrink: 0;
+}
+.narrowBarSlot:empty {
+  display: none;
+}
+
+/* The editor of a draft whose file is no longer in the diff (`EndDraftBlock`, docs/design.md §16 "送り先が消えた下書き"): a card like a
+ * file's section, after the last one. */
+.endDraft {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}

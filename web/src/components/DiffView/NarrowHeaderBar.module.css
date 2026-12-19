@@ -1,0 +1,153 @@
+/* The narrow screen's header bar (docs/design.md §92): one row, every control 44px tall. Its own stacking context (like
+ * `DiffView.module.css`'s `.headerBar`) so the "⋯" menu and the session sheet paint over the list and the diff. */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+}
+/* An iPad window's controls (docs/design.md §95) sit over the left end of the bar, and of the session sheet's heading: room at the left, none above. */
+:global(:root[data-window-controls]) .bar {
+  padding-left: var(--window-controls-left);
+}
+:global(:root[data-window-controls]) .sheetHead {
+  padding-left: var(--window-controls-left);
+}
+.bar .tap {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+/* The Review button's frame is drawn at 36px, not the 44px of the row: at the full height its top and bottom lines touched the bar's edges and
+ * were cut off on Android. The bar stays 44px tall like the controls beside it (they have no frame), and the tap area is still 44px (the
+ * `::after`, up and down only, as the other narrow buttons' are). */
+.bar .reviewTap {
+  position: relative;
+  min-height: 36px;
+}
+.bar .reviewTap::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.listButton,
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.listButtonOpen {
+  background: var(--hover-bg);
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.nameText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nameCaret {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+/* The session list as a sheet over the whole window, the header included (`position: fixed` is not clipped by the bar's box). */
+.sheet {
+  position: fixed;
+  inset: 0;
+  /* The sheet covers the whole screen, so its content keeps out of the status bar and the home indicator by padding (docs/design.md §95);
+   * the `--bg` behind them is painted all the way. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.sheetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 16px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+.sheetTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+.sheetBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The entry rows (§93) and the list, with the home card's gap between them. */
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The Review button after a Request changes (docs/design.md §92): the danger colours, like the dialog's Request changes (§16 「見た目」). */
+.bar .reviewChanges {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* The notices (docs/design.md §92): a dot on "⋯" in the danger or warn colour, and their rows in the menu under the Synced time. */
+.more {
+  position: relative;
+}
+.dot {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.dotDanger {
+  background: var(--danger);
+}
+.dotWarn {
+  background: var(--warn);
+}
+.notices {
+  margin-top: 6px;
+  max-width: calc(100vw - 32px);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

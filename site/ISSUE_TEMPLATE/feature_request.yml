@@ -1,0 +1,43 @@
+name: Feature request
+description: Suggest an idea or improvement / 機能をリクエストする
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. / ご提案ありがとうございます。
+
+        This issue is public. Do not paste private code, file paths, repository names or tokens.
+        この Issue は公開されます。非公開のコード、パス、リポジトリ名、トークンは貼らないでください。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The problem or the goal behind the request / やりたいこと、困っていること
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How could serpiff do it? / こうなってほしいという案
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What do you do now, or what else did you consider? / 今の回避策や、ほかに考えた案
+  - type: input
+    id: version
+    attributes:
+      label: serpiff version
+      description: Filled in by the app. / アプリが入れます
+  - type: input
+    id: os
+    attributes:
+      label: macOS version
+      description: Filled in by the app. / アプリが入れます
+  - type: input
+    id: launch
+    attributes:
+      label: How serpiff was launched
+      description: "The app, or `serpiffd serve` / アプリか `serpiffd serve` か"

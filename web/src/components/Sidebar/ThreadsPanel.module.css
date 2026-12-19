@@ -1,0 +1,114 @@
+/* The Threads panel's body (Issue #807, docs/design.md §16 "Threads 区画と New の印") — mounted
+ * inside `SidebarPanels.module.css`'s `.pbody`. Same list look as the Questions panel; the New
+ * mark is `--accent`, Pending is `--changed` like the diff's `Pending` chip. */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  gap: 8px;
+  font-size: 12px;
+}
+.status0 {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px;
+}
+.lineError {
+  composes: danger sm from '../../styles/text.module.css';
+  overflow-wrap: anywhere;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.filter {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 0 8px;
+  line-height: 18px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.filter:hover {
+  color: var(--text);
+}
+.filterOn {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  padding: 3px 0;
+}
+.item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  cursor: pointer;
+}
+.item:hover .preview {
+  text-decoration: underline;
+}
+.line1,
+.line2 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marks {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.time {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+/* An open card of a thread that is not in the diff (Issue #818), under its item. */
+.card {
+  margin-top: 4px;
+  min-width: 0;
+}

@@ -1,0 +1,21 @@
+/* The body under `SessionUnavailable`'s small header: the error text
+ * (`DiffView.module.css`'s `.error`, which carries its own 24px padding)
+ * with the buttons centred under it. */
+.failure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* The `clone_missing` body's path line: copyable, wraps instead of overflowing. */
+.clonePath {
+  margin: 4px 0;
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+/* Focused only programmatically (the footer's `✦ N` chip emptying hands focus here). */
+.root:focus {
+  outline: none;
+}

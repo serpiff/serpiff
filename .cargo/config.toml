@@ -1,0 +1,12 @@
+[env]
+# whisper.cpp (docs/design.md §82) builds with -mcpu=native by default (GGML_NATIVE): a binary
+# built on a new Mac would die with an illegal instruction on an older one. whisper-rs-sys's
+# build script passes every GGML_* variable on to CMake.
+GGML_NATIVE = "OFF"
+# Deployment target of dev builds (docs/design.md §82). Without it cmake builds whisper.cpp's
+# Metal part for the current SDK, which holds newer Metal symbols (MTLResidencySetDescriptor,
+# macOS 15+) as strong references, and the app dies at launch in dyld on older macOS. Keep it in
+# line with bundle.macOS.minimumSystemVersion in crates/app/tauri.conf.json. [env] never overrides
+# a value already in the environment: the one `tauri build` passes, or one set by hand, wins.
+# Existing targets are not rebuilt: run `cargo clean -p whisper-rs-sys` once after changing this.
+MACOSX_DEPLOYMENT_TARGET = "11.0"

@@ -1,0 +1,16 @@
+.body {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* A block row as wide as its label (`label.` beats the Checkbox's inline-flex on specificity). */
+label.check {
+  display: flex;
+  width: fit-content;
+}
+
+.actions {
+  margin-top: 12px;
+}
+

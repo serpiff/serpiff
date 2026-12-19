@@ -1,0 +1,606 @@
+/* Shared frame for a review thread's card and its editor (M4 段階 3b,
+ * docs/design.md §16 "行コメント"; widened to threads in 段階 4b, §16
+ * "スレッド") — ported near-verbatim from the approved mocks (the
+ * thread-specific rules further down this file came from a later mock),
+ * which already used the app's own tokens throughout. Used both by
+ * `ThreadCard`/`CommentEditor`
+ * (SplitDiff's inline items, one `.half` per ROW's `{ type: 'comments' }`
+ * item — both sides' threads, and the editor if this row has it, share
+ * that one `.half`, split into a `.bundle` per side — #93) and
+ * `FileDiffSection`'s tail block (`.tailBody`, one grid holding every
+ * outside-the-diff card for the file). */
+
+/* -- inline placement: one `{ type: 'comments' }` item, full row width,
+ * split into up to two side-`.bundle`s (#93) --------------------------- */
+
+/* A card sits under the HALF it belongs to, like GitHub's split view: LEFT
+ * under the left column, RIGHT under the right one — the OTHER half stays
+ * `--diff-empty-bg` so the side reads from position alone, no label needed
+ * beyond the chip's own text. */
+.half {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--diff-empty-bg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px 8px;
+}
+
+.inlineLeft {
+  grid-column: 1;
+  margin: 4px 8px 6px 8px;
+}
+.inlineRight {
+  grid-column: 2;
+  margin: 4px 8px 6px 8px;
+}
+
+/* One side's stack within a `{ type: 'comments' }` item's `.half` (#93):
+ * both sides' bundles share the SAME grid row (`grid-row: 1` — `.half`
+ * only ever has one row of content, but this pins it explicitly rather
+ * than relying on there being nothing else to auto-place into row 2) and
+ * `align-self: start` so a shorter bundle keeps its own natural height
+ * instead of stretching (grid's default) to match a taller bundle on the
+ * other side — the two sides' cards start from the same top edge either
+ * way, `align-self: start` only matters for where each bundle's content
+ * ENDS. Every `ThreadCard`/`CommentEditor` nested inside a `.bundle` still
+ * carries its own `.inlineLeft`/`.inlineRight` (for the margin only — THIS
+ * div is what sets the `grid-column` now, via `SplitDiff.tsx`'s own inline
+ * `style`, so `.inlineLeft`/`.inlineRight`'s own `grid-column: 1`/`2` just
+ * sits unused on a non-grid child, same as it was already overridden by an
+ * inline style before #93). */
+.bundle {
+  grid-row: 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Issue #229 (docs/design.md §2 "Unified 表示" "スレッドと「+」"): one
+ * row's cards in the one-column layout — a plain full-width stack (no
+ * `.half` split into columns: the side is told by the line above, or by
+ * the side mark). LEFT and RIGHT cards keep `.inlineLeft`/`.inlineRight` for
+ * their margin only (their `grid-column` does nothing in this flex stack). */
+.unified {
+  display: flex;
+  flex-direction: column;
+  background: var(--diff-empty-bg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* -- the tail block: every card in one grid, not one `.half` apiece ----- */
+
+.tail {
+  border-top: 1px solid var(--border);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* A button: the whole striped row toggles the block (see `CommentsTail`);
+ * the ▸/▾ is the same `Chevron` a file header and a folded declaration use. */
+.tailHead {
+  appearance: none;
+  border: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--hover-bg),
+    var(--hover-bg) 6px,
+    var(--diff-empty-bg) 6px,
+    var(--diff-empty-bg) 12px
+  );
+}
+
+/* Issue #801: the "File comments" section under the file header — a
+ * `.tail` whose head is a plain label (nothing folds it). */
+.fileComments {
+  border-bottom: 1px solid var(--border);
+}
+.fileCommentsHead {
+  cursor: default;
+}
+
+.tailHead:hover .tailCount {
+  color: var(--text);
+}
+/* The "File comments" head is not a button: no hover tint. */
+.fileCommentsHead:hover .tailCount {
+  color: var(--text-muted);
+}
+
+.tailCount {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tailWhy {
+  color: var(--text-faint);
+}
+
+.tailBody {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  row-gap: 6px;
+  padding: 6px 0 8px;
+  background: var(--diff-empty-bg);
+  border-radius: 0 0 5px 5px;
+}
+
+.tailLeft {
+  grid-column: 1;
+  margin: 0 8px;
+}
+.tailRight {
+  grid-column: 2;
+  margin: 0 8px;
+}
+
+/* Issue #229: the tail block's one-column form (`CommentsTail` in the
+ * Unified layout) — same frame as `.tailBody`, one column, LEFT cards
+ * first. */
+.tailBodyUnified {
+  grid-template-columns: 1fr;
+}
+.tailBodyUnified > * {
+  grid-column: 1;
+}
+
+/* -- card header: chip + position + actions ------------------------------ */
+
+.chead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pos {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.cact {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+
+/* The editor's "Suggest change" button (Issue #375): pushed to the
+   right end of the `.chead` line, or alone in a `.suggestRow` above a
+   header-less (reply) editor's textarea. */
+.suggestBtn {
+  margin-left: auto;
+}
+.suggestRow {
+  display: flex;
+  margin-bottom: 3px;
+}
+
+/* -- the editor ------------------------------------------------------------ */
+
+.textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  display: block;
+}
+
+.ebar {
+  margin-top: 6px;
+}
+.ebarHint {
+  composes: faint sm from '../../styles/text.module.css';
+  font-family: var(--font-mono);
+}
+
+.eline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.elineDanger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.elineWarn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* -- the multi-line draft's discoverability hint (M4 段階 4b) ------------ */
+
+/* Same visual shape as `.eline` (a rounded, bordered strip under the
+ * textarea) but dashed and quieter — this isn't an error/warning, just a
+ * standing hint that a NEW draft's range can be widened — see the mock's
+ * own `.eline` treatment under `.card.editor`. */
+.rangeHint {
+  composes: muted md from '../../styles/text.module.css';
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--panel-bg);
+  border: 1px dashed var(--border);
+}
+
+/* A `CommentEditor` with `bare` set (a reply, or an in-place edit inside a
+ * `ThreadCard`) — no card frame/margin of its own, just fills the width of
+ * whatever slot it's swapped into (the thread's foot, or one comment's own
+ * row). */
+.bareEditor {
+  width: 100%;
+}
+
+/* -- ThreadCard (M4 段階 4b, docs/design.md §16 "スレッド") --------------- */
+
+/* The fold chevron sits in this 28px left margin, absolutely positioned so
+ * it stays in the same spot whether the card is showing its one-line
+ * `.summary` or the full `.comments` list — see `.fold` below. */
+.threadCard {
+  position: relative;
+  padding-left: 28px;
+}
+
+.fold {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 3px;
+}
+.fold:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+/* -- folded: one summary line -------------------------------------------- */
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 18px;
+}
+
+.quote {
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+/* "N replies" on the folded summary of a thread in the Conversation panel (Issue #1019). */
+.replyCount {
+  flex: none;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* "Resolved by noi" — muted bold, never green/checked (2026-09-21 decision,
+ * docs/design.md §16 "スレッド" "UI（段階 4b）"): shown on the folded summary
+ * AND on the first comment's own header once resolved. */
+.resolvedBy {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* -- expanded: comments stacked ------------------------------------------- */
+
+.comments {
+  display: flex;
+  flex-direction: column;
+}
+
+.comment + .comment {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+/* Same shape as the shared `.chead` (chip + pos + actions), but scoped to a
+ * `ThreadCard` comment's own header: unlike a standalone card/editor's
+ * `.chead` (just a bare position label), a comment header mixes an
+ * author line with an OPTIONAL pos/resolvedBy/cact tail that has to
+ * right-align on its own — `.pos`/`.resolvedBy` grab the row's one
+ * `margin-left: auto`, and `.cact`'s own default (`.cact` above) is
+ * cancelled here so it doesn't ALSO try to claim a share of that space
+ * (which would push it away from `.pos` instead of sitting flush next to
+ * it). `.resolvedBy + .pos` cancels `.pos`'s own auto margin specifically
+ * when it immediately follows `.resolvedBy` — the resolvedBy/pos PAIR
+ * moves right together in that case, not each independently. */
+.threadChead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.threadChead .pos {
+  margin-left: auto;
+}
+.threadChead .cact {
+  margin-left: 0;
+}
+.threadChead .resolvedBy {
+  margin-left: auto;
+}
+.threadChead .resolvedBy + .pos {
+  margin-left: 0;
+}
+
+.author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* `.avatar`/`.avatarBot` moved to `components/Avatar/Avatar.module.css`
+ * (#41 stage 2 review) — shared with `ConversationPanel.tsx`. */
+
+.when {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+/* -- the foot: [Resolve/Unresolve] [Reply] -------------------------------- */
+
+.tfoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+/* docs/design.md §20 "検索" 段階 2a: a search match inside plain rendered
+ * text (a file header's/tree row's own path, a comment's search-marked
+ * `<mark>` pieces) — same visual rule as the diff's own raw-mode marks
+ * (`SplitDiff.module.css`'s `.searchMatchMark`/`.searchCurrentMark`, not
+ * `composes`d: the copies predate the shared `src/styles` modules). */
+.searchMatchMark {
+  background: var(--search-match);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.searchCurrentMark {
+  background: var(--search-current);
+  color: var(--search-current-text);
+  border-radius: 2px;
+}
+
+/* -- SuggestionCard (Issue #347, docs/design.md §24 "画面") ---------------- */
+
+/* Same shape as `.card`, told apart from a Pending thread by the dashed
+ * `--ai` border and a faint `--ai` tint (declared after `.card` so it wins
+ * at the same specificity). */
+.suggestionCard {
+  border: 1px dashed var(--ai);
+  background: color-mix(in srgb, var(--ai) 6%, var(--panel-bg));
+}
+
+.aiLabel {
+  color: var(--ai);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.suggestionActions {
+  margin-left: auto;
+}
+
+.suggestionBody {
+  margin-top: 2px;
+}
+
+/* -- Question (Issue #774, docs/design.md §41 "表示（web）") --------------- */
+
+/* A card heading that holds the tabs: the rule runs under the whole heading,
+ * edge to edge of the card (the negative margins undo `.card`'s padding), with
+ * the tabs, `sideMark` and range in the same order as without tabs. The `Tabs` there have no
+ * `rule` of their own, so there is one line. */
+.cheadTabs {
+  align-items: flex-end;
+  margin: 0 -10px 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+/* `CardTabs`: one card holding the tab row on top and the chosen kind's
+ * threads under it without their own frames. */
+.cardTabsCard {
+  /* 3px in both tabs (the colour changes, the width does not), so switching moves nothing. */
+  border-left: 3px solid var(--border);
+}
+.cardTabsCard.questionChosen {
+  border-left-color: var(--ai);
+}
+.cardTabsRow {
+  margin: 0 -10px 6px;
+  padding: 0 10px;
+}
+.tabCount {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* The threads inside: the inner `.card` (ThreadCard / QuestionCard) loses frame,
+ * background, padding and the question's left rule; the Split / Unified wrappers
+ * lose their margin. Two classes in each selector beat the single-class rules
+ * they undo. ThreadCard keeps a left padding for its fold chevron (minus the
+ * 10px the outer card already gives). */
+.cardTabsBody .card {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+.cardTabsBody .threadCard {
+  padding-left: 18px;
+}
+.cardTabsBody .threadCard .fold {
+  left: -3px;
+  /* `.fold` is 7px from a card's top, for the 6px `.card` padding plus 1px; the padding is 0 here. */
+  top: 1px;
+}
+/* A Rendered popover's later cards are the `.card`s themselves and carry the separator's 6px padding-top
+ * (below), so the chevron keeps its 7px there. (In Split / Unified the padding is on the wrapper.) */
+.cardTabsBody > .threadCard:not(:first-child) .fold {
+  top: 7px;
+}
+.cardTabsBody .inlineLeft,
+.cardTabsBody .inlineRight {
+  margin: 0;
+}
+/* A line between several threads. `:not(:first-child)` makes it as specific as the `.card` reset above
+ * (two classes' worth), and it is written after it, so it wins by order — keep it below that rule. */
+.cardTabsBody > :not(:first-child) {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+/* The thread's card: a normal `.card` with a solid `--ai` rule on the left
+ * (a suggestion has the dashed border all round, so the two stay apart). */
+.questionCard {
+  border-left: 3px solid var(--ai);
+}
+
+.qturn {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.qturn + .qturn {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.qrow {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.qmark {
+  flex: none;
+  width: 16px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+.qmarkA {
+  color: var(--ai);
+}
+.qtext {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qanswer {
+  flex: 1;
+  min-width: 0;
+}
+.qwait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.qnote {
+  composes: muted md from '../../styles/text.module.css';
+}
+.qactions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 2px;
+}
+.qfollow {
+  margin-top: 8px;
+}
+.qfollow .textarea {
+  min-height: 40px;
+}
+
+/* -- the narrow screen (docs/design.md §92) --------------------------------------------------------------------------- */
+
+/* The editor is sent with its buttons (there is no Cmd+Enter): 44px, and no keyboard hint. */
+:global(:root[data-narrow]) .ebar button {
+  min-height: 44px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+:global(:root[data-narrow]) .ebarHint {
+  display: none;
+}
+:global(:root[data-narrow]) .textarea {
+  min-height: 96px;
+}
+
+/* A thread card's footer buttons (Reply, Resolve: `.tfootButtons`, the `Button`s side by side with a gap; not the icon buttons of a reply's editor in the
+ * same footer) and the Unresolve of a folded thread's heading (`.summary`) are 44px tall. Its icon buttons (edit, delete, ...,
+ * `.cact`) keep their look and get a 36px tap area from a pseudo-element that grows UP AND DOWN only: they sit side by side 2px apart, so
+ * a sideways growth would cover the neighbour (a tap on edit would delete). Only these two places, not every button in a card
+ * (the `.fold` toggle, the other cards). None of them shows only on hover. */
+:global(:root[data-narrow]) .tfootButtons button,
+:global(:root[data-narrow]) .summary > button {
+  min-height: 44px;
+}
+:global(:root[data-narrow]) .cact button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .cact button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}

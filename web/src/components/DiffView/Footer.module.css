@@ -1,0 +1,39 @@
+/* The window footer (docs/design.md §38「置き場所と作り」): 26px, `--panel-bg`, a line on top, 11px
+ * muted text. The left area is left-aligned, the right area right-aligned. The frame belongs to
+ * this element, not to the slot in `App.tsx`, so a screen that draws no footer leaves no empty bar. */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--footer-height);
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.left,
+.right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Only the branch names shrink (`DiffFooterLeft`); should everything else still not fit, the left is
+ * clipped rather than drawn over the right area. */
+.left {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  justify-content: flex-start;
+}
+
+.right {
+  flex-shrink: 0;
+  justify-content: flex-end;
+}

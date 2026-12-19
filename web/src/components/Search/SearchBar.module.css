@@ -1,0 +1,191 @@
+/* Issue #131 i3 (docs/design.md §20 "検索", 2026-09-25 mock; width
+ * content-sized since the 2026-09-26 "q1" review; anchored to the header
+ * bar's right end since #793): a floating card whose top-right corner sits
+ * 14px inside `HeaderBar.tsx`'s `.headerBar` right edge, vertically centered
+ * on it. `SessionList.module.css`'s `.headerRoot` (`position: relative`) is
+ * this bar's own containing block (see `SearchBar.tsx`'s module doc for why
+ * it has to be rendered inside that exact element), but `top`/`right`/
+ * `max-width` need `.headerBar`'s live rect too, so `SearchBar.tsx`'s
+ * `useBarAnchor` measures both in JS (`lib/searchBarAnchor.ts`'s
+ * `computeSearchBarAnchor`) and sets them as an inline style, which wins
+ * over the plain values below once it has something to report. Those values
+ * stay only as the CSS fallback before `useBarAnchor`'s first
+ * `useLayoutEffect` pass (which runs before paint, so it's practically never
+ * seen) or when `headerBarEl` isn't passed: `.headerRoot` can't know where
+ * the header bar's right edge is, so the fallback is just vertically centered
+ * (`top: 50%; margin-top: -18px`, half this file's own `height`) and flush
+ * with `.headerRoot`'s own right edge (`right: 0`); no fallback `max-width`,
+ * since the actual width is content-sized regardless (below).
+ *
+ * `width: max-content` (not left `auto`, its initial value — 2026-09-26,
+ * headless-Chrome measurement follow-up) and `left` stays unset: for an
+ * absolutely positioned box with `right` set and `left`/`width` both
+ * `auto`, CSS resolves `width` via "shrink-to-fit" — `min(max(min-content,
+ * AVAILABLE width), max-content)` — where "available width" for this box
+ * is its containing block's width (`.headerRoot`) minus `right`, which would
+ * cap this box at roughly `.headerRoot`'s own width, regardless of how
+ * generous the inline `max-width` below is — and `.headerRoot` is usually far
+ * narrower than the header bar the bar is anchored to.
+ * `max-content` sizes this box to its own content (the fixed-width input
+ * box + the count's own text + the three nav buttons + this file's own
+ * `gap`/`padding`/`border`) regardless of the available width, and `left`
+ * still falls out of that automatically — exactly what lets the bar's total
+ * width vary with the count's own text length (`3 / 42` vs `1234 matches`)
+ * while staying right-anchored, per the "q1" review, and what actually lets
+ * the inline `max-width` below be the only thing capping it (rather than
+ * competing with shrink-to-fit's own separate, narrower cap). That inline
+ * `max-width` (`computeSearchBarAnchor`'s own `maxWidth`) is what
+ * caps that `max-content` width in a narrow window — no `min-width` floor
+ * of its own any more (2026-09-26, "q1" follow-up: the bar's own
+ * min-content is already comfortably wider than the 160px floor an earlier
+ * revision had here — see `lib/searchBarAnchor.ts`'s own doc). That ceiling
+ * is the header bar's width minus a 14px margin on each side, so in a narrow
+ * window the bar may extend leftward all the way to `.headerBar`'s left
+ * padding, covering whatever it passes over. Once `max-width` presses the bar
+ * narrower than its own natural content width, `.inputBox` shrinks first
+ * (down to its own `min-width: 40px`, clipping via its own `overflow: hidden`
+ * below), then `.count`'s own text ellipsizes — see each rule's own comment.
+ *
+ * While open, the bar may cover the header's right-side buttons
+ * (Review/Merge, the toggles, "…"); `z-index` only needs to clear them (and
+ * matches `.panelFloating`'s convention of sitting well under
+ * `ToastStack`/`HelpOverlay`).
+ *
+ * `36` below deliberately mirrors `lib/searchBarAnchor.ts`'s
+ * `BAR_HEIGHT_PX` (and `.inputBox`'s own `240px`
+ * flex-basis, below, mirrors that module's `BAR_INPUT_WIDTH_PX`) — kept as
+ * plain numbers here (CSS can't import a TS constant) rather than a
+ * build-time token, so a change to one side needs a matching edit on the
+ * other by hand. */
+.bar {
+  position: absolute;
+  top: 50%;
+  margin-top: -18px; /* half `height`, below — CSS fallback only */
+  right: 0;
+  width: max-content; /* not `auto` — see this file's own header comment */
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 36px; /* BAR_HEIGHT_PX */
+  padding: 5px;
+  background: var(--search-bar-bg);
+  border: 1px solid var(--search-bar-border);
+  border-radius: 9px;
+  box-shadow: var(--search-bar-shadow);
+  font-size: 12px;
+}
+
+/* Fixed flex-basis (2026-09-26 "q1" review, #131 — mirrors
+ * `lib/searchBarAnchor.ts`'s `BAR_INPUT_WIDTH_PX`), not `flex: 1 1 auto`: an
+ * earlier revision let this grow to fill the bar's own (then fixed 400px)
+ * width, which left a lot of empty space between the input and the
+ * count/nav buttons once the count's own text was short. `flex: 0 1 240px`
+ * still lets it SHRINK below 240px in a narrow window (`min-width: 40px`
+ * below, same floor as before) — only growing past 240px is gone.
+ * `width: 240px` too, not just `flex-basis` (2026-09-26, headless-Chrome
+ * measurement follow-up): Chrome computes this box's OWN contribution to
+ * `.bar`'s `max-content` width (above) from its actual CONTENT size, not
+ * from its `flex-basis` — so without an explicit `width` here, a wide
+ * window measured a few px narrower than 240 (icon + short text + the
+ * `Aa`/`.*` toggles came to ~231px), and that shortfall showed up as the
+ * COUNT getting truncated with an ellipsis instead (`.count`'s own
+ * `flex-shrink`, below, only kicks in once there's genuinely not enough
+ * room — the bar itself was simply a few px too narrow to begin with).
+ * `width: 240px` fixes what `.bar` measures this box as regardless of its
+ * content, while `flex: 0 1 240px`'s own `1` still lets it shrink below
+ * that in a narrow window exactly as before.
+ * `overflow: hidden` (2026-09-26, "q1" follow-up): once `.bar`'s own
+ * `max-width` presses this all the way down to `min-width: 40px`, this
+ * box's own content (the search icon + the input text + the `Aa`/`.*`
+ * toggles, ~80px unsqueezed) no longer fits — clip it here rather than
+ * letting it spill out past `.count`/the nav buttons in an extremely
+ * narrow window. */
+.inputBox {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 240px;
+  width: 240px;
+  min-width: 40px;
+  height: 26px;
+  padding: 0 4px 0 6px;
+  overflow: hidden;
+  background: var(--search-input-bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.inputBoxDanger {
+  border-color: var(--danger);
+}
+
+.inputIcon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: var(--font-mono);
+}
+
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+/* The glyph of `Aa` / `.*` (`IconButton`s, docs/design.md §20「検索」, §51): the button sets the
+ * size, this only picks the family. */
+.glyph {
+  font-family: var(--font-mono);
+}
+
+/* Sized to its own text (2026-09-26 "q1" review, #131 — no more
+ * `min-width: 84px`): that fixed slot was the other half of the leftover
+ * gap this review closes, alongside `.inputBox`'s own former `flex: 1 1
+ * auto`. `flex-shrink`/`min-width: 0` (2026-09-26, "q1" follow-up — was
+ * `flex-shrink: 0` at first): in an extremely narrow window, `.bar`'s own
+ * `max-width` can still be narrower than this text's longest strings
+ * ("Search failed"/"Invalid regex" in English) even once `.inputBox` has already
+ * shrunk all the way to ITS OWN `min-width: 40px` floor — `flex-shrink: 0`
+ * refused to give this box any less than its own text's full width no
+ * matter how little room was left (pushing the nav buttons out past the
+ * card's own background instead), and the classic flex-item gotcha
+ * (a flex item's default minimum width is its own content size, REGARDLESS
+ * of `flex-shrink`) meant even a plain `flex-shrink: 1` alone wouldn't have
+ * shrunk it. `min-width: 0` overrides that default, which is what actually
+ * lets `overflow: hidden; text-overflow: ellipsis` below do anything. No
+ * more `text-align: center` either — meaningless on a box that's usually
+ * exactly as wide as its own (now potentially truncated) text.
+ *
+ * `flex-shrink: 0.001`, not a plain `1` (2026-09-26, headless-Chrome
+ * measurement follow-up): flexbox distributes shrinkage in proportion to
+ * `flex-shrink × flex-basis`, so with `.inputBox`'s own basis at 240px and
+ * this box's basis being its own (much narrower) text width, a plain `1`
+ * on BOTH made them shrink together almost from the very first px of
+ * squeeze — not "the input shrinks first, down to its own 40px floor,
+ * THEN the count ellipsizes" the way docs/design.md/this file's own
+ * header comment/`lib/searchBarAnchor.ts` all already claimed. A
+ * near-zero (but still nonzero — an exact `0` would forbid shrinking
+ * entirely, same bug as before) value all but stops this box from
+ * absorbing any squeeze until `.inputBox` has nothing left to give. */
+.count {
+  flex-shrink: 0.001;
+  min-width: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.countDanger {
+  color: var(--danger);
+}

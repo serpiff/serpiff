@@ -1,0 +1,76 @@
+/* Issue #959 (docs/design.md §27 「タブと分割」) — a tab's panes side by side. */
+.row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* The focused pane is shown by its frame; the transparent one keeps the size the same. */
+  border: 1px solid transparent;
+}
+
+.focused {
+  border-color: var(--accent);
+}
+
+/* Only one pane: no frame to tell panes apart. */
+.pane:only-child {
+  border-color: transparent;
+}
+
+.boundary {
+  flex-shrink: 0;
+  width: 5px;
+  margin-inline: -2px;
+  position: relative;
+  z-index: 1;
+  cursor: col-resize;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  touch-action: none;
+}
+
+.boundary:hover,
+.boundary:active,
+.active {
+  opacity: 0.35;
+}
+
+.boundary:focus-visible {
+  opacity: 0.5;
+  outline: none;
+}
+
+/* On `<body>` for the length of a drag. */
+.dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.dragging iframe {
+  pointer-events: none;
+}
+
+/* Over the top right of the pane, where xterm's scrollbar is not. */
+/* Hidden until the pane is hovered / focused; `.pane .close` is (0,2,0) so it beats
+ * the button's own `display` regardless of CSS order (docs/design.md §51). */
+.pane .close {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  z-index: 2;
+  display: none;
+}
+
+.pane:hover .close,
+.pane.focused .close,
+.pane .close:focus-visible {
+  display: inline-flex;
+}

@@ -1,0 +1,21 @@
+/* docs/design.md §7「セッションを開く間の表示」: small muted text in the header. Never shrunk: the header's own
+ * overflow stages make room. */
+.region {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* Empty (not opening): the live region stays in the accessibility tree but takes no space and no flex gap
+ * (an absolutely positioned child is outside the parent's flex layout). `display: none` or `contents`
+ * would drop it from the tree in some engines, and a region inserted with its text is not announced. */
+.region:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
