@@ -1,0 +1,57 @@
+/* The body of `QuitResumeDialog` (the frame is `Dialog`'s). */
+.body {
+  margin: 0;
+  padding: 4px 0 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.title {
+  color: var(--text-muted);
+}
+
+.untitled {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.meta {
+  margin-left: auto;
+  padding-left: 12px;
+  display: inline-flex;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+.actions {
+  margin-top: 12px;
+}

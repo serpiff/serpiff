@@ -1,0 +1,44 @@
+/* docs/design.md §59 「ブランチの PR の印」. The colour of the state is on the same element (`Icons.module.css`). */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* The state's colour is the icon's only; the number is text. */
+.icon {
+  display: inline-flex;
+}
+
+/* The line box of the digits includes the descender's room, so `align-items: center` centred the icon
+ * on that box and the icon sat high against the digits. Trimming the text box to the cap height and the
+ * baseline centres the icon on the digits themselves (the baseline alignment in the header is unchanged). */
+.number {
+  text-box: trim-both cap alphabetic;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.link {
+  text-decoration: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+/* The link's number is in the link's colour, like any link; the list's mark stays muted. */
+.link .number {
+  color: var(--accent);
+}
+
+.link:hover .number {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

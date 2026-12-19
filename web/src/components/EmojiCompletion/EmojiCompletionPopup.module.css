@@ -1,0 +1,48 @@
+/* The emoji candidates under the caret (`position: fixed`, placed by EmojiCompletionPopup.tsx), portaled onto
+ * `document.body`. Above the dialog layer (backdrops at 100, MergeDialog's merge-method menu at 101) so the candidates
+ * show for a text box inside ReviewDialog or ConversationDialog too; below PartySnake (150) and the consent screen and
+ * onboarding (1000).
+ * Not the layer of DefinitionPicker (45): that sits below the dialogs. See design.md §19 "補完". */
+.popup {
+  position: fixed;
+  z-index: 105;
+  min-width: 160px;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.row.active {
+  background: var(--selected-bg);
+}
+
+.emoji {
+  flex: 0 0 auto;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}

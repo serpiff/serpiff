@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the bundle's Info.plist by `tauri build` (it reads the
+	     Info.plist that sits next to the config file). Registers the
+	     `serpiff://` URL scheme the Chrome extension opens
+	     (docs/design.md §37). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.serpiff</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>serpiff</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The languages the app is localized in (docs/design.md §44). Its own
+	     menu texts come from the dictionary; this makes the items macOS adds
+	     itself (Edit's Dictation and Emoji, Window's Bring All to Front,
+	     Help's search field) follow the OS language. -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
+	<!-- Without this macOS stops the app the moment it touches the microphone
+	     (chat voice input, docs/design.md §82). This is the English fallback;
+	     `lproj/<lang>.lproj/InfoPlist.strings` (bundled through
+	     `bundle.macOS.files`) localizes it. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>serpiff records your voice for the chat's voice input. The audio is turned into text on this Mac and never leaves it.</string>
+</dict>
+</plist>

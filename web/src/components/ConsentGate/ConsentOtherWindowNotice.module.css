@@ -1,0 +1,23 @@
+/* Drawn instead of the consent screen in the Develop window (docs/design.md §89): one centered message and a button. */
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  /* 24px, and out of the status bar and the home indicator (docs/design.md §95). */
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  text-align: center;
+}
+
+.text {
+  margin: 0;
+  max-width: 480px;
+  font-size: 16px;
+  line-height: 1.55;
+}

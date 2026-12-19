@@ -1,0 +1,64 @@
+/* A pointer-anchored list (`position: fixed`, placed by DefinitionPicker.tsx), portaled onto
+ * `document.body`. Above `.headerBar` (z-index 30) and the hover tooltip (40), below Toast (50). */
+.picker {
+  position: fixed;
+  z-index: 45;
+  min-width: 220px;
+  max-width: min(560px, calc(100vw - 16px));
+  max-height: min(320px, calc(100vh - 16px));
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.title {
+  padding: 2px 8px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.row.active {
+  background: var(--selected-bg);
+}
+
+.path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.label {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+/* The slot of the leading call mark (docs/design.md §72): as wide as the dot plus its own `0.1em`
+ * margin, in `em` so it follows the row's 12px; empty on a row without a mark, so the paths line up. */
+.mark {
+  flex: none;
+  width: calc(10em / 12 + 0.1em);
+  line-height: 0;
+}

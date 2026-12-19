@@ -1,0 +1,148 @@
+/* The footer's left (docs/design.md §38). Only the branch names shrink (with an ellipsis); the SHA,
+ * Synced and the language servers keep their width. */
+.ref {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: nowrap;
+}
+
+.base,
+.head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.base {
+  flex-shrink: 1;
+}
+
+/* The head is the longer one in practice (`noi/i743-footer`): it gives way first. */
+.head {
+  flex-shrink: 3;
+}
+
+.dots {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.sha {
+  flex-shrink: 0;
+  margin-left: 6px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.sha:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.synced,
+.faint,
+.lsp {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.faint {
+  color: var(--text-faint);
+}
+
+/* A vertical line between two things (`DiffFooterLeft` draws it only between the ones it draws). */
+.sep {
+  flex-shrink: 0;
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+}
+
+/* `Running setup script…` (docs/design.md §39): a button that looks like the plain text next to it. */
+.lspButton {
+  padding: 0 4px;
+  margin: 0 -4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lspButton:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.lspList {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.lsp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dotReady {
+  background: var(--ok);
+}
+
+.dotFailed {
+  background: var(--danger);
+}
+
+.dotOff {
+  background: var(--text-faint);
+}
+
+.lock {
+  flex-shrink: 0;
+  margin-left: -2px;
+  color: var(--text-faint);
+}
+
+.ring {
+  display: inline-block;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  /* The mock's open ring (§38): one side cut out so the spin reads at 9px, unlike a faint full circle. */
+  border: 1.5px solid var(--text-muted);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: footerLspSpin 0.8s linear infinite;
+}
+
+@keyframes footerLspSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+}

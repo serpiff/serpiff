@@ -1,0 +1,67 @@
+/* The narrow Develop's header (docs/design.md §98): one row, every control 44px tall, like `NarrowHeaderBar` (§92). */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+  min-width: 0;
+}
+/* An iPad window's controls (docs/design.md §95) sit over the left end of the bar. */
+:global(:root[data-window-controls]) .bar {
+  padding-left: var(--window-controls-left);
+}
+.tap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.back,
+.more {
+  min-width: 44px;
+  font-size: 20px;
+  line-height: 1;
+}
+.toggle {
+  padding: 0 8px;
+}
+.count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The badge is a link of its own (a 44px-tall target, with the name clipped before it). */
+.pr {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.spacer {
+  flex: 1;
+}
+.more[aria-expanded='true'] {
+  background: var(--hover-bg);
+}

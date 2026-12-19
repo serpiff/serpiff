@@ -1,0 +1,201 @@
+/* The first-run guide's screens (docs/design.md §22 「初回起動の案内」; the agreed mock). Covers the
+ * window like the consent screen; every part sits above the confetti layer (z-index 0). */
+.screen {
+  position: fixed;
+  inset: 0;
+  /* Above everything in the app (the help overlay's backdrop is 100). */
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  /* Out of the status bar and the home indicator (docs/design.md §95). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* The five dots: done and current in the accent, the rest grey. */
+.steps,
+.main,
+.footer {
+  position: relative;
+  z-index: 1;
+}
+
+.steps {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 20px;
+}
+
+.dot {
+  width: 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.dotDone {
+  background: var(--accent);
+}
+
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ① and ⑤: the big icon and bubble in the middle. */
+.mainCenter {
+  align-items: center;
+  justify-content: center;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 12px 48px 0;
+}
+
+.rowLarge {
+  justify-content: center;
+  gap: 28px;
+  padding: 0 64px;
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 88px;
+  height: 88px;
+}
+
+.iconLarge {
+  width: 200px;
+  height: 200px;
+}
+
+/* The speech bubble: the icon's side carries the tail. Its outline is 2px of `--track-bg`, not the
+   1px `--border` hairline, which faded into the window: thicker, yet a tone close to the ground. */
+.bubble {
+  position: relative;
+  background: var(--panel-bg);
+  border: 2px solid var(--track-bg);
+  border-radius: 12px;
+  padding: 12px 18px;
+}
+
+.bubble:focus {
+  outline: none;
+}
+
+.bubbleLarge {
+  max-width: 440px;
+  border-radius: 14px;
+  padding: 22px 26px;
+}
+
+.tail {
+  position: absolute;
+  left: -9px;
+  top: 17px;
+  width: 14px;
+  height: 14px;
+  background: var(--panel-bg);
+  border-left: 2px solid var(--track-bg);
+  border-bottom: 2px solid var(--track-bg);
+  transform: rotate(45deg);
+}
+
+.bubbleLarge .tail {
+  left: -10px;
+  top: 39px;
+  width: 16px;
+  height: 16px;
+}
+
+.heading {
+  margin: 0 0 10px;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.bubbleLarge .text {
+  line-height: 1.8;
+}
+
+/* The bubble is drawn all at once; under a motion preference nothing moves. */
+@media (prefers-reduced-motion: no-preference) {
+  .bubble {
+    animation: bubbleIn 0.25s ease-out;
+  }
+}
+
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ② to ④: what the step is about, under the bubble. */
+.content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 14px 48px 0;
+}
+
+.contentScroll {
+  overflow-y: auto;
+}
+
+/* The footer is opaque, so the confetti does not show through. */
+.footer {
+  padding: 16px 28px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.footerLarge {
+  margin-top: 0;
+  padding: 20px 28px;
+}
+
+.notice {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.error {
+  composes: danger lg from '../../styles/text.module.css';
+  margin: 8px 0 0;
+}
+
+.footerMessage {
+  composes: danger lg from '../../styles/text.module.css';
+}

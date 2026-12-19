@@ -1,0 +1,114 @@
+/* Issue #164 review "c5": the popover content (`body`/`header`/
+ * `heading`/`section`/`description`) lives in `LspSetupNotice.module.css` and is imported from
+ * there (`LspTrustNotice.tsx`'s `sharedStyles`) instead of being
+ * duplicated here — this file only keeps what's genuinely NEW to the
+ * trust popover. The frame itself (position, background, border, width)
+ * is `Popover`'s (docs/design.md §49). (`resultRow`/`spinner`/`dangerMark` below DO
+ * still duplicate `LspInstallStep.module.css` — that one's own comments
+ * already establish this repo's convention of accepting that particular
+ * duplication rather than sharing CSS modules across every file that wants
+ * one of these; `c5` only asked to dedupe against `LspSetupNotice.module.css`
+ * specifically, which shares this component's own shell.) */
+
+/* `Author` / `Head` — a two-column definition list, same grid shape as
+ * `LspInstallStep.module.css`'s `Uses` / `Installs to` `.meta`. */
+.meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.meta dt {
+  color: var(--text-muted);
+}
+
+.meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* "Only trust PRs whose code you'd run on this machine." — muted, a
+ * secondary caution line under the `Author`/`Head` facts above it. */
+.caution {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+/* The "Starting rust-analyzer"/"rust-analyzer ready" body: spinner (or
+ * check) + note, same shape as `LspInstallStep.module.css`'s running/
+ * success rows. */
+.resultRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+@keyframes lspTrustSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  animation: lspTrustSpin 0.9s linear infinite;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+.startingNote {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+/* Issue #164 review "c1": the "rust-analyzer ready" check mark — same
+ * treatment as `LspInstallStep.module.css`'s own `.successMark`. */
+.successMark {
+  display: inline-flex;
+  color: var(--ok);
+}
+
+/* The error line shown under the button row on a failed POST — same
+ * danger-mark shape as `LspInstallStep.module.css`'s `.dangerMark`/
+ * `.resultRow`. */
+.errorRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.dangerMark {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--danger);
+  margin-top: 1px;
+}
+
+/* Issue #278: the always-mounted `aria-live` region under the form (the
+ * body is a flex column with an 8px gap). Started: it holds the per-language
+ * rows and lays them out like the body itself. Not started: it holds the
+ * error row (or nothing) — `.liveBelowForm` pulls it up so an empty region
+ * adds no height and the error sits the same 6px under the buttons it did
+ * when it lived inside the form's `.section`. */
+.live {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.liveBelowForm:empty {
+  margin-top: -8px;
+}
+
+.liveBelowForm:not(:empty) {
+  margin-top: -2px;
+}

@@ -1,0 +1,126 @@
+/* The Commits graph column (docs/design.md §28 "画面"). Row height 40px, lane
+ * gap 14px and the node sizes are the values agreed on the coloured mock
+ * (`lib/commitGraph.ts` holds the numbers the SVG is drawn with). */
+.root {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--panel-bg);
+  outline: none;
+}
+
+.root:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.list {
+  position: relative;
+}
+
+/* Over the rows, under nothing: the rows own the pointer. */
+.svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.edge {
+  fill: none;
+  stroke-width: 2;
+}
+
+.nodeHollow {
+  fill: var(--bg);
+  stroke-width: 2;
+}
+
+.ring {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.row {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding-right: 12px;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--hover-bg);
+}
+
+.rowSelected,
+.rowSelected:hover {
+  background: var(--selected-bg);
+}
+
+/* The merge-base: not selectable. */
+.rowBase,
+.rowBase:hover {
+  background: transparent;
+  cursor: default;
+}
+
+.line1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text);
+}
+
+.subject {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.baseText {
+  color: var(--text-muted);
+}
+
+.line2 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.date {
+  flex-shrink: 0;
+}
+
+.sha {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.status {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}

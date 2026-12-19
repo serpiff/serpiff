@@ -1,0 +1,8 @@
+/* `.diffArea`'s row (App.module.css): takes what the terminal panel leaves, as `DiffView`'s root
+ * did when it was `.diffArea`'s direct child. */
+.split {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+}

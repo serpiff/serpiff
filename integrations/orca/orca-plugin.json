@@ -1,0 +1,75 @@
+{
+  "manifestVersion": 2,
+  "id": "serpiff",
+  "name": "serpiff",
+  "version": "0.1.1",
+  "description": "Opens the focused workspace as a serpiff Review in an Orca browser tab, beside the terminal (run it again to close the tab); failures and notices are shown in a dialog. macOS (Apple Silicon) only.",
+  "icon": "media/icon.png",
+  "cover": {
+    "path": "media/cover.png",
+    "alt": "serpiff wordmark and \"+ GitHub review in Orca\" at the left, a Review with three nested peeks (Greet, titleCase, splitWords) open at the right."
+  },
+  "screenshots": [
+    {
+      "path": "media/screenshot-viewed.png",
+      "caption": "Each declaration has its own Viewed checkbox, and a viewed one folds away.",
+      "alt": "A diff of greet.go where the Greet declaration is folded to its header and its Viewed box is checked, while titleCase and Farewell are still open."
+    },
+    {
+      "path": "media/screenshot-indent.png",
+      "caption": "Lines that were only reindented are dimmed, so the real changes stand out.",
+      "alt": "A diff wrapping markup in a new div and conditional. Only the new lines and an h2-to-h3 change are green; lines that only got reindented are dimmed."
+    },
+    {
+      "path": "media/screenshot-since-viewed.png",
+      "caption": "Since last viewed: only what changed after you marked it Viewed, old on the left, now on the right.",
+      "alt": "load.go: the imports, headed Since last viewed, show log swapped for fmt; Load is switched to from base and shows its full diff. normalize, parse stay folded."
+    },
+    {
+      "path": "media/screenshot-markdown.png",
+      "caption": "Markdown diffs are rendered, and you can comment on them in place.",
+      "alt": "A rendered Markdown diff of docs/usage.md with a comment box open on the new Options section, holding a draft comment and a Submit button."
+    },
+    {
+      "path": "media/screenshot-storybook.png",
+      "caption": "Compare a component's Storybook stories between base and head, side by side.",
+      "alt": "A diff of Button.stories.tsx with its Stories panel open below, showing Primary and Secondary base and head side by side, and the head buttons restyled."
+    },
+    {
+      "path": "media/screenshot-suggestions.png",
+      "caption": "Let Claude review, then accept, edit or deny each suggestion.",
+      "alt": "Claude's suggestions shown as cards below the lines they are about, each with Deny, Edit and Accept buttons."
+    }
+  ],
+  "license": "MIT",
+  "homepage": "https://serpiff.com",
+  "repository": "https://github.com/serpiff/orca-plugin",
+  "engines": { "orca": ">=1.4.258" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "settings:own" }],
+  "contributes": {
+    "commands": [{ "id": "review.open", "title": "serpiff: Review this workspace", "when": "workspace" }],
+    "statusBarItems": [
+      {
+        "id": "review",
+        "text": "serpiff",
+        "icon": "branch",
+        "tooltip": "Open or close the serpiff Review of this workspace",
+        "command": "review.open"
+      }
+    ],
+    "settings": [
+      {
+        "key": "openMode",
+        "title": "How to open the Review tab",
+        "description": "Where the serpiff Review tab opens in the workspace.",
+        "type": "string",
+        "default": "split-right",
+        "enum": ["split-right", "full"],
+        "enumLabels": ["Split right", "Full-width tab"]
+      }
+    ]
+  }
+}

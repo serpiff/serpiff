@@ -1,0 +1,59 @@
+[package]
+name = "serpiff-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Matches mainBinaryName in tauri.conf.json so Tauri never renames the binary
+# (docs/design.md §17, "実行ファイルの名前").
+[[bin]]
+name = "serpiff"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+serpiff-core.workspace = true
+serpiff-i18n.workspace = true
+serpiff-server.workspace = true
+tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
+tauri-plugin-window-state.workspace = true
+tauri-plugin-opener.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-updater.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+getrandom.workspace = true
+anyhow.workspace = true
+# `tauri::generate_context!` expands to `serde_json` calls once `plugins` has a config.
+serde_json.workspace = true
+# `updater::Phase` is the payload of the `updater://state` event.
+serde.workspace = true
+
+# `updater::detach_stdio` points fds 1 and 2 at /dev/null before a restart (docs/design.md §67).
+# Already in the graph through `tauri` and `serpiff-server`.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# `zoom_key.rs` (docs/design.md §57 「操作」): the View menu's `Zoom In` shows and matches the
+# logical "+" with ⌘, which neither Tauri's string accelerators nor muda's predefined items can
+# say, so its NSMenuItem is rewritten after the menu exists, and a local key monitor turns the
+# US layout's ⌘= into the same zoom. Already in the graph through `tauri` (same resolution);
+# the AppKit features are the few `zoom_key.rs` uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "block2"] }
+objc2-foundation = { workspace = true, features = ["std", "NSString", "NSNotification", "NSOperation", "block2"] }
+
+# Only the menu's accelerator-string test: Tauri drops a string it cannot parse without a word.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+muda.workspace = true

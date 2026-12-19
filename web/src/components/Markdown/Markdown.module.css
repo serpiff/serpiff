@@ -1,0 +1,310 @@
+/* `Markdown.tsx` (M4 "Markdown" k1, docs/design.md §19 "Markdown") — shared
+ * by a thread comment's body (`ThreadCard.tsx`) and a hover's doc
+ * (`HoverTooltip.tsx`). Neither `font-size` nor `line-height` is set here
+ * (2026-09-22, review fix c5) — each caller's own container already picks
+ * both (Comment.module.css's `.half`: 13px/1.45; HoverTooltip.module.css's
+ * `.tooltip`: 12px/1.5, whose `.doc` max-height math — `calc(8 * 1.5em +
+ * 8px)` — is written in THAT 12px/1.5 em, not this file's), so hardcoding
+ * either here would just fight one of the two callers. */
+
+.markdown {
+  font-family: var(--font-sans);
+  /* No explicit `color` here — inherits from whatever container this is
+   * mounted in (`body`'s own `--text`, index.css, by default). Lets a
+   * caller like `HoverTooltip.module.css`'s `.doc` (muted, `--text-muted`)
+   * override it just by setting `color` on ITS OWN wrapper, rather than
+   * fighting a hardcoded color here. `.html a`'s own `color: var(--accent)`
+   * below still wins for a link regardless of the surrounding context. */
+  overflow-wrap: anywhere;
+}
+
+/* -- one `html` segment's own element styles ----------------------------- */
+
+.html > :first-child {
+  margin-top: 0;
+}
+.html > :last-child {
+  margin-bottom: 0;
+}
+
+.html :is(h1, h2, h3, h4) {
+  margin: 12px 0 4px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.html h1 {
+  font-size: 1.3em;
+}
+.html h2 {
+  font-size: 1.2em;
+}
+.html h3 {
+  font-size: 1.1em;
+}
+.html h4 {
+  font-size: 1em;
+}
+
+.html p {
+  margin: 0 0 8px;
+}
+
+.html :is(ul, ol) {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+.html li {
+  margin: 2px 0;
+}
+/* A task-list item's own `<li>` — GFM tasklist (comrak) renders the
+ * checkbox as the list item's first child, not wrapped in a `<p>`; no
+ * bullet glyph in front of it (GitHub's own convention). */
+.html li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -1.4em;
+}
+.html li input[type='checkbox'] {
+  margin-right: 4px;
+  /* Never interactive — comrak always renders a task item's checkbox
+   * `disabled` (serpiff has no "toggle this box" endpoint) — `default`
+   * makes that visible at a glance instead of a misleading pointer. */
+  cursor: default;
+}
+
+/* Review fix c3, defense in depth: the SERVER already restricts a
+ * sanitized `<input>`'s `type` to exactly `checkbox`
+ * (`ammonia::Builder::add_tag_attribute_values`, `crates/core/src/markdown.rs`'s
+ * `sanitizer`) — any OTHER `type` (or none at all) has that attribute
+ * stripped, but the `<input>` element itself still survives (ammonia has
+ * no "drop the whole element" rule keyed on one attribute's value), so a
+ * typeless leftover is hidden client-side instead. `[type='checkbox' i]`
+ * (case-insensitive attribute selector) matches how HTML itself treats the
+ * attribute — `TYPE="checkbox"` is exactly as much a checkbox as
+ * lowercase. */
+.html input:not([type='checkbox' i]) {
+  display: none;
+}
+
+/* Review fix c3: a checkbox comrak itself renders is always `disabled`
+ * (see the task-list rule above) and so already inert in every browser —
+ * but `render.r#unsafe = true` (crates/core/src/markdown.rs) also lets a
+ * comment/hover AUTHOR write a raw, non-disabled `<input type="checkbox">`
+ * directly, which ammonia's allowlist has no way to refuse (`disabled` is
+ * an allowed attribute, not a REQUIRED one). `pointer-events: none` makes
+ * every checkbox in rendered Markdown un-clickable regardless, since
+ * serpiff has no "toggle this box" endpoint for either case to report to. */
+.html input[type='checkbox' i] {
+  pointer-events: none;
+}
+
+.html blockquote {
+  margin: 0 0 8px;
+  padding: 0 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.html hr {
+  margin: 10px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+.html img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+/* Issue #109 (Markdown の描画差分で、リポジトリ内の画像を表示する): the
+ * placeholder `lib/markdownUrls.ts`'s `buildBrokenImagePlaceholder` swaps
+ * an `<img>` for, either up front (a relative path resolved outside the
+ * repo) or after a real load failure (`RenderedDiff.tsx`'s own
+ * `onErrorCapture` — a repo image that 404s). Sits inline exactly where the
+ * `<img>` was (`display: inline-flex`, not `block`), so a paragraph's own
+ * line flow / a table cell's layout is unaffected — matches the agreed mock
+ * (2026-09-24) `.broken`. The label is drawn by `.brokenLabel::before` from
+ * its `data-label` — the span itself is empty, so the label is not in the
+ * DOM's text and search ranges (counted from the server's raw HTML) stay
+ * aligned with the screen (Issue #251, docs/design.md §20 "検索"). */
+.broken {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  vertical-align: middle;
+}
+.broken svg {
+  flex-shrink: 0;
+}
+.brokenLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brokenLabel::before {
+  content: attr(data-label);
+}
+
+.html a {
+  color: var(--accent);
+}
+
+/* A suggestion's link (Issue #347, docs/design.md §24 "描画"): the server
+ * turns every link/image into this plain span ("text (URL)"), so nothing in
+ * a suggestion is clickable — dotted underline and the default cursor say
+ * so, unlike `.html a`. */
+.html :global(.suggestion-link) {
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.html table {
+  margin: 0 0 8px;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.html :is(th, td) {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+}
+/* `:not([align])` (Issue #109 follow-up): an author-written/GFM-table
+ * `align` attribute (`crates/core/src/markdown.rs`'s shared allowlist,
+ * docs/design.md §19) is a presentational HINT — the lowest-priority rule
+ * in the cascade, so ANY author CSS rule beats it regardless of
+ * specificity, including this one. Left as the default here (GitHub's own
+ * header styling) but yields to an explicit `align` so a Markdown table's
+ * own `:---:`/`---:` column alignment (comrak renders that as `align=`,
+ * not an inline style) and a raw `<th align="center">` both still work. */
+.html th:not([align]) {
+  background: var(--panel-bg);
+  font-weight: 600;
+  text-align: left;
+}
+.html th[align] {
+  background: var(--panel-bg);
+  font-weight: 600;
+}
+
+/* Inline `code` — a small background chip, same idea as this file's own
+ * `.pre` (below) but for a run of text rather than a whole block. Excludes
+ * a `code` INSIDE `pre` — this file's own `.pre`, or a code block comrak
+ * rendered inline within `.html` (a nested one; see `Markdown.tsx`'s own
+ * doc on why only a TOP-LEVEL fence becomes its own `code` segment): that
+ * one already gets `.pre`'s monospace block styling and shouldn't also get
+ * the inline chip's padding/background layered on top. Also excludes a
+ * `code` inside `kbd` (Issue #272): the key cap has its own background. */
+.html code:not(pre code, kbd code) {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+/* `<kbd>` (Issue #272, docs/design.md §19 "<kbd>"), styled like GitHub's
+ * `.markdown-body kbd`. The size is a fixed 11px rather than em: the
+ * surrounding body text differs per caller (comments 13px, hovers 12px), and
+ * scaling GitHub's 11/16 ratio would come out too small. `max-width: 100%` is
+ * not in GitHub's CSS: wrapping an image in the box
+ * (`<kbd><picture>…</picture></kbd>`) makes a `width`-attributed image push
+ * the box out of the body. */
+.html kbd {
+  display: inline-block;
+  max-width: 100%;
+  padding: 4px;
+  font: 11px var(--font-mono);
+  line-height: 10px;
+  color: var(--text);
+  vertical-align: middle;
+  background-color: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+/* A `code` inside `kbd` is left out of the inline-code chip above; inherit the
+ * key cap's font so the browser's smaller monospace default doesn't apply. */
+.html kbd code {
+  font: inherit;
+}
+
+.html del {
+  color: var(--text-muted);
+}
+
+/* A code block nested inside e.g. a list item — comrak renders it as plain
+ * `<pre><code class="language-x">`, un-highlighted (see
+ * `crates/core/src/markdown.rs`'s own doc comment: only a TOP-LEVEL fence
+ * gets pulled out as its own `code` segment for Shiki). */
+.html pre {
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow-x: auto;
+}
+.html pre::-webkit-scrollbar,
+.pre::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.html pre::-webkit-scrollbar-thumb,
+.pre::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--text-faint);
+}
+.html pre code {
+  padding: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* -- a top-level `code` segment (Shiki-highlighted) ----------------------- */
+
+.pre {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.pre:last-child {
+  margin-bottom: 0;
+}
+
+/* -- the copy button of a code block (docs/design.md §47, Issue #1159) ------ */
+
+/* Put around each `pre` by `HtmlSegment` (opt-in). The button is the frame's
+ * child, outside the scrolling `pre`, so a horizontal scroll doesn't move it.
+ * The `pre`'s margin lives on the frame, so `.html > :first-child` etc. still
+ * see the margin they expect. */
+.codeFrame {
+  position: relative;
+  margin: 4px 0 8px;
+}
+.html .codeFrame > pre {
+  margin: 0;
+}
+.codeCopyBtn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0;
+}
+.codeFrame:hover .codeCopyBtn,
+.codeFrame:focus-within .codeCopyBtn {
+  opacity: 1;
+}

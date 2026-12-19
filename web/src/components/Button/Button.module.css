@@ -1,0 +1,167 @@
+/* docs/design.md §46. Variant / tone / size come in as data attributes. */
+.button {
+  --tone: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button[data-size='xs'] {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+.button[data-size='sm'] {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+.button[data-size='lg'] {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+/* secondary */
+.button[data-variant='secondary'][data-tone='muted'] {
+  color: var(--text-muted);
+}
+.button[data-variant='secondary'][data-tone='danger'] {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.button[data-variant='secondary']:is(:hover, [data-preview-state='hover']) {
+  background: var(--hover-bg);
+}
+
+/* primary: the tone colour mixed 14% into --bg, with a coloured border and text */
+.button[data-variant='primary'] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, var(--bg));
+  color: var(--tone);
+  font-weight: 600;
+}
+.button[data-variant='primary'][data-tone='accent'] {
+  --tone: var(--accent);
+}
+.button[data-variant='primary'][data-tone='ok'] {
+  --tone: var(--ok);
+}
+.button[data-variant='primary'][data-tone='ai'] {
+  --tone: var(--ai);
+}
+.button[data-variant='primary'][data-tone='warn'] {
+  --tone: var(--warn);
+}
+.button[data-variant='primary'][data-tone='danger'] {
+  --tone: var(--danger);
+}
+.button[data-variant='primary']:is(:hover, [data-preview-state='hover']) {
+  filter: brightness(1.06);
+}
+
+/* link: text only */
+.button[data-variant='link'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+}
+.button[data-variant='link'][data-tone='muted'] {
+  color: var(--text-muted);
+}
+.button[data-variant='link'][data-tone='accent'] {
+  color: var(--accent);
+}
+.button[data-variant='link'][data-tone='danger'] {
+  color: var(--danger);
+}
+.button[data-variant='link']:is(:hover, [data-preview-state='hover']) {
+  background: var(--hover-bg);
+}
+
+.button:is(:focus-visible, [data-preview-state='focus']) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Inside ring for frames that clip an outside one (docs/design.md §46, §51). At
+   (0,3,0) it beats the rule above (0,2,0) whatever the source order. */
+.button[data-focus-ring='inside']:is(:focus-visible, [data-preview-state='focus']) {
+  outline-offset: -2px;
+}
+
+/* No hover change while disabled (these come last so they win on specificity ties). */
+.button:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.button[data-variant='secondary']:is(:disabled, [aria-disabled='true']):is(:hover, [data-preview-state='hover']) {
+  background: var(--input-bg);
+}
+.button[data-variant='link']:is(:disabled, [aria-disabled='true']):is(:hover, [data-preview-state='hover']) {
+  background: transparent;
+}
+.button[data-variant='primary']:is(:disabled, [aria-disabled='true']):is(:hover, [data-preview-state='hover']) {
+  filter: none;
+}
+
+/* busy: not faded, and the cursor says it is working */
+.button[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+/* Lets the content shrink with a button squeezed by `max-width` (the caller truncates inside; §46, Issue #1223). */
+.label {
+  min-width: 0;
+}
+/* RunSpinner draws its arc in --ai; a button's spinner follows the text colour. */
+.spinner {
+  border-top-color: currentColor;
+}
+
+/* ButtonRow */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  justify-content: safe flex-end;
+  gap: 8px;
+}
+/* `start` has a flex-basis of 0 and never shrinks below its min-content (docs/design.md
+ * §46). The row wraps when start's min-content plus the buttons' max-content do not fit:
+ * text in `start` has a one-word minimum, so it wraps beside the buttons, while a `Button`
+ * (the link variant too, which does not wrap) has its own width as the minimum, so the
+ * buttons drop to the next line, at the right end. On the same line the buttons do not
+ * shrink (the free space is positive); only when they are alone on a line and still wider
+ * than it do they wrap inside. `safe` keeps the start of a row that is wider than the
+ * container visible: it overflows on the right instead of the left. */
+.start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

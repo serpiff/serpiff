@@ -1,0 +1,59 @@
+/* The narrow screen's selection bar (docs/design.md §92): 44px, under the diff pane in `DiffView`'s root. */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.range {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.blocked {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.clear {
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* The Comment `Button` keeps its own look; its tap area is the bar's full 44px height, up and down only (the bar's `padding`-free row is 44px, the
+ * button 28px). */
+.comment {
+  position: relative;
+  flex-shrink: 0;
+}
+.comment::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: 0;
+  right: 0;
+}
+.clear {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}

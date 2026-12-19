@@ -1,0 +1,2 @@
+/* マイクの許可のダイアログに出る文言（docs/design.md §82）。 */
+"NSMicrophoneUsageDescription" = "チャットの音声入力のために声を録音します。音声はこのMacの中で文字にされ、外には送られません。";

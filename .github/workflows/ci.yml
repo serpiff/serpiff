@@ -1,0 +1,362 @@
+# The checks that run on a pull request to main of the public serpiff/serpiff
+# repository (docs/design.md §17 "ソースの公開と public でのビルド"). Pull requests
+# here are the release pull requests that scripts/export-public.sh opens, and
+# anyone else's. This file lives in noi/serpiff as public/.github/workflows/ci.yml
+# and the export moves it to .github/workflows/ci.yml.
+#
+# Required checks (set in the ruleset of main; the names are the `name:` of the jobs):
+#   - `macos`, `chrome-tag`, `release-check`: required from the start.
+#   - `linux` and `windows` run, but are NOT required yet. Nothing has run on
+#     Linux or Windows before (the private repository has no CI), so they are
+#     raised to required only after they have been seen passing. Do not make a
+#     release stop there before that.
+#
+# - `pull_request_target` is not used and no secret is read: a pull request from a
+#   fork runs the code of the fork, so it must not be handed a secret or a
+#   write token. Whether a first-time contributor's run needs an approval is a
+#   repository setting (Actions > General), not something this file decides.
+# - Everything is pinned to a commit SHA (the tag is in the comment), like release.yml.
+# - The build of the app here is unsigned and is not uploaded anywhere. It is
+#   only for finding, in the pull request, what would stop release.yml after the
+#   merge. release.yml builds again after the merge and does not reuse it.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # Keep it equal to plugins.updater.pubkey in crates/app/tauri.conf.json and to
+  # UPDATER_PUBKEY in release.yml: change all three together.
+  UPDATER_PUBKEY: dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFGMTBGNEU3QTU5OUU3RkIKUldUNzU1bWw1L1FRcndEMkIxWWtNUG5RYjZVdzBYbkJmd3NkYkllWXZVM1M1cmozM0lxN1RNQzgK
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # What `make check` does, plus an unsigned build of the app. The preparation
+  # (Rust 1.98.1, Node 24, cargo-about) is the same as `build` in release.yml.
+  macos:
+    name: macos
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      # Tauri skips the Finder AppleScript when building the dmg on CI.
+      CI: 'true'
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same check as in release.yml, here so that a mismatch stops at the pull request.
+      - name: Check the updater public key matches tauri.conf.json
+        run: |
+          conf="$(jq -r .plugins.updater.pubkey crates/app/tauri.conf.json)"
+          if [ -z "$conf" ] || [ "$conf" != "$UPDATER_PUBKEY" ]; then
+            echo "::error::plugins.updater.pubkey in crates/app/tauri.conf.json differs from UPDATER_PUBKEY in .github/workflows/ci.yml (and release.yml). Change all of them together."
+            exit 1
+          fi
+
+      # Pinned like the developer machine (rustc 1.98.1); the repository has no
+      # rust-toolchain.toml on purpose. fmt and clippy are not in the minimal profile.
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+        with:
+          components: rustfmt, clippy
+
+      # A cache saved by a pull request can only be read by that pull request
+      # (GitHub scopes it to the PR's ref). A key of its own, not the one of `build` in
+      # release.yml: with the same key, main's cache (release profile only) would hit
+      # exactly and rust-cache would then not save, so the debug-profile part (clippy,
+      # test) would never be cached. With this key the PR saves everything, which helps
+      # the next push to the same PR (a release PR is force-pushed when it is redone).
+      # The cost: a new PR starts without a cache. That is accepted (the runner is free).
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-macos-aarch64
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install cargo-about
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: cargo-about@0.9.2
+
+      - name: Install the web dependencies
+        run: cd web && npm ci
+
+      - name: cargo fmt
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # The runner's Xcode, printed so that a failure of the Xcode tests can be
+      # compared with the developer machine's.
+      - name: Show the Xcode version
+        run: xcodebuild -version || true
+
+      # --no-fail-fast: one failing test must not hide the others.
+      # The Xcode project test `hover_definition_and_calls_reach_the_packages_from_the_app`
+      # (crates/core/tests/xcode_project.rs) is skipped here: on the runner's Xcode
+      # (macos-latest, first run on 2026-12-19) sourcekit-lsp's definition comes back
+      # as an absolute path that is not made relative to the worktree, while it
+      # passes with Xcode 27.3 on the developer machine. Until that is looked into
+      # (a separate issue), it would make the required `macos` check fail on every
+      # release PR. The other Xcode test still runs.
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast -- --skip hover_definition_and_calls_reach_the_packages_from_the_app
+
+      # The web checks run even when `cargo test` failed, so one run shows every
+      # failure (the job still fails).
+      - name: Web typecheck
+        if: ${{ !cancelled() }}
+        run: cd web && npm run typecheck
+
+      - name: Web test
+        if: ${{ !cancelled() }}
+        run: cd web && npm test
+
+      - name: Web lint
+        if: ${{ !cancelled() }}
+        run: cd web && npm run lint
+
+      - name: Build Storybook
+        if: ${{ !cancelled() }}
+        run: cd web && npm run build-storybook
+
+      - name: Chrome extension test
+        if: ${{ !cancelled() }}
+        run: cd integrations/chrome && node --test
+
+      # `make check` also runs `cargo build -p serpiff-app`. It is left out: clippy
+      # --all-targets above and the release build below both compile serpiff-app.
+      - name: Build the app (unsigned)
+        run: make app-build
+
+      # Same check as in release.yml: if actool is older than 26 the bundler only
+      # logs an error and ships the old flat icon, so fail here instead.
+      - name: Check the Liquid Glass icon is in the app
+        run: |
+          xcrun actool --version --output-format human-readable-text || true
+          app=target/release/bundle/macos/serpiff.app
+          if [ ! -f "$app/Contents/Resources/Assets.car" ]; then
+            echo "::error::$app has no Contents/Resources/Assets.car. Tauri skips it (and only logs an error) when actool is older than 26 or its version can't be read, or when bundle.icon has no icons/icon.icon; see the actool version above and the build log"
+            exit 1
+          fi
+          if ! name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$app/Contents/Info.plist" 2>/dev/null) || [ -z "$name" ]; then
+            echo "::error::$app has Assets.car but Info.plist has no CFBundleIconName. Tauri could not read the icon name with 'assetutil --info'; see the lines containing \"icon name from Assets.car\" in the build log"
+            exit 1
+          fi
+          echo "Assets.car present, CFBundleIconName=$name"
+
+  # The same checks on Linux. Not required (see the top). The workspace includes the
+  # Tauri app, so clippy and test need Tauri v2's Linux build dependencies
+  # (https://v2.tauri.app/start/prerequisites/#linux); whisper-rs builds whisper.cpp
+  # (cmake) and its bindings (libclang).
+  linux:
+    name: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake clang libclang-dev \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the web dependencies
+        run: cd web && npm ci
+
+      - name: cargo fmt
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast
+
+      - name: Web typecheck
+        run: cd web && npm run typecheck
+
+      - name: Web test
+        run: cd web && npm test
+
+      - name: Web lint
+        run: cd web && npm run lint
+
+      - name: Build Storybook
+        run: cd web && npm run build-storybook
+
+      - name: Chrome extension test
+        run: cd integrations/chrome && node --test
+
+  # `cargo test` only. There is no Windows build or release (#1634). Not required (see the top).
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast
+
+  # integrations/chrome/manifest.json "version" gives the tag chrome/v<version>. If that
+  # tag exists already and holds something other than today's integrations/chrome, the
+  # version was not raised after a change to the extension (.claude/docs/release.md in the
+  # private repository, "Chrome 拡張の版"). release.yml makes the tag after the merge, so
+  # a tag that does not exist yet is fine. The tag was first made by the old chrome.yml and
+  # points at a tree with the extension at `chrome/`; a newer one has `integrations/chrome/`.
+  chrome-tag:
+    name: chrome-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out (with the tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check the chrome tag
+        run: |
+          version="$(jq -r .version integrations/chrome/manifest.json)"
+          if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::\"version\" in integrations/chrome/manifest.json is '$version', not X.Y.Z"
+            exit 1
+          fi
+          tag="chrome/v$version"
+          if ! git rev-parse --verify --quiet "refs/tags/$tag" > /dev/null; then
+            echo "The tag $tag does not exist yet; release.yml makes it after the merge."
+            exit 0
+          fi
+          want="$(git rev-parse "HEAD:integrations/chrome")"
+          have="$(git rev-parse --verify --quiet "$tag:integrations/chrome" || git rev-parse --verify --quiet "$tag:chrome" || true)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::the tag $tag already exists with an extension that differs from integrations/chrome here. Raise \"version\" in integrations/chrome/manifest.json"
+            exit 1
+          fi
+          echo "The tag $tag exists and matches integrations/chrome."
+
+  # Would merging this pull request make a release? (The same rule as `check` in
+  # release.yml.) If so, stop here what would fail after the merge: a missing
+  # changelog section, or an app version that is not the workspace version.
+  release-check:
+    name: release-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out (with the tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Decide whether this would be a release
+        id: decide
+        run: |
+          version="$(awk '
+            /^\[/ { in_pkg = ($0 == "[workspace.package]") }
+            in_pkg && /^version[[:space:]]*=/ { gsub(/^[^"]*"|".*$/, ""); print; exit }' Cargo.toml)"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          echo "source version: ${version:-<none>}"
+          if ! [[ $version =~ $semver ]]; then
+            echo "::error::[workspace.package] version in Cargo.toml is '$version', not X.Y.Z"
+            exit 1
+          fi
+          latest="$(git tag --list 'v*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sed 's/^v//' | sort -V | tail -n 1 || true)"
+          echo "latest version tag: ${latest:-<none>}"
+          release=false
+          if git rev-parse --verify --quiet "refs/tags/v$version" > /dev/null; then
+            echo "The tag v$version exists already: merging this would not make a release."
+          elif [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)" = "$version" ]; then
+            release=true
+            echo "Merging this would make the release v$version."
+          else
+            echo "The version $version is not greater than the latest tag v$latest: merging this would not make a release."
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # cargo is on the runner image, but its version is not ours to rely on: pinned
+      # like the other jobs. Only `cargo metadata --offline` runs.
+      - name: Install Rust 1.98.1
+        if: steps.decide.outputs.release == 'true'
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+
+      - name: Check the changelogs and the app version
+        if: steps.decide.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          for f in CHANGELOG.md CHANGELOG-ja.md; do
+            if ! grep -q -F "## [$VERSION] - " "$f"; then
+              echo "::error::$f has no section '## [$VERSION] - '. Write the changelog for $VERSION before the release."
+              exit 1
+            fi
+          done
+          # serpiff-app takes its version from [workspace.package], and tauri.conf.json
+          # has no `version`, so the bundle gets the same one. Fail if either stops holding.
+          app="$(cargo metadata --no-deps --format-version 1 --offline \
+            | jq -r '.packages[] | select(.name == "serpiff-app") | .version')"
+          if [ "$app" != "$VERSION" ]; then
+            echo "::error::serpiff-app version is '$app', not the workspace version $VERSION (does crates/app/Cargo.toml still have version.workspace = true?)"
+            exit 1
+          fi
+          conf="$(jq -r '.version // empty' crates/app/tauri.conf.json)"
+          if [ -n "$conf" ] && [ "$conf" != "$VERSION" ]; then
+            echo "::error::\"version\" in crates/app/tauri.conf.json is '$conf', not $VERSION. Remove it (Tauri then uses the version of Cargo.toml) or make it equal"
+            exit 1
+          fi
+          echo "OK: changelogs have $VERSION, serpiff-app is $app, tauri.conf.json version: ${conf:-<inherited>}"

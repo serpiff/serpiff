@@ -1,0 +1,12 @@
+/* A `TextInput` and a Browse `Button` (docs/design.md §52): the input
+   stretches, the button keeps its natural width. */
+.row {
+  display: flex;
+  gap: 6px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+}
+

@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in serpiff does not work as expected / 不具合を報告する
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. / ご報告ありがとうございます。
+
+        This issue is public. Do not paste private code, file paths, repository names or tokens.
+        この Issue は公開されます。非公開のコード、パス、リポジトリ名、トークンは貼らないでください。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see? / 何が起きましたか
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we see it ourselves? / 再現する手順
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect instead? / 本来どうなってほしいか
+  - type: input
+    id: version
+    attributes:
+      label: serpiff version
+      description: Filled in by the app. / アプリが入れます
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: macOS version
+      description: Filled in by the app. / アプリが入れます
+    validations:
+      required: true
+  - type: input
+    id: launch
+    attributes:
+      label: How serpiff was launched
+      description: "The app, or `serpiffd serve` / アプリか `serpiffd serve` か"
+    validations:
+      required: true

@@ -1,0 +1,82 @@
+/* `ConversationDialog` (M4 段階 5 追補, #41, docs/design.md §16
+ * "Conversation" "ポップアウト") — mounted inside `App.module.css`'s
+ * `.diffArea` (which has `position: relative` for exactly this; the dialog sits in `App.tsx`'s
+ * always-present `.popoutHost`, a `display: contents` wrapper, docs/design.md §48「ポップアウトを
+ * 閉じる速さ」), so `.backdrop`
+ * is `position: absolute`, not `fixed`: it covers only the diff area, never
+ * the sidebar, the terminal panel or the whole window. Same tint as `ReviewDialog.module.css`'s
+ * own `.backdrop` (`rgba(0, 0, 0, 0.45)`). Its `z-index` is 99, one under the
+ * `aria-modal` dialogs' 100: `Dialog` has no portal, so with the same value a
+ * dialog that is earlier in the DOM (the sidebar's Request reviewers) would be
+ * drawn under this pop-out (docs/design.md §48 「ポップアウトの Escape」).
+ * Still above the header's 30, the tooltip's 40 and the toast's 50. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99;
+  padding: 24px;
+}
+
+/* `width: min(900px, 100%)` / `height: 100%` of `.backdrop`'s own CONTENT
+ * box (after its 24px padding on every side) is what gives this "width
+ * min(900px, 100% - 48px), height ~ 100% - 48px" relative to `.diffArea`
+ * itself — the backdrop's padding already accounts for the "- 48px" on
+ * both axes, so this doesn't need to subtract it a second time. */
+.dialog {
+  width: min(900px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.dialog:focus-visible {
+  outline: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Same plain-count convention as `SidebarPanels.module.css`'s own
+ * `.pcount` (the header this dialog's own count doubles) — not the
+ * dialog's `.title`'s own weight/case. */
+.count {
+  color: var(--text-faint);
+  font-size: 13px;
+}
+
+.spacer {
+  margin-left: auto;
+}
+
+/* Wraps `<ConversationPanel>` in the one thing it actually needs from
+ * whatever frames it — a flex column with a bounded height to fill
+ * (`min-height: 0` lets it actually shrink to that bound rather than
+ * forcing the dialog taller) — same job `SidebarPanels.module.css`'s own
+ * `.pbody` does for the sidebar's copy. */
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}

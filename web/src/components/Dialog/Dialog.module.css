@@ -1,0 +1,70 @@
+/* docs/design.md §48. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Above DiffView's header bar (`z-index: 30`) and everything else in the app. */
+  z-index: 100;
+  /* 24px, and out of the status bar and the home indicator (docs/design.md §95). */
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+
+/* Above the consent screen and the onboarding (z-index 1000). */
+.gate {
+  z-index: 1100;
+}
+
+.frame {
+  width: 100%;
+  max-width: 560px;
+  max-height: 85vh;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  padding: 16px 20px 18px;
+}
+
+.frame[data-size='sm'] {
+  max-width: 480px;
+}
+
+.frame[data-size='lg'] {
+  max-width: 760px;
+}
+
+/* The focus placed on the frame itself is not shown. */
+.frame:focus-visible {
+  outline: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  /* Pushes the ✕ to the far end when nothing sits beside the heading. */
+  margin-right: auto;
+}
+
+/* What follows the heading (a status, a link): the ✕ stays at the far end. */
+.extra {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+}
+
+.title:has(+ .extra) {
+  margin-right: 0;
+}
+

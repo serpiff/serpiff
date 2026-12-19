@@ -1,0 +1,427 @@
+[
+  {
+    "name": "identical",
+    "left": "foo(bar)",
+    "right": "foo(bar)",
+    "kept": 8,
+    "longer": 8
+  },
+  {
+    "name": "indent ignored",
+    "left": "foo(bar)",
+    "right": "        foo(bar)",
+    "kept": 8,
+    "longer": 8
+  },
+  {
+    "name": "indent tab vs spaces",
+    "left": "\tfoo(bar)",
+    "right": "    foo(bar)",
+    "kept": 8,
+    "longer": 8
+  },
+  {
+    "name": "both empty",
+    "left": "",
+    "right": "",
+    "kept": 0,
+    "longer": 0
+  },
+  {
+    "name": "empty vs spaces",
+    "left": "",
+    "right": "  ",
+    "kept": 0,
+    "longer": 0
+  },
+  {
+    "name": "tabs only vs spaces only",
+    "left": "\t\t",
+    "right": "   ",
+    "kept": 0,
+    "longer": 0
+  },
+  {
+    "name": "empty vs word",
+    "left": "",
+    "right": "abc",
+    "kept": 0,
+    "longer": 3
+  },
+  {
+    "name": "unrelated words",
+    "left": "alpha",
+    "right": "omega",
+    "kept": 0,
+    "longer": 5
+  },
+  {
+    "name": "unrelated phrases",
+    "left": "completely different",
+    "right": "nothing alike here",
+    "kept": 0,
+    "longer": 19
+  },
+  {
+    "name": "word replacement",
+    "left": "abc = 12;",
+    "right": "abc = 3;",
+    "kept": 5,
+    "longer": 7
+  },
+  {
+    "name": "insertion only",
+    "left": "foo(a)",
+    "right": "foo(a, bcd)",
+    "kept": 6,
+    "longer": 10
+  },
+  {
+    "name": "whitespace tokens not counted",
+    "left": "a b",
+    "right": "a     b",
+    "kept": 2,
+    "longer": 2
+  },
+  {
+    "name": "trailing whitespace",
+    "left": "let x = 1;",
+    "right": "let x = 1;   ",
+    "kept": 7,
+    "longer": 7
+  },
+  {
+    "name": "japanese per character",
+    "left": "日本語の文",
+    "right": "日本の文",
+    "kept": 4,
+    "longer": 5
+  },
+  {
+    "name": "japanese sentence replaced",
+    "left": "これはテストです",
+    "right": "それは試験です",
+    "kept": 4,
+    "longer": 8
+  },
+  {
+    "name": "surrogate pair units",
+    "left": "😀x",
+    "right": "😀",
+    "kept": 2,
+    "longer": 3
+  },
+  {
+    "name": "surrogate pairs in the middle",
+    "left": "a😀b😀c",
+    "right": "a😀c",
+    "kept": 4,
+    "longer": 7
+  },
+  {
+    "name": "threshold exactly half",
+    "left": "xx.yy!",
+    "right": "xx.zz?",
+    "kept": 3,
+    "longer": 6
+  },
+  {
+    "name": "threshold just under half",
+    "left": "xx.yyy!",
+    "right": "xx.zzz?",
+    "kept": 3,
+    "longer": 7
+  },
+  {
+    "name": "min(width, height) swapped",
+    "left": "min(width, height)",
+    "right": "min(height, width)",
+    "kept": 11,
+    "longer": 17
+  },
+  {
+    "name": "x.yyyy vs yyyy.x",
+    "left": "x.yyyy",
+    "right": "yyyy.x",
+    "kept": 4,
+    "longer": 6
+  },
+  {
+    "name": "combining mark stays in word",
+    "left": "café au lait",
+    "right": "cafe au lait",
+    "kept": 6,
+    "longer": 11
+  },
+  {
+    "name": "kana with combining dakuten",
+    "left": "がき",
+    "right": "かき",
+    "kept": 1,
+    "longer": 3
+  },
+  {
+    "name": "leading mark starts a word",
+    "left": "́abc",
+    "right": "́abd",
+    "kept": 0,
+    "longer": 4
+  },
+  {
+    "name": "mark after a symbol",
+    "left": "(́x",
+    "right": "(x",
+    "kept": 1,
+    "longer": 3
+  },
+  {
+    "name": "half-width katakana",
+    "left": "ｱｲｳｴｵ xyz １２３",
+    "right": "ｱｲｳｴｶ xyz １２４",
+    "kept": 7,
+    "longer": 11
+  },
+  {
+    "name": "full-width digits are word characters",
+    "left": "１２３４",
+    "right": "１２３５",
+    "kept": 0,
+    "longer": 4
+  },
+  {
+    "name": "ideographic space is a symbol",
+    "left": "a　b",
+    "right": "a b",
+    "kept": 2,
+    "longer": 3
+  },
+  {
+    "name": "iteration mark and long vowel mark",
+    "left": "人々ー",
+    "right": "人々",
+    "kept": 2,
+    "longer": 3
+  },
+  {
+    "name": "underscore joins a word",
+    "left": "foo_bar",
+    "right": "foo_baz",
+    "kept": 0,
+    "longer": 7
+  },
+  {
+    "name": "snake vs camel",
+    "left": "foo_bar_baz",
+    "right": "fooBarBaz",
+    "kept": 0,
+    "longer": 11
+  },
+  {
+    "name": "punctuation only",
+    "left": "();",
+    "right": "();",
+    "kept": 3,
+    "longer": 3
+  },
+  {
+    "name": "carriage return is a symbol",
+    "left": "abc\r",
+    "right": "abc",
+    "kept": 3,
+    "longer": 4
+  },
+  {
+    "name": "comment rewrap",
+    "left": "// the quick brown fox jumps",
+    "right": "// the quick brown fox",
+    "kept": 18,
+    "longer": 23
+  },
+  {
+    "name": "1023 units in range",
+    "left": [
+      {
+        "repeat": "a ",
+        "times": 511
+      },
+      "a"
+    ],
+    "right": [
+      {
+        "repeat": "a ",
+        "times": 511
+      },
+      "b"
+    ],
+    "kept": 511,
+    "longer": 512
+  },
+  {
+    "name": "1024 units on the left",
+    "left": [
+      {
+        "repeat": "a ",
+        "times": 512
+      }
+    ],
+    "right": "a b",
+    "outOfRange": true
+  },
+  {
+    "name": "1024 units on the right",
+    "left": "a b",
+    "right": [
+      {
+        "repeat": "a ",
+        "times": 512
+      }
+    ],
+    "outOfRange": true
+  },
+  {
+    "name": "1024 identical units",
+    "left": [
+      {
+        "repeat": "a",
+        "times": 1024
+      }
+    ],
+    "right": [
+      {
+        "repeat": "a",
+        "times": 1024
+      }
+    ],
+    "outOfRange": true
+  },
+  {
+    "name": "1023 identical units",
+    "left": [
+      {
+        "repeat": "a",
+        "times": 1023
+      }
+    ],
+    "right": [
+      {
+        "repeat": "a",
+        "times": 1023
+      }
+    ],
+    "kept": 1023,
+    "longer": 1023
+  },
+  {
+    "name": "lcs 500x500 at the cap",
+    "left": [
+      {
+        "repeat": "+",
+        "times": 500
+      }
+    ],
+    "right": [
+      {
+        "repeat": "-",
+        "times": 500
+      }
+    ],
+    "kept": 0,
+    "longer": 500
+  },
+  {
+    "name": "lcs 500x500 partly shared",
+    "left": [
+      "!",
+      {
+        "repeat": ".",
+        "times": 498
+      },
+      "?"
+    ],
+    "right": [
+      "?",
+      {
+        "repeat": ".",
+        "times": 498
+      },
+      "!"
+    ],
+    "kept": 498,
+    "longer": 500
+  },
+  {
+    "name": "lcs 500x501 over the cap",
+    "left": [
+      "!",
+      {
+        "repeat": ".",
+        "times": 498
+      },
+      "?"
+    ],
+    "right": [
+      "?",
+      {
+        "repeat": ".",
+        "times": 499
+      },
+      "!"
+    ],
+    "outOfRange": true
+  },
+  {
+    "name": "lcs 501x500 over the cap",
+    "left": [
+      "?",
+      {
+        "repeat": ".",
+        "times": 499
+      },
+      "!"
+    ],
+    "right": [
+      "!",
+      {
+        "repeat": ".",
+        "times": 498
+      },
+      "?"
+    ],
+    "outOfRange": true
+  },
+  {
+    "name": "long line small change is compared",
+    "left": [
+      {
+        "repeat": "a ",
+        "times": 400
+      },
+      "x"
+    ],
+    "right": [
+      {
+        "repeat": "a ",
+        "times": 400
+      },
+      "y"
+    ],
+    "kept": 400,
+    "longer": 401
+  },
+  {
+    "name": "long tokens over the cap after trimming",
+    "left": [
+      {
+        "repeat": "+",
+        "times": 501
+      }
+    ],
+    "right": [
+      {
+        "repeat": "-",
+        "times": 500
+      }
+    ],
+    "outOfRange": true
+  }
+]

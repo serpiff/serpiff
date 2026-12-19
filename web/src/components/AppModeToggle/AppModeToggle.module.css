@@ -1,0 +1,5 @@
+/* docs/design.md §59 「モードのトグル」: placement only (the look is IconButton's, §51). Never
+ * shrunk by the header's overflow rules. */
+.toggle {
+  flex-shrink: 0;
+}

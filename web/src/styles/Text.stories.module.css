@@ -1,0 +1,37 @@
+.page {
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+.table {
+  border-collapse: separate;
+  border-spacing: 12px 8px;
+  font-size: 12px;
+}
+.table th {
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
+}
+.muted {
+  composes: muted from './text.module.css';
+}
+.faint {
+  composes: faint from './text.module.css';
+}
+.danger {
+  composes: danger from './text.module.css';
+}
+.warn {
+  composes: warn from './text.module.css';
+}
+.sm {
+  composes: sm from './text.module.css';
+}
+.md {
+  composes: md from './text.module.css';
+}
+.lg {
+  composes: lg from './text.module.css';
+}

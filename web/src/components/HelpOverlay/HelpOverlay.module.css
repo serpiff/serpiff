@@ -1,0 +1,70 @@
+/* The shell (backdrop, frame, heading row) is `Dialog`'s (docs/design.md §48). */
+
+.group {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.group:first-of-type {
+  border-top: none;
+}
+
+/* The dialog's own bottom padding is the space below the last block —
+ * without this the last group's padding stacked on it and the bottom
+ * read deeper than the top. */
+.group:last-child {
+  padding-bottom: 0;
+}
+
+.scopeHeading {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding-bottom: 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.keyWrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.keySeparator {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+  color: var(--text);
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.description {
+  font-size: 13px;
+  color: var(--text);
+  text-align: right;
+}

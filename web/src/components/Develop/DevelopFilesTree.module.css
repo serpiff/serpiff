@@ -1,0 +1,65 @@
+/* docs/design.md §103 「範囲 `Files`」: the right rail's Files panel while the range is `Files` — the filter box, a note when the list was cut,
+ * and the tree. The rows reuse the diff's Files tree's (`FileTree.module.css`). */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.filter {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.filterInput {
+  width: 100%;
+}
+
+.notice {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--warn);
+  border-bottom: 1px solid var(--border);
+}
+
+.message {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.messageError {
+  composes: message;
+  color: var(--danger);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: 13px;
+}
+
+.rows {
+  position: relative;
+  width: 100%;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.row > button {
+  height: 100%;
+}

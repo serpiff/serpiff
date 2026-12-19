@@ -1,0 +1,20 @@
+/* docs/design.md §103 「範囲 `Files`」: the middle while the range is `Files` — the open file's whole text, in the diff's place. */
+.view {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.message {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.view[data-diff-scroll] {
+  outline: none;
+}

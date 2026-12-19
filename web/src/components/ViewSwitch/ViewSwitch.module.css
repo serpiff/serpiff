@@ -1,0 +1,42 @@
+/* The header's Commits toggle (docs/design.md §28). 22px tall like the
+ * header's icon buttons (`DiffView.module.css`'s `.headerIcon`). */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 5px 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toggle svg * {
+  stroke-width: 1.4;
+}
+
+.toggle:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.toggle[aria-pressed='true'] {
+  background: var(--selected-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}

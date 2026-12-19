@@ -1,0 +1,58 @@
+{
+  "name": "serpiff-web",
+  "private": true,
+  "license": "MIT",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run",
+    "app:dev": "cross-env TAURI_APP_PATH=../crates/app tauri dev --config ../crates/app/tauri.dev.conf.json",
+    "app:build": "node scripts/prepare-rust-licenses.mjs && node scripts/prepare-serp-sidecar.mjs && PATH=\"$PWD/scripts/actool-shim:$PATH\" cross-env TAURI_APP_PATH=../crates/app SERPIFF_RUST_LICENSES=../target/third-party/rust-licenses.json tauri build --config ../crates/app/tauri.bundle.conf.json",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.102.8",
+    "@tanstack/react-virtual": "^3.14.12",
+    "@tauri-apps/api": "~2.12.0",
+    "@tauri-apps/plugin-dialog": "~2.7.3",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "marked": "^16.4.2",
+    "mermaid": "^12.0.0",
+    "qrcode-generator": "2.0.4",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "shiki": "^4.4.3",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "^10.6.1",
+    "@tauri-apps/cli": "^2.12.1",
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "cross-env": "^10.1.0",
+    "happy-dom": "^21.0.4",
+    "oxlint": "^1.81.0",
+    "rollup-plugin-license": "^3.7.1",
+    "storybook": "^10.6.1",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.0",
+    "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "lodash-es": "^4.18.1"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false
+  }
+}

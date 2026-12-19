@@ -1,0 +1,2 @@
+/* Shown in the macOS microphone permission dialog (docs/design.md §82). */
+"NSMicrophoneUsageDescription" = "serpiff records your voice for the chat's voice input. The audio is turned into text on this Mac and never leaves it.";

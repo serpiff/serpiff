@@ -1,0 +1,39 @@
+# cargo-about config for the third-party license notices (docs/design.md §22
+# 「依存のライセンス」). `web/scripts/prepare-rust-licenses.mjs` runs it for the two
+# shipped binaries (serpiff-app and serpiff-cli) as part of `npm run app:build`.
+
+# Only licenses that may be shipped. GPL / LGPL / AGPL are deliberately absent:
+# cargo-about fails when a crate offers nothing else, and for an `OR` it picks
+# the first alternative listed here, so the permissive side wins (`r-efi` is
+# `MIT OR Apache-2.0 OR LGPL-2.1-or-later`). MPL-2.0 is weak copyleft: allowed,
+# but the page adds the upstream source URL (MPL-2.0 §3.2).
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    # whisper-rs and whisper-rs-sys (voice input, docs/design.md §82) are Unlicense: public-domain dedication.
+    "Unlicense",
+    "MPL-2.0",
+]
+
+# What the shipped macOS and Windows builds contain; platform-only crates for
+# other targets (gtk, webkit2gtk, ...) stay out.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+# Test-only crates and build scripts' tools (cc, tauri-build, ...) are not in
+# the binaries. Proc-macro crates (syn, ...) cannot be told apart from normal
+# dependencies, so they stay listed.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+
+# The workspace's own crates (`publish = false`, license is ours).
+private = { ignore = true }

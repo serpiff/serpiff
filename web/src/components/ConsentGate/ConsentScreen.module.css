@@ -1,0 +1,31 @@
+.screen {
+  position: fixed;
+  inset: 0;
+  /* Above everything in the app (the help overlay's backdrop is 100). */
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  /* Out of the status bar and the home indicator (docs/design.md §95). */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.inner {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 860px;
+  height: 100%;
+  padding: 24px;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+

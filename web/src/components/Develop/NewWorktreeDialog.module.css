@@ -1,0 +1,14 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  font-size: 12px;
+}
+
+/* The one line under Branch the server's answer goes into (a live region: it is read out when it changes). */
+.targetRegion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

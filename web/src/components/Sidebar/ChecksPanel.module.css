@@ -1,0 +1,134 @@
+/* The Checks panel's body (Issue #427, docs/design.md §29 "区画") — mounted inside
+ * `SidebarPanels.module.css`'s `.pbody`. A row's mark takes the category's colour: failing
+ * `--danger`, pending `--warn`, success `--ok`; cancelled / neutral / skipped stay faint. */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px;
+}
+.error {
+  composes: danger from '../../styles/text.module.css';
+  overflow-wrap: anywhere;
+}
+.refreshError {
+  composes: danger sm from '../../styles/text.module.css';
+  padding: 6px 10px 0;
+  overflow-wrap: anywhere;
+}
+.hint {
+  composes: faint sm from '../../styles/text.module.css';
+  margin-top: 6px;
+}
+
+.commit {
+  composes: muted from '../../styles/text.module.css';
+  padding: 6px 10px 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+.link {
+  cursor: pointer;
+}
+/* A check run's row is a `<button>` (it opens the detail dialog): the reset that makes it look
+ * like the `<a>` row of a status. */
+.button {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+}
+.link:hover {
+  background: var(--hover-bg);
+}
+
+.mark {
+  flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+  line-height: 18px;
+  font-weight: 700;
+}
+.failing {
+  color: var(--danger);
+}
+.pending {
+  color: var(--warn);
+}
+.success {
+  color: var(--ok);
+}
+.cancelled,
+.neutral,
+.skipped {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.nameLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  line-height: 18px;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workflow {
+  color: var(--text-faint);
+}
+.required {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--text-muted);
+}
+.description {
+  color: var(--text-faint);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  flex-shrink: 0;
+  line-height: 18px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}

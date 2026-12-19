@@ -1,0 +1,19 @@
+/* The `≣ 2/3` chip (Issue #1336, docs/design.md §74): the `.notice` pill shape of `DiffView.module.css`, in a quiet
+ * colour (it is a place, not a warning). Not shrunk by a narrow header: the "…" menu takes it instead. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--text) 8%, var(--panel-bg));
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:hover,
+.chip[aria-expanded='true'] {
+  background: var(--hover-bg);
+  color: var(--text);
+}

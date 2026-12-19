@@ -1,0 +1,41 @@
+.page {
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+.table {
+  border-collapse: separate;
+  border-spacing: 12px 8px;
+  font-size: 12px;
+}
+.table th {
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: left;
+}
+.sub {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* Mirrors the search box: 26px high, 1px border, overflow hidden, so a 22px button has 1px to spare. */
+.clipRow {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+.clipBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 4px 0 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 12px;
+}

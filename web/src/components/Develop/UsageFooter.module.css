@@ -1,0 +1,26 @@
+/* docs/design.md §60 「画面」: the contents of the footer's left area (the frame is `Footer`'s). */
+.usage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.window {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sep {
+  opacity: 0.6;
+}
+
+.warn {
+  color: var(--warn);
+}
+
+.danger {
+  color: var(--danger);
+}

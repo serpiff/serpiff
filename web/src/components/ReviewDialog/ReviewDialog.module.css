@@ -1,0 +1,447 @@
+/* `ReviewDialog` (docs/design.md §16 "レビュー送信") — layout/timings
+ * copied from the approved mock (its `.dialog`/`.events`/`.btn` rules). The box, heading and ✕
+ * are `Dialog`'s (§48). */
+
+/* The whole dialog tints by the selected kind (docs/design.md §16
+ * "レビュー送信" "見た目"): plain border/background normally, shifting to a
+ * soft tinted version of the kind's own color for approve/request_changes.
+ * `--ev`/`--ev-bg` carry the mock's own variable names. This is the one place a `className` of
+ * `Dialog` sets the colors of the frame: the tint is the dialog's state. `[data-kind]` (set by
+ * `ReviewDialog` on the frame) keeps these rules above `Dialog`'s own. */
+.dialog {
+  --ev: var(--border);
+  --ev-bg: var(--bg);
+  /* Issue #767: a column, so on a low window the pending list (`.pending`)
+   * is the one part that shrinks and Submit stays in view. */
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog[data-kind] {
+  background: var(--ev-bg);
+  border-color: var(--ev);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.dialog > * {
+  flex-shrink: 0;
+}
+
+.dialog[data-kind='approve'] {
+  --ev: var(--ok);
+  --ev-bg: color-mix(in srgb, var(--ok) 9%, var(--bg));
+}
+
+.dialog[data-kind='request_changes'] {
+  --ev: var(--danger);
+  --ev-bg: color-mix(in srgb, var(--danger) 9%, var(--bg));
+}
+
+.num {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.sha {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+
+/* The info lines' wrapper: as a flex item of `.dialog` it no longer collapses
+ * its first/last line's 6px margin with the neighbours' (header 10px, `.events`
+ * 12px), so those are cancelled to keep the spacing it had as a block
+ * (10px under the header, 12px above the kind buttons). */
+.infoLines {
+  margin: -6px 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin: 6px 0;
+  font-size: 12.5px;
+}
+.line svg {
+  flex-shrink: 0;
+}
+
+.lineOk {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.lineWarn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.lineDanger {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.lineInfo {
+  color: var(--info);
+  background: var(--info-bg);
+}
+.lineMuted {
+  color: var(--text-muted);
+  background: var(--panel-bg);
+}
+
+/* The "Checking the pull request on GitHub…" line's spinner — a plain
+ * rotating ring (copied verbatim from the mock's own `.spin`), not an
+ * `Icons/` SVG: nothing else in the app needs this exact glyph. */
+.spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-muted);
+  border-radius: 50%;
+  animation: reviewDialogSpin 0.8s linear infinite;
+}
+@keyframes reviewDialogSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* The kind picker: a 28px-tall segmented control, three equal cells — same
+ * height as Submit so the two read as one control
+ * language. The end cells share the dialog's own corner radius so the
+ * selected cell's inset border isn't clipped at a corner. */
+.events {
+  display: flex;
+  margin: 12px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.eventLabel {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 6px;
+  cursor: pointer;
+  border-right: 1px solid var(--border);
+  background: var(--input-bg);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.eventLabel:last-child {
+  border-right: none;
+}
+.eventLabel:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.eventLabel:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.eventLabel:hover {
+  background: var(--hover-bg);
+}
+
+.eventInput {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The chosen kind wears the colours of the Submit button (a primary `Button`,
+ * docs/design.md §46): the kind's tone on a 14% tint of it, with a same-colour
+ * 1px inset border. comment = accent, approve = ok, request_changes = danger. */
+.eventLabelSelected {
+  --tone: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tone) 14%, var(--bg));
+  color: var(--tone);
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+.eventLabelSelected[data-kind='approve'] {
+  --tone: var(--ok);
+}
+.eventLabelSelected[data-kind='request_changes'] {
+  --tone: var(--danger);
+}
+
+.eventLabelDisabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.eventLabelDisabled:hover {
+  background: var(--input-bg);
+}
+
+.textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+}
+
+.actions {
+  margin-top: 14px;
+}
+
+.kbdHint {
+  composes: faint sm from '../../styles/text.module.css';
+  font-family: var(--font-mono);
+}
+
+/* Issue #767 (docs/design.md §16 "送信前の pending のコメントの一覧"): the
+ * "Pending comments N" section between the textarea and the Submit row. */
+.pending {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+}
+.dialog > .pending {
+  flex-shrink: 1;
+}
+/* A floor for the open list only; folded, the section is just its heading. */
+.dialog > .pending[data-open] {
+  min-height: 80px;
+}
+
+.pendingToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.pendingToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+/* Scrolls inside itself so a long list never pushes Submit off the screen. */
+.pendingList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40vh;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.pendingList[hidden] {
+  display: none;
+}
+
+.pcCard {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+/* The card's heading: path and position, the Reply mark, then the jump button
+ * at the right end. */
+.pcHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+/* The "Go to" `IconButton` 20 (docs/design.md §51) at the card header's right end. `margin-block: -1px`
+ * keeps the header's old height (the button was 18px tall). */
+.pcGo {
+  margin-left: auto;
+  margin-block: -1px;
+}
+
+.pcPath {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pcPos {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.pcBody {
+  padding: 6px 10px 8px;
+  font-size: 13px;
+}
+
+/* The diff excerpt: one column, base number / head number / sign / text, with
+ * the diff column's own colours (a `modified` pair with an inline diff has a
+ * neutral body and tinted ranges, the number cells keep the `-`/`+` colour). */
+.excerpt {
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.exLine {
+  display: flex;
+}
+
+.exNum {
+  flex: 0 0 3.2em;
+  padding: 0 4px;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+.exSign {
+  flex: 0 0 1.6em;
+  text-align: center;
+  user-select: none;
+}
+
+.exText {
+  flex: 1;
+  min-width: 0;
+  padding-right: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.exLineContext > * {
+  background: var(--diff-context-bg);
+}
+.exLineRemoved > * {
+  background: var(--diff-removed-bg);
+}
+.exLineAdded > * {
+  background: var(--diff-added-bg);
+}
+.exLineWhitespace > .exText,
+.exLineWhitespace > .exSign {
+  background: var(--diff-whitespace-row-bg);
+}
+.exLineWhitespace > .exNum:nth-child(1) {
+  background: var(--diff-removed-bg);
+}
+.exLineWhitespace > .exNum:nth-child(2) {
+  background: var(--diff-added-bg);
+}
+.exLineRemovedInline > .exText,
+.exLineAddedInline > .exText {
+  background: var(--diff-inline-row-bg);
+}
+.exLineRemovedInline > :not(.exText) {
+  background: var(--diff-removed-bg);
+}
+.exLineAddedInline > :not(.exText) {
+  background: var(--diff-added-bg);
+}
+
+.exRemoved {
+  background: var(--diff-inline-removed-bg);
+}
+.exAdded {
+  background: var(--diff-inline-added-bg);
+}
+/* The part of a range past the leading whitespace is also underlined
+ * (SplitDiff.module.css's `.inlineRemovedLine`/`.inlineAddedLine`). */
+.exRemovedLine,
+.exAddedLine {
+  text-decoration-thickness: 2px;
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+.exRemovedLine {
+  text-decoration-color: var(--diff-inline-removed-line);
+}
+.exAddedLine {
+  text-decoration-color: var(--diff-inline-added-line);
+}
+
+/* The narrow screen (docs/design.md §92): the dialog is a full-screen sheet, its contents as they are. `position: fixed` takes it out of the
+ * backdrop's padding, so it covers the whole window; `100dvh` follows the browser's own bars. The frame scrolls (`Dialog`'s
+ * `overflow-y: auto`), and Submit sticks to its bottom, so it can be pressed with the keyboard up. There is no Cmd+Enter here: no hint. */
+:global(:root[data-narrow]) .dialog {
+  position: fixed;
+  /* The visible part of the page: the soft keyboard shrinks neither the layout viewport nor `dvh` on iOS, so `useNarrowScreen` keeps
+   * `--vvh` / `--vv-top` (the visual viewport's) on <html>; 100dvh and 0 where there is none. */
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh, 100dvh);
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* Padding, not a smaller box, keeps the keyboard-following `top` / `height` as they are (the visual viewport's values count the whole
+   * screen, so the insets are taken off once, here) and paints the sheet's background under the status bar and the home indicator
+   * (docs/design.md §95). No bottom padding here: the last child, the Submit row, carries it with the home indicator's inset, so there is no gap
+   * below the buttons twice. The share stays above the keyboard: a little extra room, never a hidden button. */
+  padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
+}
+/* An iPad window's controls (docs/design.md §95) sit over the sheet's top left, which is the heading row: room at its left (the sheet's own 16px counted), none above. */
+:global(:root[data-window-controls][data-narrow]) .dialog > :first-child {
+  padding-left: calc(var(--window-controls-left) - 16px);
+}
+/* The ✕ in the header, alone at the far end of its row: a tap area 10px larger every way, which reaches no other button. */
+:global(:root[data-narrow]) .dialog > :first-child button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .dialog > :first-child button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+:global(:root[data-narrow]) .eventLabel {
+  height: 44px;
+}
+:global(:root[data-narrow]) .textarea {
+  min-height: 120px;
+  max-height: 40dvh;
+}
+:global(:root[data-narrow]) .kbdHint {
+  display: none;
+}
+:global(:root[data-narrow]) .actions {
+  position: sticky;
+  /* The sheet has no bottom padding (§95), so this sticks to its bottom edge and the row's own padding keeps the buttons above the home indicator. */
+  bottom: 0;
+  z-index: 1;
+  margin-top: 14px;
+  padding: 8px 0 calc(12px + env(safe-area-inset-bottom));
+  background: var(--ev-bg);
+}
+:global(:root[data-narrow]) .actions button {
+  min-height: 44px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
