@@ -1,0 +1,37 @@
+/* The right panel (docs/design.md §47): a column right of `.main`, in `RightPanelSplit`'s row. */
+.panel {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* One tab's content. Suggestions and Questions stay mounted while not shown (`RightPanel.tsx`). */
+.tab {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tabHidden {
+  display: none;
+}
+
+/* The panel while it is closed: mounted for the tabs' state, but no column. */
+.panelHidden {
+  display: none;
+}

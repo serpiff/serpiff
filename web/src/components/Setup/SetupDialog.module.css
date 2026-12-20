@@ -1,0 +1,21 @@
+/* `SetupDialog` (docs/design.md §18); the frame and heading row are `Dialog`'s (§48). */
+
+/* A small note right after the title ("Checking…"), in `Dialog`'s `headerExtra`. */
+.headerNote {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+/* The rule under the title. */
+.group {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.group:first-of-type {
+  border-top: none;
+}
+
+/* The dialog's own bottom padding is the space below the last block. */
+.group:last-child {
+  padding-bottom: 0;
+}

@@ -1,0 +1,105 @@
+/* Issue #161 (docs/design.md §21 "Storybook") — one story's own 2-up
+ * preview inside `StorybookPanel`. */
+.frame {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  font-size: 12px;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.added {
+  color: var(--added);
+}
+
+.removed {
+  color: var(--removed);
+}
+
+.openLink {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 11px;
+}
+
+.openLink:hover {
+  text-decoration: underline;
+}
+
+.panes {
+  display: flex;
+  width: 100%;
+}
+
+/* Both a single-sided story's one pane and a 2-up story's each pane share
+ * this — `flex: 1` alone (no explicit width) means a single pane fills the
+ * whole row and two panes split it evenly. */
+.pane {
+  flex: 1;
+  min-width: 0;
+}
+
+.pane + .pane {
+  border-left: 1px solid var(--border);
+}
+
+.iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* Review "s6": always plain white, not `var(--bg)` — a story with a
+   * transparent background is rendered by ITS OWN page (Storybook's
+   * preview iframe), which has no idea serpiff's theme is dark; painting
+   * `--bg` behind it would show transparent content on a near-black
+   * rectangle instead of the white a component's actual host page almost
+   * always has. GitHub's own image diff makes the same call for the same
+   * reason (docs/design.md §2). */
+  background: #ffffff;
+}
+
+/* Review "s5": disables the iframe's own hit-testing while the resizer
+ * below is being dragged — see the `<iframe>` element's own comment
+ * (StoryFrame.tsx) for why. */
+.iframeInert {
+  pointer-events: none;
+}
+
+.resizer {
+  height: 8px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: var(--panel-bg);
+  border-top: 1px solid var(--border);
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer.active {
+  background: var(--hover-bg);
+}
+
+.resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

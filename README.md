@@ -10,7 +10,7 @@ A tool for efficiently reviewing GitHub pull requests locally. It lets you read 
 - Download and how to use: <https://serpiff.com/en/>
 - Release files: [Releases](https://github.com/serpiff/serpiff/releases/latest)
 
-This repository holds only the downloads, the files used to publish the site, the Claude Code mod and the Chrome extension. **The source code of the app is not public.** The Claude Code mod in `claude-code/` and the Chrome extension in `chrome/` are MIT licensed.
+This repository holds the source code of serpiff for each released version. Development happens in a separate repository, so the history here is one commit per version. The downloads (Releases), the Claude Code mod (`integrations/claude-code/`) and the Chrome extension (`integrations/chrome/`) are also published from here.
 
 ## Install
 
@@ -165,11 +165,11 @@ Run `/serpiff` in a Claude Code terminal session to open a worktree or a pull re
 /plugin install serpiff --marketplace serpiff/serpiff
 ```
 
-When asked whether to add the marketplace, answer `y`, then choose a scope. For more, see [`claude-code/README.md`](https://github.com/serpiff/serpiff/blob/main/claude-code/README.md).
+When asked whether to add the marketplace, answer `y`, then choose a scope. For more, see [`integrations/claude-code/README.md`](https://github.com/serpiff/serpiff/blob/main/integrations/claude-code/README.md).
 
 ## Chrome extension
 
-On a GitHub pull request page, you can open that pull request in serpiff from the toolbar button or from the R (Review) and D (Develop) buttons in the header (on pull request lists, the buttons at the right end of each row). It needs serpiff 0.3.10 or later (0.4.5 or later for D; older versions open in Review). Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj). If you loaded the extension from a folder before, remove that one in `chrome://extensions` first. The source is published as `chrome/` in this repository. For more, see [`chrome/README.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README.md).
+On a GitHub pull request page, you can open that pull request in serpiff from the toolbar button or from the R (Review) and D (Develop) buttons in the header (on pull request lists, the buttons at the right end of each row). It needs serpiff 0.3.10 or later (0.4.5 or later for D; older versions open in Review). Install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj). If you loaded the extension from a folder before, remove that one in `chrome://extensions` first. The source is published as `integrations/chrome/` in this repository. For more, see [`integrations/chrome/README.md`](https://github.com/serpiff/serpiff/blob/main/integrations/chrome/README.md).
 
 ## Orca plugin
 
@@ -178,6 +178,14 @@ From Orca's command palette or status bar, you can open the workspace you are vi
 ## Contact
 
 You can send questions and bug reports to support@serpiff.com. Support is not promised ([License Agreement (Japanese)](https://serpiff.com/legal/eula), Article 10), and whether to reply is up to the provider. Requests about personal information are handled as the Privacy Policy provides.
+
+## License
+
+serpiff is MIT licensed ([LICENSE](https://github.com/serpiff/serpiff/blob/main/LICENSE)). The name and logo of serpiff are not covered by the MIT License, and you may not use them on a modified version in a way that makes it look like something the provider offers. The distributed app is also covered by the [License Agreement (Japanese)](https://serpiff.com/legal/eula).
+
+## Contributing
+
+Pull requests are not accepted. Please send bug reports and requests as issues.
 
 - [License Agreement (Japanese)](https://serpiff.com/legal/eula)
 - [Privacy Policy (Japanese)](https://serpiff.com/legal/privacy)

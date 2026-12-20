@@ -1,0 +1,209 @@
+/* The Suggestions panel's body (Issue #347, docs/design.md §24 "画面") —
+ * mounted inside `SidebarPanels.module.css`'s `.pbody`. `--ai` is Claude's
+ * accent (the `✦` label, the line numbers, Accept, the summary's dashed
+ * rule); a run's dropped / not-sent counts read `--changed`, an error
+ * `--danger`, everything about a run otherwise `--text-faint`. */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px;
+}
+
+.running {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+/* A text-like button inside a line of text: "N files not sent". */
+.linkBtn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.linkBtn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.runInfo {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.runInfoLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.warn {
+  color: var(--changed);
+}
+.notSentList {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-family: var(--font-mono);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+.runError {
+  composes: danger from '../../styles/text.module.css';
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.aiLabel {
+  color: var(--ai);
+  font-weight: 600;
+}
+/* The summary's label counts: `--ai`, toned down toward the faint text. */
+.labelCounts {
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--ai) 70%, var(--text-faint));
+}
+.spacer {
+  flex: 1;
+}
+.summary {
+  border-left: 2px dashed var(--ai);
+  padding-left: 8px;
+}
+.summaryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.summaryBody {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.groupHead {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  padding: 2px 0;
+}
+.rowMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rowJump {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+span.rowJump {
+  cursor: default;
+}
+button.rowJump:hover .preview {
+  text-decoration: underline;
+}
+.lineNo {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ai);
+  flex-shrink: 0;
+}
+.lineNoMuted {
+  color: var(--text-faint);
+}
+.rowMuted .preview {
+  color: var(--text-muted);
+}
+.preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.atSha {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+.rowActions {
+  flex-shrink: 0;
+}
+.rowError {
+  composes: danger sm from '../../styles/text.module.css';
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.allButtons {
+  align-self: flex-start;
+}
+
+.deniedHead {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.deniedHead:hover {
+  color: var(--text);
+}
+
+.deniedBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}

@@ -1,0 +1,27 @@
+/* The Bots section above the worktrees (docs/design.md §76). It shrinks and scrolls before the worktrees' list does. */
+.section {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40%;
+  border-bottom: 1px solid var(--border);
+}
+
+/* The worktree section is folded (docs/design.md §59 「区画ごとに畳む」): nothing below, so no cap. */
+.uncapped {
+  max-height: none;
+}
+
+.rows {
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+/* The avatar (docs/design.md §88) between the Claude mark and the name. */
+.avatar {
+  flex: none;
+  display: inline-flex;
+  margin: 0 2px 0 4px;
+}

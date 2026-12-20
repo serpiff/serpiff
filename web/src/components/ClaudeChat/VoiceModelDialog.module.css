@@ -1,0 +1,17 @@
+/* The question before the voice input's model is fetched (docs/design.md §82). */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.warn {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger, var(--text-muted));
+  overflow-wrap: anywhere;
+}

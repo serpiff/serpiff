@@ -1,0 +1,17 @@
+/* The PR-promotion popover's failure line (Issue #47) — same shape as
+ * `LspTrustNotice.module.css`'s `.errorRow`/`.dangerMark`. Everything else
+ * of the popover's content is `LspSetupNotice.module.css`'s shared classes; its frame is `Popover`'s (docs/design.md §49). */
+.errorRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.dangerMark {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--danger);
+  margin-top: 1px;
+}

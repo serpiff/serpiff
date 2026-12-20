@@ -1,0 +1,7 @@
+/* Resets the sidebar heading's uppercase and tracking (`.repoName`): a path
+ * in capitals reads as a different path. */
+.suffix {
+  color: var(--text-faint);
+  text-transform: none;
+  letter-spacing: normal;
+}

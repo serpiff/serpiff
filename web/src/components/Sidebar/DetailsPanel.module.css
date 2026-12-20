@@ -1,0 +1,57 @@
+/* The Details panel body (Issue #1055, docs/design.md §54) — mounted inside `SidebarPanels.module.css`'s
+ * `.pbody`. Sections stacked with a line between them; the whole panel scrolls as one. */
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.section {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+.section:last-of-type {
+  border-bottom: none;
+}
+
+/* A section's heading: its name, and the `+` at the right end. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  padding: 2px 6px 0 10px;
+}
+.name {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px;
+  border-top: 1px solid var(--border);
+}
+.error {
+  composes: danger from '../../styles/text.module.css';
+  overflow-wrap: anywhere;
+}
+.lineError {
+  composes: danger sm from '../../styles/text.module.css';
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+
+/* Participants' count after the heading (Issue #1057, §56). */
+.count {
+  color: var(--text-faint);
+  font-weight: 400;
+}

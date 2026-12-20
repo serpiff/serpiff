@@ -1,0 +1,281 @@
+/* Party Snake (docs/design.md §14, §16 "Party Snake") — timings and
+ * keyframes copied from the approved mock (its `.snake`/`.cap` rules).
+ * Same geometry as the mock, except horizontally: the image is centred on
+ * the diff pane (the stage's `left` is set inline by PartySnake.tsx to
+ * the sidebar's width while it is beside the diff, plus the Commits graph
+ * column's width) rather than the window, and the caption is
+ * absolutely positioned under it (top: 100% + a 14px gap), so
+ * the caption's own height never shifts the snake off centre. */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  /* Grays the whole window and takes the click / wheel itself, so nothing
+   * underneath is reachable while it plays (docs/design.md §16 "Party
+   * Snake"); PartySnake.tsx closes on the click and on Esc. */
+}
+
+/* The colour is on a pseudo-element, not the scrim, so its fade does not
+ * also fade the snake (which fades on its own). In with the snake's pop,
+ * out with its fade. */
+.scrim::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--party-snake-scrim);
+  animation:
+    scrim-in 0.28s ease both,
+    scrim-out 0.4s ease 2.8s both;
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Where the snake sits: the diff pane (PartySnake.tsx sets `left` and `right` inline; `right: 0` is
+ * only the default).
+ * Click-through to the scrim, which is what closes. */
+.stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* The image alone is what sits on the window's centre (the mock's
+ * geometry): the caption hangs below it, absolutely positioned, so its
+ * height never pushes the snake up from the middle. */
+.art {
+  position: relative;
+  display: flex;
+  /* `transform: translateY(-LIFT_PX)` is set inline by PartySnake.tsx: the
+   * image's bottom edge sits on the viewport's centre line. */
+}
+
+.image {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.25));
+  animation:
+    pop 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both,
+    fade 0.4s ease 2.8s both;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* The caption is HTML, not part of the SVG (docs/design.md §16 "Party
+ * Snake"): it
+ * rides the same timeline (in just after the snake's pop, out with it) but
+ * keeps the app's own font/theme tokens. Fredoka 600, self-hosted subset
+ * (web/index.css's `@font-face`); a rounded-sans fallback stack reads close
+ * enough before/without it. Each letter is its own `<span>` so the three
+ * kinds can move differently. */
+.caption {
+  font-family:
+    'Fredoka', ui-rounded, 'Arial Rounded MT Bold', 'Hiragino Maru Gothic ProN', var(--font-sans);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text);
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+  animation: fade 0.4s ease 2.8s both;
+}
+
+/* The letters, shifted right of the image's centre by a share of their own
+ * width (`CAPTION_SHIFT`): the snake's bubble / hat hang to the right, and
+ * a caption centred under the canvas read as left of it. A share rather
+ * than a fixed px so the short "Approved" and the long "Changes requested"
+ * look equally offset (tuned to 3% with 0–10% buttons in the mock). Its
+ * own transform, on this wrapper, so it never fights the caption's
+ * `judder` or the letters' own keyframes. */
+.word {
+  display: flex;
+  transform: translateX(3%);
+}
+
+.caption span {
+  display: inline-block;
+  white-space: pre;
+}
+
+/* Approved: each letter hops in turn — a quick push-off, a gravity fall, a
+ * squash on landing, then it waits while the wave runs on to the next
+ * letter; three passes over the word. */
+.caption[data-kind='approve'] {
+  color: var(--ok);
+}
+.caption[data-kind='merge'] {
+  color: var(--merged);
+}
+.caption[data-kind='approve'] span,
+.caption[data-kind='merge'] span {
+  transform-origin: 50% 100%;
+  animation: hop 0.8s linear 0.2s 3 both;
+  animation-delay: calc(0.2s + var(--i) * 70ms);
+}
+@keyframes hop {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
+  }
+  28% {
+    transform: translateY(-11px) scaleY(1.06);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4);
+  }
+  52% {
+    transform: translateY(0) scale(1.12, 0.86);
+    animation-timing-function: ease-out;
+  }
+  64% {
+    transform: none;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Changes requested: slammed down — lands big and hard, the whole line
+ * judders once. */
+.caption[data-kind='cr'] {
+  color: var(--removed);
+  animation:
+    fade 0.4s ease 2.8s both,
+    judder 0.3s linear 0.32s both;
+}
+.caption[data-kind='cr'] span {
+  animation: slam 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.3) 0.12s both;
+}
+@keyframes slam {
+  0% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes judder {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translate(-2px, 1px);
+  }
+  45% {
+    transform: translate(2px, -1px);
+  }
+  70% {
+    transform: translate(-1px, 0);
+  }
+}
+
+/* Commented: typed out left to right, in step with the bubble's own lines
+ * being written. The caret follows the typing: every letter carries its
+ * own (absolutely positioned, so it takes no room), shown only for the
+ * 45ms until the next letter lands; the last letter's stays, blinks four
+ * times, and goes. Nothing is drawn before the first letter — the hidden
+ * letters still take their full width, so a single caret at the end of
+ * the word would have sat at the far right from the start.
+ * caret-step holds opacity:1 for its whole 45ms run and uses no fill mode,
+ * instead of animating down to 0 and relying on a forwards fill to hold
+ * that end value — engines disagree on whether a steps() animation still
+ * shows its end value right at the boundary, so the caret could linger.
+ * With no fill, the base opacity: 0 above applies both before the delay
+ * and once the animation ends, in every engine. */
+.caption[data-kind='comment'] span {
+  position: relative;
+  opacity: 0;
+  animation: type 0.01s steps(1) both;
+  animation-delay: calc(0.25s + var(--i) * 45ms);
+}
+.caption[data-kind='comment'] span::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 2px;
+  height: 1em;
+  background: currentColor;
+  opacity: 0;
+  animation: caret-step 45ms linear;
+  animation-delay: calc(0.25s + var(--i) * 45ms);
+}
+.caption[data-kind='comment'] span:last-child::after {
+  animation: caret 0.5s steps(1) 4;
+  animation-delay: calc(0.25s + var(--i) * 45ms);
+}
+@keyframes caret-step {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes type {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrim::before,
+  .image,
+  .caption,
+  .caption span {
+    animation: none;
+    opacity: 1;
+  }
+  /* no typing, so no caret at all (every letter has one; shown still,
+   * they'd stripe the word) */
+  .caption span::after {
+    animation: none;
+    opacity: 0;
+  }
+}

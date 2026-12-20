@@ -1,0 +1,9 @@
+#!/bin/sh
+# Workaround for tauri-apps/tauri#15315 (fix: #15991). Under the npm Tauri CLI
+# (Node), the bundler starts actool with fd 0 closed, so actool fails with
+# "Bad file descriptor" and leaves a broken ibtoold that makes later actool
+# runs fail too. app:build puts this directory first on PATH. Delete it once
+# Tauri includes #15991. If xcode-select points at the Command Line Tools, xcrun
+# finds no actool and searches PATH, i.e. this file; the variable stops that loop.
+if [ -n "$SERPIFF_ACTOOL_SHIM" ]; then echo "actool-shim: xcrun found no actool (xcode-select -p must point to Xcode 26 or later)" >&2; exit 127; fi
+SERPIFF_ACTOOL_SHIM=1 exec /usr/bin/xcrun actool "$@" </dev/null

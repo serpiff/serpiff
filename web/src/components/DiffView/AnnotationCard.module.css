@@ -1,0 +1,81 @@
+/* A CI annotation under a diff line (Issue #427, docs/design.md §29 "差分の上の annotation").
+ * Frame (1px) and header band take the level's colour, so it reads apart from a thread's grey
+ * frame and a suggestion's purple dashes; `--lc` / `--lc-bg` are set per level below. */
+.card {
+  --lc: var(--info);
+  --lc-bg: var(--info-bg);
+  border: 1px solid var(--lc);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.failure {
+  --lc: var(--danger);
+  --lc-bg: var(--danger-bg);
+}
+.warning {
+  --lc: var(--warn);
+  --lc-bg: var(--warn-bg);
+}
+.notice {
+  --lc: var(--info);
+  --lc-bg: var(--info-bg);
+}
+
+.band {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--lc-bg);
+  color: var(--text);
+}
+.mark {
+  flex-shrink: 0;
+  color: var(--lc);
+  font-weight: 700;
+}
+.title {
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message,
+.rawDetails {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.message {
+  padding: 4px 8px 6px;
+}
+
+.details {
+  border-top: 1px solid var(--border);
+  padding: 2px 8px 4px;
+}
+.details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 11px;
+  user-select: none;
+}
+.rawDetails {
+  margin-top: 4px;
+  color: var(--text-muted);
+}

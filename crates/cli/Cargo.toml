@@ -1,0 +1,40 @@
+[package]
+name = "serpiff-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "serp"
+path = "src/main.rs"
+
+[dependencies]
+serpiff-core.workspace = true
+serpiff-i18n.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+open.workspace = true
+form_urlencoded.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# `Win32_System_Threading` (OpenProcess, GetExitCodeProcess) and
+# `Win32_UI_WindowsAndMessaging` (AllowSetForegroundWindow) are added on top of
+# the workspace's features for this crate only.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+serpiff-core = { workspace = true, features = ["test-util"] }
+serpiff-server.workspace = true
+tokio-util.workspace = true
+tempfile.workspace = true

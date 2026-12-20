@@ -1,0 +1,11 @@
+/* A bot's avatar (docs/design.md §88): a rounded square, 22% of the side. */
+.tile,
+.img {
+  display: block;
+  flex: none;
+}
+
+.img {
+  border-radius: 22%;
+  object-fit: cover;
+}

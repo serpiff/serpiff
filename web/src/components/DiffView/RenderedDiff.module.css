@@ -1,0 +1,742 @@
+/* M4 "Markdown" k3 (#37, docs/design.md §19 "レンダー差分"): the rendered
+ * split diff — a plain vertical stack of 5-column grid rows (base's own
+ * comment-mark lane / base pane / head's own comment-mark lane / head pane /
+ * the shared status lane — stage c, "列の構成"). Each `.row` is its OWN grid
+ * (not one shared grid for the whole file) so a block's two sides are
+ * exactly as tall as each other (a CSS grid row sizes to its tallest cell)
+ * without needing to measure anything in JS — `.grid` here is just a flex
+ * column of those independent rows.
+ * `padding-bottom` is set inline (`RenderedDiff.tsx`'s `extraGridBottomPadding`,
+ * M4 review fix c3) whenever an open popover extends past this element's own
+ * bottom, so the popover — which floats INSIDE a row via `position: absolute`
+ * (`.popover`'s own comment) and so has no effect on this element's natural
+ * height on its own — stays within its own file's section instead of
+ * sliding under the NEXT file's sticky header. */
+.grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: grid;
+  /* M4 "Markdown" k3 stage c (#37, docs/design.md §19 "宣言"): base's own
+   * comment-mark lane | base pane | head's own comment-mark lane | head
+   * pane | the shared status lane (A/M/D badge 22px + `!` 12px +
+   * Viewed checkbox 22px, plus the 1px border and 3px spare = 60px — `.statusLane`'s own comment). Widened from stage b's single
+   * 44px left gutter (badges + marks together, side-blind) once marks
+   * moved to a lane on EACH side (a block's base/head rows don't line up
+   * 1:1 — decision, this stage's Issue #37 comment — so one shared lane
+   * could no longer say which side a mark belonged to without crowding).
+   * Issue #972 (§19 "列"): `--rendered-row-columns` (`.grid`'s inline style,
+   * `renderedRowColumns`) narrows the head pane so the center line sits where
+   * raw's does. The fallback is only a safety net for paths that don't set
+   * the variable (the same value as `renderedRowColumns()`: half the
+   * declaration gutter, 8px, in the base pane). The 24px / 60px lanes are
+   * kept in sync by eye with `RENDERED_MARK_LANE_PX` /
+   * `RENDERED_STATUS_LANE_PX` in `lib/diffColumns.ts`. */
+  grid-template-columns: var(--rendered-row-columns, 24px calc(50% - 24px + 8px) 24px minmax(0, 1fr) 60px);
+  align-items: stretch;
+  border-top: 1px solid var(--border);
+  /* M4 "Markdown" k3 stage b (#37, docs/design.md §19 "レンダー差分"
+   * "コメント", decision b4 "Popover"): the popover/highlight overlay
+   * position absolutely against THIS row, not the whole `.grid` — and its
+   * `z-index` is bumped (inline style, `RenderedDiff.tsx`) only while its
+   * OWN popover is open, so it paints over the rows below it rather than
+   * being painted over by them (plain DOM/paint order otherwise, since
+   * `.grid` itself establishes no stacking context). */
+  position: relative;
+}
+
+/* Issue #229 (docs/design.md §2 "Unified 表示" "描画差分"): the one-column
+ * layout — one comment-mark lane | the drawn blocks stacked (`.unifiedPanes`)
+ * | the status lane. The folded-section / unchanged-run / trailer rows use it
+ * too, their label spanning just the pane column. Its 24px / 60px lanes are
+ * kept in sync by eye with `RENDERED_MARK_LANE_PX` / `RENDERED_STATUS_LANE_PX`
+ * in `lib/diffColumns.ts`. */
+.rowUnified {
+  grid-template-columns: 24px 1fr 60px;
+}
+.rowUnified > .statusLane {
+  grid-column: 3;
+}
+.rowUnified > .fold,
+.rowUnified > .gapButton {
+  grid-column: 2;
+}
+
+/* A Unified row's one pane column: base's block above head's (a `modified`
+ * pair), or the one block the row draws. The last pane grows so its
+ * background still fills the row when a lane is taller. */
+.unifiedPanes {
+  grid-column: 2;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.unifiedPanes > .pane:last-child {
+  flex-grow: 1;
+}
+
+/* A `modified` pair (Unified): a rule down the left edge of the row's mark
+ * lane, the pair's two blocks being the one row it spans, and a dashed
+ * divider between the base block and the head block right under it. */
+.markLanePair {
+  box-shadow: inset 3px 0 0 var(--modified);
+}
+.panePairHead {
+  border-top: 1px dashed var(--border);
+}
+
+/* One side's own comment-mark lane (stage c) — explicit `grid-column` (not
+ * source order) so a `declFolded`/`run` row can leave this cell empty and
+ * still have its OWN spanning content land in column 2, not slide into
+ * column 1 via grid auto-placement. */
+.markLaneLeft {
+  grid-column: 1;
+  position: relative;
+  background: var(--panel-bg);
+  border-right: 1px solid var(--border);
+}
+.markLaneRight {
+  grid-column: 3;
+  position: relative;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+}
+
+.mark {
+  position: absolute;
+  left: 4px;
+  /* Fixed 16×16 (stage c, "icon vertical position"): a predictable box to
+   * center on a unit's first line — `RenderedDiff.tsx`'s own `MARK_SIZE_PX`,
+   * kept in sync by eye, same convention `.plus`/`STRIP_WIDTH_PX` already
+   * use. */
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  border-radius: 3px;
+  line-height: 1;
+}
+.mark:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+.markCount {
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The shared status lane (stage c, #1151): always column 5, whatever else
+ * this row is (an ordinary row, a `declFolded` summary, or a `run` gap).
+ * Three columns inside — A/M/D badge 22px, `!` 12px, Viewed checkbox 22px.
+ * The content width is the lane's width minus the 1px `border-left`, so the
+ * 60px lane gives 59px; the columns take 56px and the 3px left over on the
+ * right keep the checkbox 8px from the lane's right edge, which keeps raw's
+ * relation to the range line's `right: 10px` (before #1151: 48 - 1 = 47px
+ * holding 44px of columns, also 3px spare). */
+.statusLane {
+  grid-column: 5;
+  position: relative;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+}
+
+/* Positioned by `RenderedDiff.tsx` (inline `top`, the row's own first-line
+ * center — same technique as `.plus`/`.mark`) rather than flowing
+ * normally: a row's badge(s) and checkbox must land at the SAME vertical
+ * position regardless of which of the three columns actually has content
+ * (an ordinary row's `!` and checkbox columns are empty; ONLY a decl-anchor
+ * row's checkbox is real). */
+.statusIcons {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 22px 12px 22px;
+}
+
+/* docs/design.md §19 「範囲線」 (#651): the section's range line, a
+ * thermometer in the status lane — same shape/colour as raw's `.rangeLine`
+ * (`SplitDiff.module.css`, §7 「範囲線」). Positioned against `.statusLane`
+ * (whose top is the row's padding edge, the origin `statusTop` is measured
+ * from). `top: -1px` makes a line that runs in from above cover the row's
+ * 1px `border-top`, so it stays unbroken between rows; popovers are inside
+ * their row, so thread cards never cut it. A collapsed run inside the
+ * section draws its own flat slice, which also covers the border above it;
+ * a run that hides the section's start or end is where the line closes
+ * (ball / cap), so no 1px border is left uncovered inside a line. */
+.rangeLine {
+  position: absolute;
+  right: 10px;
+  top: -1px;
+  bottom: 0;
+  width: 4px;
+  background: var(--decl-range);
+  pointer-events: none;
+}
+/* The anchor row's `top` is inline (`statusTop` based); this only rounds. */
+.rangeTopAnchor {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+}
+.rangeTopCap {
+  top: 2px;
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+}
+.rangeBottomBall {
+  bottom: 10px;
+}
+.rangeBottomBall::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  bottom: -8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+/* M4 review fix B8: a `declFolded`/E0-trailer row's own status icons — CSS
+ * flex-centered within the row's own (always single-line) height, unlike
+ * `.statusIcons` above (which needs a JS-measured `top`, since an ordinary
+ * `RowItem` row can be multi-line and centers on just its FIRST line, not
+ * its own overall height). Neither of these rows is ever measured by
+ * `RowItem`'s own `measure()` — they aren't one — so there's no `top` to
+ * give this one anyway; simple centering is also simply CORRECT here, since
+ * a single line's own center IS the row's own center. */
+.statusIconsFold {
+  display: grid;
+  grid-template-columns: 22px 12px 22px;
+  align-items: center;
+  height: 100%;
+}
+
+/* docs/design.md §2「選択とコピー」: once a press has begun in one side's pane
+ * (`recordSelectSide` puts `data-select-side` on the grid), the row's other
+ * cells stop looking selected; the copied text is built by `lib/copySide.ts`.
+ * The comment popover is left alone (its textarea must stay usable), and so is
+ * a wrapper that holds the side's pane (Unified's `.unifiedPanes`, marked
+ * `data-copy-holds`). No `:has()` here (Issue #997): it makes every row DOM
+ * add/remove recompute styles for the whole document. The
+ * descendant `::selection` rules are for WebKit, see `lib/webkitHighlightWrap.ts`. */
+.grid[data-select-side='left'] .row > :not([data-copy-side='left']):not([data-copy-skip]):not([data-copy-holds]),
+.grid[data-select-side='right'] .row > :not([data-copy-side='right']):not([data-copy-skip]):not([data-copy-holds]),
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified']):not([data-copy-skip]):not([data-copy-holds]) {
+  user-select: none;
+}
+.grid[data-select-side='left'] .row > :not([data-copy-side='left']):not([data-copy-skip]):not([data-copy-holds])::selection,
+.grid[data-select-side='left'] .row > :not([data-copy-side='left']):not([data-copy-skip]):not([data-copy-holds]) ::selection,
+.grid[data-select-side='right'] .row > :not([data-copy-side='right']):not([data-copy-skip]):not([data-copy-holds])::selection,
+.grid[data-select-side='right'] .row > :not([data-copy-side='right']):not([data-copy-skip]):not([data-copy-holds]) ::selection,
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified']):not([data-copy-skip]):not([data-copy-holds])::selection,
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified']):not([data-copy-skip]):not([data-copy-holds]) ::selection {
+  background: transparent;
+}
+
+/* `isolation: isolate` (Issue #131 i4 review g3): scopes a NEGATIVE
+ * `z-index` child (`.searchHighlight`'s own fallback path, below) to paint
+ * within THIS pane's own stacking context — after `.pane`'s own
+ * `background` but before its in-flow content (the rendered Markdown
+ * itself) — without `isolation` a `position: relative` element with
+ * `z-index: auto` doesn't actually establish a new stacking context of its
+ * own, so a negative-z-index child would instead escape to whatever
+ * stacking context is next up the tree (unpredictable relative to this
+ * pane's own siblings). */
+.pane {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: 6px 12px 6px 16px;
+  background: var(--diff-context-bg);
+}
+
+/* #1044: an anchor row (`declEntry ?? headerEntry`) holds the fold ▾ and the
+ * Viewed checkbox, which hang off the pane's top. A block that draws nothing
+ * (front matter: comrak strips it) leaves the pane only its padding, about
+ * 12px, so they would spill out and be covered by the next row. 30px =
+ * 8 (the ▾'s top, `DECL_CHEVRON_TOP_PX`) + 14 (its size,
+ * `DECL_CHEVRON_SIZE_PX`) + 8; kept in step with those by eye. On every pane
+ * rather than the row, so that Unified's stacked base/head panes can't hide
+ * the ▾ behind a later pane. Rows with a heading or paragraph are taller
+ * already and look the same. */
+.paneDeclAnchor {
+  box-sizing: border-box;
+  min-height: 30px;
+}
+
+/* Explicit `grid-column` (stage c, same reasoning as `.markLaneLeft`/
+ * `.markLaneRight` above) — base is always column 2, head always column 4,
+ * whichever of the two lanes/panes actually renders anything either side
+ * of them. */
+.paneBase {
+  grid-column: 2;
+}
+.paneHead {
+  grid-column: 4;
+}
+
+/* docs/design.md §20 "検索": the "current" search match's own pane —
+ * an orange line down its left edge, same `SplitDiff.module.css`
+ * `.gutterSearchCurrent` technique (`inset`
+ * `box-shadow`, doesn't disturb the grid layout, composes over whatever
+ * background/tint is already there). */
+.paneSearchCurrent {
+  box-shadow: inset 2px 0 0 var(--search-current);
+}
+
+/* Reserves room at the left edge for the hover "+" (decision b4: "in the
+ * pane rather than the gutter so base vs head is unambiguous") — wide
+ * enough that the button never covers the unit's own text, AND (M4 review
+ * fix d4) leaves a ~6px gap between the button's own right edge and the
+ * content: `.plus`'s `left: 3px` + `width: 16px` = 19px, `+ 6px` = 25px.
+ * Also `RenderedDiff.tsx`'s own `STRIP_WIDTH_PX` — the "+" strip a pointer
+ * hovers to reach ANY unit's "+" (decision d2) is exactly this padding
+ * column, so the two must stay equal. */
+.paneCommentable {
+  padding-left: 25px;
+}
+
+/* Same make-up as the raw view's own "+" (`SplitDiff.module.css`'s
+ * `.plus`) — copied rather than `composes`d: that one defaults to
+ * `display: none` and only shows via CSS `:hover` selectors on the
+ * surrounding cell, since it's always in the DOM; this one is only ever
+ * mounted (by React) while a unit is actually hovered/at the pointer's Y in
+ * the strip (`RowItem`'s own `hoverPlus`), so it has no such default to
+ * carry over — keep the two in sync by eye if either changes. */
+.plus {
+  position: absolute;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid var(--accent);
+  background: var(--info-bg);
+  color: var(--accent);
+  cursor: pointer;
+}
+.plus:hover {
+  filter: brightness(1.06);
+}
+
+/* A unit's own element while its popover is open (decision b4: "Lightly
+ * highlight the unit element while its popover is open") — absolutely
+ * positioned over it rather than mutating the sanitized/dangerouslySet
+ * content directly. M4 review fix c1: a plain opaque `background` painted
+ * OVER the unit's own text (later in paint order than `<Pane>` — DOM
+ * order, no stacking context of its own) made it unreadable (e.g. a
+ * heading's text disappeared entirely). `box-shadow: inset ... 100vmax`
+ * is the same translucent-wash idiom `SplitDiff.module.css`'s own
+ * `.rowHovered`/`.rowFlash` already use for "highlight without hiding
+ * content" — a huge inset spread radius fills the element's own box
+ * (never overflows it — inset shadows always clip to it) with a
+ * low-alpha tint, so the text underneath stays fully legible in both
+ * themes (`color-mix` against `--text` tracks whichever theme is active,
+ * same as those other rules). */
+.unitHighlight {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 8%, transparent);
+  pointer-events: none;
+  border-radius: 3px;
+}
+
+/* The comment popover itself (decision b4 "Popover"): absolutely
+ * positioned inside the ROW (not the pane — see `.row`'s own comment),
+ * just below the unit element, spanning that unit's own pane width. */
+.popover {
+  position: absolute;
+  z-index: 1;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  padding: 6px 10px 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* M4 review fix c2: the × used to be absolutely positioned over the
+ * popover's own top-right corner, where the FIRST `ThreadCard` (later in
+ * DOM, its own `position: relative` box, same `z-index: auto` stacking
+ * level) painted over it — a positioned box later in DOM order wins the
+ * paint order at the same stacking level regardless of which one is
+ * "on top" visually intended. A genuine header ROW (normal flow, ahead of
+ * every card in both DOM order AND layout) reserves its own space instead,
+ * so nothing can ever be laid out over it. */
+.popoverHead {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 2px;
+}
+
+/* Issue #489 (docs/design.md §2 "色覚への配慮" "描画した Markdown"): a changed
+ * unit's `+` / `-`, in the pane's left padding (3px to 15px, right of the
+ * paired line's 3px; the "+" strip's 25px covers it, and the hover "+" button
+ * paints over it) on the unit's first
+ * line (`RenderedDiff.tsx`'s `measure`, `signTopInPane`). An overlay beside the
+ * sanitized HTML, never part of it: not selectable, no pointer events. The
+ * colour is the inline diff's underline colour, like the raw rows' signs. */
+.unitSign {
+  position: absolute;
+  left: 3px;
+  width: 12px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  user-select: none;
+  pointer-events: none;
+}
+.unitSignRemoved {
+  color: var(--diff-inline-removed-line);
+}
+.unitSignAdded {
+  color: var(--diff-inline-added-line);
+}
+
+/* The far side of an added-only/removed-only row — see `RowItem`'s own doc
+ * in RenderedDiff.tsx. */
+.empty {
+  background: var(--diff-empty-bg);
+}
+
+/* A CHANGED unit's own tint (M4 "Markdown" k3 stage c review, #37,
+ * docs/design.md §19 "塗りは変わった単位だけ") — set imperatively as a
+ * class on the unit's own DOM element (`RenderedDiff.tsx`'s `measure`,
+ * `changedUnits`), the same "found via `locateUnitElement`, tagged
+ * post-render" convention `data-unit-index` already uses, NOT the whole
+ * `.pane` the way this used to work (that painted an entire table/list
+ * even when only one row/item in it actually changed). Plain
+ * `background-color` paints behind the element's own text/children by
+ * definition, so this never needs its own z-index to stay clear of
+ * `.unitHighlight`/`.mark`/the popover — those are separate, later-painted
+ * overlay elements regardless. */
+.unitTintRemoved {
+  background-color: var(--diff-removed-bg);
+}
+.unitTintAdded {
+  background-color: var(--diff-added-bg);
+}
+/* docs/design.md §2 "列の変わる表" (#252): the cells of a merged table's
+ * changed columns (`mergedTableHtml`). The header row itself isn't tinted
+ * (`plainHead`) — only the removed column's header cell is red and the added
+ * one's green, with the same tokens as `.unitTint*` (so the colour-vision
+ * palettes change them together). The selector is `[data-pane-side]`-rooted
+ * to outrank `Markdown.module.css`'s `.html th:not([align])` /
+ * `.html th[align]` ground by specificity (0,2,2 against 0,2,1; not by load
+ * order) — which is why `table` is in the selector. An empty cell (the
+ * other side has no such column) is hatched like `SplitDiff.module.css`'s
+ * `.gapCell`, with opaque stripes: it hides the row's red / green tint, which
+ * reads as "no cell here" rather than as a change of its own. */
+[data-pane-side='merged'] table th[data-merged-removed] {
+  background: var(--diff-removed-bg);
+}
+[data-pane-side='merged'] table th[data-merged-added] {
+  background: var(--diff-added-bg);
+}
+[data-pane-side='merged'] td[data-merged-empty] {
+  background: repeating-linear-gradient(45deg, var(--hover-bg), var(--hover-bg) 6px, var(--diff-empty-bg) 6px, var(--diff-empty-bg) 12px);
+}
+/* docs/design.md §19 "画像の印" (#649): a changed image's frame (`<img>` or a
+ * broken-image placeholder), applied by `measure` — the unit's tint is a
+ * `background-color`, which an opaque image covers. `outline` takes no
+ * layout space, and `outline-offset: 0` keeps neighbours' frames (badges
+ * set one space apart) from overlapping. Same colours as `ImageDiff`'s. */
+.imageMarkRemoved {
+  outline: 2px solid var(--diff-inline-removed-line);
+  outline-offset: 0;
+}
+.imageMarkAdded {
+  outline: 2px solid var(--diff-inline-added-line);
+  outline-offset: 0;
+}
+/* docs/design.md §19 "語単位の差分" (#88): a unit compared word by word
+ * (`RenderedDiff.tsx`'s `measure`, `pairedInlineRanges`) is drawn instead of
+ * `.unitTint*` on a neutral ground, with a 3px line of its side's colour
+ * (`--diff-inline-*-line`, which follow the P/D and Tritanopia palettes, #489, #493)
+ * at the pane's left edge (`.unitPairedLine*`, #520);
+ * the changed words are `::highlight(serpiff-inline-*)` below. */
+.unitPairedRemoved,
+.unitPairedAdded {
+  background-color: var(--diff-paired-unit-bg);
+  /* `::highlight()` can't set `text-decoration-skip-ink` (not one of its
+   * properties), so its underline took the inherited `auto` and broke at
+   * descenders (y, g). Both inherit, so they are set on the unit (the offset
+   * too, in case a WebView ignores it in `::highlight()`). 1px, not raw's
+   * 3px: WebKit paints a highlight's ground up to the line above's bottom,
+   * so on a wrapped range an underline lower than this is cut by the next
+   * line's ground (docs/design.md §19 "語単位の差分" "下線の位置", #663). */
+  text-decoration-skip-ink: none;
+  text-underline-offset: 1px;
+}
+/* docs/design.md §19 "語単位の差分" "入れ子の項目は塗らない" (#301): a coloured
+ * list item's nested list is painted with the pane's ground, hiding the
+ * item's own ground (and `.unitTint*`'s) from the children; a nested `li`
+ * that changed paints its own ground above this (an `li`'s background is
+ * drawn over its ancestors' `ul` background). Limited to `li`: a quote is
+ * one unit and its lists are part of it. Not in an item drawn whole with its
+ * nested lists as one side's (`data-merged-whole`, a Unified merged list's
+ * changed pair): the same children are drawn again for the other side, so
+ * they take the pair's ground too. */
+li:is(.unitPairedRemoved, .unitPairedAdded, .unitTintRemoved, .unitTintAdded):not([data-merged-whole], [data-merged-whole] li) :is(ul, ol) {
+  background-color: var(--diff-context-bg);
+}
+/* The line itself is an overlay (`.unitPairedLine*`, below), not a
+ * `box-shadow` on the unit: a `<p>`/heading/`<li>` has no left padding, so an
+ * inset line would cover its first letters (#520). */
+.unitPairedLine {
+  position: absolute;
+  left: 0;
+  width: 3px;
+  user-select: none;
+  pointer-events: none;
+}
+.unitPairedLineRemoved {
+  background: var(--diff-inline-removed-line);
+}
+.unitPairedLineAdded {
+  background: var(--diff-inline-added-line);
+}
+
+/* M4 "Markdown" #128, docs/design.md §19 "mermaid": a mermaid block's own
+ * `<code>` element (`CodeBlockPane`) is where `.unitTintAdded`/
+ * `.unitTintRemoved` above get applied directly — `renderedDiffDom.ts`'s
+ * `locateUnitElement` returns the WHOLE `<code>` as the block's one unit
+ * element (its content, whichever of the diagram `<img>`/the plain code
+ * fallback/the error `<p>` is currently showing, always fills it edge to
+ * edge). A plain `<code>` is `display: inline` by default, though, and an
+ * inline box that contains block-level children (the `<img>`/per-line
+ * `<div>`s/`<p>`) never actually PAINTS a background of its own — the
+ * browser splits it around those block children instead (CSS 2.1 §9.2.1.1)
+ * rather than treating it as one paintable box — so the tint silently never
+ * showed at all. `display: block` makes it a real block box the tint can
+ * paint against; harmless for the loading/error fallback content this SAME
+ * block still shows sometimes (`ShikiCode`'s own per-line `<div>`s) — still
+ * just monospace text flowing the same way `.pre`'s own `white-space: pre`
+ * already governs, only now inside a block rather than an inline box.
+ * Scoped to mermaid only (`CodeBlockPane` applies it conditionally) rather
+ * than every `.pre > code`, to avoid touching the layout of every other
+ * code view in the app (`HoverTooltip`, `ThreadCard`'s comment bodies, ...)
+ * without reason to. */
+.mermaidCode {
+  display: block;
+}
+
+/* The collapsed run-of-unchanged-blocks summary — same visual language as
+ * SplitDiff.module.css's own `.gapButton` (the raw diff's hunk-gap
+ * affordance). Stage c: now one cell of a `.row` grid (`grid-column: 2 / 5`
+ * — spans base pane + head's own mark lane + head pane, same as `.fold`
+ * below and the mock's own choice, docs/design.md §19) rather than a
+ * standalone full-width block, so its OWN row still has a (empty) mark
+ * lane/status lane either side of it, aligned with every other row.
+ * `position: relative` for its own `.declChevronStatic` ▸ (below) to
+ * position against — same padding/line-height as `.fold` (#37 follow-up:
+ * "the two collapsed-row triangles land in one vertical line"), so
+ * `DECL_CHEVRON_TOP_PX` puts its triangle at the SAME y within its own row
+ * as the folded-section row's. */
+.gapButton {
+  display: block;
+  grid-column: 2 / 5;
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: var(--panel-bg);
+  position: relative;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 20px;
+  padding: 5px 12px 5px 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.gapButton:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+/* A viewed (collapsed) declaration's own one-line summary (stage c,
+ * docs/design.md §19 "宣言") — same `grid-column: 2 / 5` placement as
+ * `.gapButton`, and (stage c review, #37) the SAME type size (11px,
+ * `--text-muted`) too: it's a folded PREVIEW, not a section title, so it
+ * reads with the same visual weight as the unchanged-blocks gap row
+ * rather than standing out as its own heading. `position: relative` for
+ * its own `.declChevronStatic` (below) to position against. No left
+ * padding of its own — that comes entirely from the label's own
+ * `margin-left` (`RenderedDiff.tsx`'s inline style), which is also what
+ * `.declChevronStatic`'s `left` is computed against, so the two can't
+ * drift apart. */
+.fold {
+  display: block;
+  grid-column: 2 / 5;
+  width: 100%;
+  appearance: none;
+  border: none;
+  background: var(--panel-bg);
+  position: relative;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 20px;
+  padding: 5px 12px 5px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.fold:hover {
+  background: var(--hover-bg);
+}
+
+/* A section's own fold ▾ — inline in its heading's own pane, just left of
+ * the heading text (stage c review, #37: NOT the comment-mark lane, which
+ * would collide with a comment mark on the same unit). `top`/`left` are
+ * both set inline (`RenderedDiff.tsx`'s `DECL_CHEVRON_TOP_PX`/
+ * `declChevronLeft`) — `top` is a FIXED distance from the row's own top
+ * edge, not centered on the heading's own (possibly multi-line,
+ * h1..h4-sized) first line, so folding/unfolding only rotates `Chevron`
+ * IN PLACE. Width/height mirrored in `RenderedDiff.tsx`'s own
+ * `DECL_CHEVRON_SIZE_PX` (kept in sync by eye, same convention `.mark`/
+ * `.plus` already use). */
+.declChevron {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 3px;
+}
+.declChevron:hover {
+  color: var(--text);
+  background: var(--hover-bg);
+}
+
+/* The folded row's own ▸ — the exact same box as `.declChevron` above
+ * (kept in sync by eye), but a plain `<span>`: it sits INSIDE `.fold` (or
+ * `.gapButton`, #37 follow-up: the unchanged-blocks run row's own ▸ shares
+ * this exact class/box too, so both kinds of collapsed row's triangles
+ * line up), which is already the row's one clickable button, so it isn't a
+ * button of its own (nesting one would be invalid HTML, and would
+ * double-fire the click via bubbling). */
+.declChevronStatic {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 12px;
+}
+
+/* Issue #131 i4 (docs/design.md §20 "検索"): the small "N matches" badge on
+ * a collapsed run / folded-section row's own summary — the shared pill
+ * (`styles/searchMatch.module.css`, docs/design.md §53). */
+.searchMatchBadge {
+  composes: badge from '../../styles/searchMatch.module.css';
+  user-select: none;
+}
+
+/* Issue #131 i4 review g3: the FALLBACK path for an `html` block's own
+ * search-match highlight — only ever mounted when the runtime lacks the CSS
+ * Custom Highlight API (`searchHighlightRegistry.ts`'s
+ * `HIGHLIGHT_API_SUPPORTED`; where it's available, `RenderedDiff.tsx`'s
+ * `measure()` registers a `Range` there instead — `::highlight()` below —
+ * and never pushes one of these at all). `RenderedDiff.tsx`'s `measure()`
+ * builds one of these per `Range.getClientRects()` rect (`SearchHighlightBox`'s
+ * own doc explains why there can be more than one), since the matched text
+ * lives inside sanitized `dangerouslySetInnerHTML` content this component
+ * can't wrap in a React `<mark>` the way a raw/code-block match is.
+ *
+ * `z-index: -1` + `.pane`'s own `isolation: isolate`: paints BEHIND the
+ * block's own in-flow text (still above `.pane`'s own plain `background`)
+ * rather than on top of it, so the match/current colour tints the
+ * background the text sits on instead of washing over the glyphs
+ * themselves — an opaque OR translucent fill painted on TOP (this rule's
+ * own previous approach) measurably hurt legibility, especially for the
+ * brighter "current" orange. Known limitation of this FALLBACK path only:
+ * an added/removed UNIT's own tint (`.unitTintAdded`/`.unitTintRemoved`,
+ * a `background-color` on that in-flow element itself) still paints ABOVE
+ * a negative-z-index sibling within the same `isolate`d pane, so a match
+ * inside a changed unit can end up covered there — the primary
+ * (`::highlight()`) path doesn't have this problem at all, since it paints
+ * as part of the browser's own text-rendering pipeline regardless of which
+ * element the text sits inside. */
+.searchHighlight {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 2px;
+}
+.searchHighlightMatch {
+  background: var(--search-match);
+}
+.searchHighlightCurrent {
+  background: var(--search-current);
+}
+
+/* Issue #131 i4 review g3: the PRIMARY path — registered via
+ * `searchHighlightRegistry.ts`, painted natively by the browser as part of
+ * its own text-rendering pipeline (the same layer `::selection` occupies),
+ * strictly behind the glyphs and correctly composited over whatever
+ * background the matched text's own element already has. `color`, unlike
+ * the fallback `<div>` overlay above, actually reaches the text itself this
+ * way — the CURRENT match reads with `--search-current-text` exactly as
+ * intended (raw mode's own `.searchCurrentMark`, `SplitDiff.module.css`,
+ * does the same for the same reason: `::highlight()`/`<mark>` both let a
+ * highlight own the text's OWN foreground colour, unlike an overlay `<div>`
+ * ever could). */
+::highlight(serpiff-search-match) {
+  background-color: var(--search-match);
+}
+::highlight(serpiff-search-current) {
+  background-color: var(--search-current);
+  color: var(--search-current-text);
+}
+
+/* The changed words of a unit compared word by word (#88): the same ground
+ * and 2px underline as raw's inline diff, 1px under the text instead of 3px
+ * (`.unitPairedRemoved`'s comment, #663). Painted under the search
+ * highlights (`searchHighlightRegistry.ts`'s `priority`). */
+::highlight(serpiff-inline-removed) {
+  background-color: var(--diff-inline-removed-bg);
+  text-decoration: underline;
+  text-decoration-color: var(--diff-inline-removed-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 1px;
+}
+::highlight(serpiff-inline-added) {
+  background-color: var(--diff-inline-added-bg);
+  text-decoration: underline;
+  text-decoration-color: var(--diff-inline-added-line);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 1px;
+}

@@ -1,0 +1,55 @@
+/* The review-request chip (docs/design.md §34): a solid `--accent` fill with
+ * white text and a faint ring of the same colour — the pale tint of the "⚠ N" /
+ * "✦ N" chips got lost next to them. On the `.notice` shape from
+ * `DiffView.module.css` and the jump animation from
+ * `NoticesOverflowChip.module.css`. `EnvelopeIcon`'s viewBox is the envelope's
+ * own outline (no padding), so this gap alone is the space to the count, as for
+ * `WarningIcon`; its V is a hole, so the fill shows through it. */
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: color-mix(in srgb, var(--accent) 82%, #000);
+}
+
+/* The red dot: some row is new (Issue #532; #497 had it on rows without a session). It is a pseudo-element of the
+ * button, so it jumps with the chip. Its rim is the background of the place
+ * the chip sits on (`--review-chip-ring`: the header's `--panel-bg` by
+ * default; the no-session card sets its own, `App.module.css`). */
+.chipDot::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1.5px var(--review-chip-ring, var(--panel-bg));
+}
+
+/* 0 rows (Dismissed ones do not count): a neutral chip one step darker than
+ * `--panel-bg`, faint text, no ring. Still pressable (the dialog's Dismissed
+ * list is behind it). */
+.chipEmpty,
+.chipEmpty:hover {
+  box-shadow: none;
+}
+
+.chipEmpty {
+  background: color-mix(in srgb, var(--text) 8%, var(--panel-bg));
+  color: var(--text-faint);
+}
+
+.chipEmpty:hover {
+  background: color-mix(in srgb, var(--text) 14%, var(--panel-bg));
+  color: var(--text-muted);
+}

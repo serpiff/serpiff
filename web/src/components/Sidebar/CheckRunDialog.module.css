@@ -1,0 +1,269 @@
+/* `CheckRunDialog` (Issue #427 stage 4, docs/design.md §29 "詳細のダイアログ") — the same frame as
+ * `ConversationDialog.module.css` (see there): mounted inside `.diffArea` (via
+ * `.popoutHost`), so `.backdrop` is absolute and covers only the diff area; the 24px padding is the "- 48px". Wider (1100px) because logs are
+ * long lines. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 99; /* under the aria-modal dialogs (100): docs/design.md §48 「ポップアウトの Escape」 */
+  padding: 24px;
+}
+
+.dialog {
+  width: min(1100px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+.dialog:focus-visible {
+  outline: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.mark {
+  flex-shrink: 0;
+  font-weight: 700;
+}
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+.workflow {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+.category,
+.time {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.time {
+  font-variant-numeric: tabular-nums;
+}
+.spacer {
+  margin-left: auto;
+}
+.githubLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+.githubLink:hover {
+  text-decoration: underline;
+}
+/* Re-run buttons (§29 "再実行"); the pressed one turns into the warn-coloured "Confirm re-run". */
+.rerun {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+/* Only the size: the tone comes from the child `.hint` / `.error` inside. */
+.rerunError {
+  composes: md from '../../styles/text.module.css';
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.rerunError .hint {
+  margin-top: 0;
+}
+/* The category's colour, for the header mark and a step's mark (as in the Checks panel). */
+.failing {
+  color: var(--danger);
+}
+.pending {
+  color: var(--warn);
+}
+.success {
+  color: var(--ok);
+}
+.cancelled,
+.neutral,
+.skipped {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+/* The whole body scrolls (the Log has its own scroll area inside it). */
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px;
+}
+.note {
+  composes: muted md from '../../styles/text.module.css';
+  overflow-wrap: anywhere;
+}
+.error {
+  composes: danger from '../../styles/text.module.css';
+}
+.hint {
+  composes: faint sm from '../../styles/text.module.css';
+  margin-top: 4px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.count {
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+}
+.step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+.stepMark {
+  flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+.stepNumber {
+  flex-shrink: 0;
+  width: 20px;
+  text-align: right;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.stepName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stepTime {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.annotations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.annotation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text);
+}
+.annotationButton {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.annotationButton:hover {
+  background: var(--hover-bg);
+}
+.level {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+}
+.failure {
+  color: var(--danger);
+}
+.warning {
+  color: var(--warn);
+}
+.notice {
+  color: var(--info);
+}
+.annotationMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.annotationHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.location {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.annotationTitle {
+  font-weight: 600;
+}
+.outside {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.message {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.outputTitle {
+  font-size: 13px;
+  font-weight: 600;
+}

@@ -1,0 +1,55 @@
+/* docs/design.md §7「セッションを開く間の表示」: a scrim over the whole window (above every dialog
+ * and popup, z-index 1100 being the highest elsewhere). The screen underneath shows through. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(13, 17, 23, 0.55);
+  color: #e6edf3;
+  cursor: progress;
+  /* It is there (and takes clicks) from the first frame, but transparent for the first 0.2s and
+   * then fades in: `backwards` holds the `from` keyframe through the delay. No timer. */
+  animation: fadeIn 0.25s ease-out 0.2s backwards;
+}
+
+:root[data-theme='dark'] .overlay {
+  background: rgba(1, 4, 9, 0.68);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* §12 "息をする蛇", brightened for the dark scrim: 0.45 <-> 1 over 1.6s. */
+.snake {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.caption {
+  margin: 0;
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snake {
+    animation: none;
+    opacity: 1;
+  }
+}

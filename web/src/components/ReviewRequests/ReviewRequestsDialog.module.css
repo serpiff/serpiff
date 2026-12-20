@@ -1,0 +1,210 @@
+/* The body at 12px like the PR picker's (the frame and heading are `Dialog`'s, §48). The row's
+   avatar / number / title / Draft / time use the picker's own classes
+   (`NewSessionForm/PullRequestRowParts.tsx`). */
+.body {
+  font-size: 12px;
+}
+
+.hint {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sectionLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rowWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* The picker's `.prRow` look, without the button parts (the row is not
+   clickable): 24px of icon button plus a 1px border and 1px padding each side. */
+.row {
+  box-sizing: border-box;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 1px 3px 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.error {
+  composes: danger sm from '../../styles/text.module.css';
+  padding: 0 6px 2px;
+}
+
+/* A dismissed row (Issue #532): muted text on a transparent background. */
+.rowDismissed {
+  color: var(--text-muted);
+  background: transparent;
+}
+
+/* The new dot at the avatar's top right (`avatarBadge` of `PullRequestRowSummary`, whose
+ * box is `position: relative`); the ring is the row's background, as in the header chip's dot. */
+.newDot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1.5px var(--input-bg);
+}
+
+.dismissedBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* The `Dismissed (K)` fold button, with `▸` / `▾` before it. */
+.fold {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.fold:hover {
+  color: var(--text);
+}
+
+.fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lists {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Closed: the `aria-controls` target stays in the DOM, but must not add a gap. */
+.dismissedBox > :empty {
+  display: none;
+}
+
+/* Text for screen readers only (the new dot's "New"). */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The bottom section (§45「見つけやすくする」): quieter than the list — small, muted text. */
+.auto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.autoHeading {
+  font-weight: 500;
+}
+
+.autoRowWrap {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One note shared by every repository's Checkbox (each points `aria-describedby` at it), so it stays
+   outside them instead of being a `hint`. 19px: the box (13px) plus the gap (6px), so the note lines up
+   with the label's text. */
+.autoHint {
+  margin-left: 19px;
+}
+
+/* The narrow screen (docs/design.md §93): a full-screen sheet, as `ReviewDialog`'s (§92). `--vvh` / `--vv-top` are the visible part of
+ * the page above the soft keyboard (`useNarrowScreen`); 100dvh and 0 where there is none. */
+:global(:root[data-narrow]) .dialog {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh, 100dvh);
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* Padding, not a smaller box, keeps the keyboard-following `top` / `height` as they are (the visual viewport's values count the whole
+   * screen, so the insets are taken off once, here) and paints the sheet's background under the status bar and the home indicator
+   * (docs/design.md §95). The home indicator's share stays above the keyboard: a little extra room, never a hidden button. */
+  padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+/* An iPad window's controls (docs/design.md §95) sit over the sheet's top left, which is the heading row: room at its left (the sheet's own 16px counted), none above. */
+:global(:root[data-window-controls][data-narrow]) .dialog > :first-child {
+  padding-left: calc(var(--window-controls-left) - 16px);
+}
+:global(:root[data-narrow]) .dialog > :first-child button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .dialog > :first-child button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+/* The row's buttons (Create / Open session, Dismiss) are 44px square. */
+:global(:root[data-narrow]) .row {
+  min-height: 52px;
+  padding: 4px 4px 4px 8px;
+}
+:global(:root[data-narrow]) .row button[data-size] {
+  width: 44px;
+  height: 44px;
+}
+:global(:root[data-narrow]) .fold {
+  min-height: 44px;
+}

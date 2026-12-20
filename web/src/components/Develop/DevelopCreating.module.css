@@ -1,0 +1,26 @@
+/* The middle while the chosen row is a worktree being made (docs/design.md §59 「作成を裏で進める」). */
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.text {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.name {
+  margin: 0;
+  max-width: 100%;
+  padding: 0 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

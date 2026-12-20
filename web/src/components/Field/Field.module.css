@@ -1,0 +1,205 @@
+/* docs/design.md §52. Size / mono come in as data attributes. */
+.control {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.control[data-size='sm'] {
+  height: 24px;
+  font-size: 12.5px;
+}
+.control[data-mono='true'] {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.textarea {
+  height: auto;
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
+.control::placeholder {
+  color: var(--text-faint);
+}
+
+.control:is(:focus, [data-preview-state='focus']) {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.control[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.control[aria-invalid='true']:is(:focus, [data-preview-state='focus']) {
+  outline-color: var(--danger);
+}
+
+.control:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Select: the wrapper draws the arrow (a pseudo-element on a <select> is not rendered). */
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.select {
+  width: 100%;
+  min-width: 0;
+  padding-right: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+}
+.selectWrap::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* The whole field fades, including the arrow (data-disabled, not :has(): it is slow in diff rows, #997). */
+.select:disabled {
+  opacity: 1;
+}
+.selectWrap[data-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* bare textarea: the frame around it draws the border and the focus ring. */
+.control.textarea[data-bare='true'] {
+  padding: 8px 12px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.control.textarea[data-bare='true']:is(:focus, [data-preview-state='focus']) {
+  outline: none;
+}
+
+/* bare select: the wrapper draws the chosen text and the ▾; the real <select> lies transparent over it, so the width
+   follows the chosen text, not the longest option. The wrapper shows the hover and the focus ring (§52: `:focus`, so a
+   click shows it too). `:has()` is fine here: this part is only in the chat's foot, never in diff rows (#997). */
+.selectWrap[data-variant='bare'] {
+  box-sizing: border-box;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.selectWrap[data-variant='bare'][data-size='sm'] {
+  height: 24px;
+}
+.selectWrap[data-variant='bare']:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.selectWrap[data-variant='bare']:hover::after {
+  border-top-color: var(--text);
+}
+.selectWrap[data-variant='bare']:has(select:focus, select[data-preview-state='focus']) {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.selectLabel {
+  min-width: 0;
+  padding: 0 18px 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.selectWrap[data-size='sm'] .selectLabel {
+  font-size: 12.5px;
+}
+.control.select[data-variant='bare'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Checkbox */
+.checkbox {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+}
+.checkbox[data-size='sm'] {
+  font-size: 12.5px;
+}
+.checkbox input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.checkbox[data-tone='viewed'] input {
+  accent-color: var(--ok);
+}
+/* With text, the box sits on the label's first line (half of line-height minus the 13px box); a lone
+   box (aria-label only) has no first line to meet. */
+.checkbox[data-text='true'] input {
+  margin-top: 2px;
+}
+.checkbox[data-text='true'][data-size='sm'] input {
+  margin-top: 1.5px;
+}
+.checkbox[data-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.checkbox input:disabled {
+  cursor: not-allowed;
+}
+.checkbox input:is(:focus-visible, [data-preview-state='focus']) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* The narrow screen (docs/design.md §92, `<html data-narrow>` from `useNarrowScreen`): a Viewed checkbox keeps its look, and its tap
+ * area grows by a pseudo-element of the `<label>` (a tap on it is a tap on the label) that stays INSIDE the checkbox's own row: its
+ * containing block is the row (`.anchorControls`, `.foldRow`, the sticky `.strip`, the file header row, the peek header), so it is
+ * the row's full height, and reaches from 4px left of the box to the row's right edge. `--viewed-tap-right`, set by each of those
+ * rows, is the room to the right of the box. It must not reach into a neighbouring row: rows are stacked in DOM order, so a
+ * pseudo-element that spilled over the row above or below would take the taps of that row's checkbox. The label is not
+ * positioned, so the row is the containing block. */
+:global(:root[data-narrow]) .checkbox[data-tone='viewed']::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: calc(17px + var(--viewed-tap-right, 0px));
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hint {
+  composes: muted sm from '../../styles/text.module.css';
+}

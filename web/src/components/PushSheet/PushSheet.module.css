@@ -1,0 +1,44 @@
+/* The phone's notification sheet (docs/design.md §97). A plain dialog frame; it is only reachable over remote access, on the narrow screen. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.switch {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
+.kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--text-muted);
+}
+
+.error {
+  font-size: 12px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,185 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+/* The root row's text when its declaration has left the diff (Issue #56). */
+.rootMissing {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 0;
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+/* `display: flex; flex-direction: column` — same reasoning as
+ * `FileTree.module.css`'s own `.list`: lets `EmptyMark`'s `flex: 1` fill
+ * and center within whatever height this tree actually has (docs/design.md
+ * §13's Files/Calls split: EmptyMark loses its
+ * fixed 60vh — see EmptyMark.module.css's own doc), for any of the six
+ * empty states below. Costs nothing for the ordinary (non-empty) case. */
+.tree {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  flex: 1;
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+/* The empty-state message itself (`lib/callsTree.ts`'s `callsEmptyMessage`
+ * texts (the states docs/design.md §12 lists), six of them by now — see
+ * `EmptyMark.tsx`'s own doc) now shares `components/Sidebar/EmptyMark`'s
+ * dimmed-favicon look with `FileTree`'s own "everything hidden" state —
+ * no `.empty` class of this tree's own any more. */
+
+.status {
+  padding: 2px 0 2px 26px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* Issue #164 review "n1" — the same `Turn on…` link
+ * `EmptyMark.module.css`'s own `.actionLink` renders, styled for this
+ * plain one-line status instead of `EmptyMark`'s centered block. */
+.statusAction {
+  appearance: none;
+  margin: 0 0 0 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  font-family: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.statusAction:hover {
+  filter: brightness(1.15);
+}
+
+/* A node's children — indentation itself comes from each child's own
+ * inline `padding-left` (`CallsTree.tsx`: `8 + depth * 14`), so this is
+ * just a plain grouping wrapper. */
+.children {
+  display: flex;
+  flex-direction: column;
+}
+
+/* `padding-left` comes from the inline `style` (CallsTree.tsx: `8 +
+ * depth * 14`, matching FileTree's own indent step) — not set here, since
+ * that value varies per node. */
+.node {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 1px 8px 1px 0;
+  border-left: 2px solid transparent;
+}
+
+.current {
+  background: var(--selected-bg);
+  border-left-color: var(--accent);
+}
+
+/* The position root's transient flash after an Option+click (CallsTree.tsx's `useFlash`): same tint
+ * and ease as FileTree.module.css's `.fileRowActive`. `.positionRoot` carries the transition so the
+ * tint eases in and out; the root never has `.current`, so nothing else competes for the background. */
+.positionRoot {
+  transition: background-color 0.3s ease, border-left-color 0.3s ease;
+}
+
+.rootFlash {
+  background: var(--selected-bg);
+  border-left-color: var(--accent);
+}
+
+.chevronButton,
+.chevronSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex-shrink: 0;
+}
+
+.chevronButton {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.chevronButton:hover {
+  color: var(--text);
+}
+
+.nodeMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nodeMain:hover {
+  background: var(--hover-bg);
+}
+
+.nodeName {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.recursiveMark {
+  color: var(--text-faint);
+}
+
+.nodePath {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.markSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.viewedMark,
+.changedMark {
+  display: flex;
+}
+
+.viewedMark {
+  color: var(--ok);
+}
+
+.changedMark {
+  color: var(--changed);
+}
+

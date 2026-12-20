@@ -1,0 +1,21 @@
+/* The feedback menu's rows (docs/design.md §13, §49): the same look as the Develop list's row menu. */
+.menuItem {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--hover-bg);
+  outline: none;
+}

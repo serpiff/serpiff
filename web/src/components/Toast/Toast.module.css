@@ -1,0 +1,76 @@
+/* Fixed to the viewport (not `.app`), so it sits above everything
+ * regardless of scroll position or which pane is focused — `pointer-events:
+ * none` here (only the individual `.toast` cards opt back in) so the empty
+ * space around/below/beside the stack never blocks clicks on whatever's
+ * underneath it. */
+.stack {
+  position: fixed;
+  /* 16px from the edges, clear of the home indicator (docs/design.md §95). */
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* While the window footer is drawn (`Footer.tsx` sets `data-footer` on `<html>` while it is mounted; docs/design.md §38) the
+ * stack rises above it, or a toast that stays (danger) would cover the footer's chips. */
+:global(html[data-footer]) .stack {
+  bottom: calc(16px + env(safe-area-inset-bottom) + var(--footer-height));
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 320px;
+  padding: 8px 10px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  color: var(--text);
+  animation: toast-in 180ms ease;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.toastDanger {
+  border-color: var(--danger);
+}
+
+/* Applied right before the toast is actually removed from the store (see
+ * `ToastStack.tsx`'s `startLeaveThenDismiss`) so it has time to visibly
+ * fade/slide out instead of just vanishing. */
+.toastLeaving {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+    transition: none;
+  }
+}
+
+.toastText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+

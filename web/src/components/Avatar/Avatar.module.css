@@ -1,0 +1,16 @@
+.avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--track-bg);
+  display: inline-block;
+  overflow: hidden;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+/* A bot's avatar reads squarer than a person's — same distinction GitHub's
+ * own UI makes. */
+.avatarBot {
+  border-radius: 3px;
+}

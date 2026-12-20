@@ -1,0 +1,92 @@
+/* Same shell language as SessionList.module.css's `.panelInline`: panel
+ * background, 1px border, 8px radius — see that file's own comment for why
+ * (this is the empty-main-pane "here's a panel" look the app already
+ * established there). */
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* `bare` (inside `SetupDialog`): no shell of its own — the dialog is the
+ * card — and the sections run edge to edge of the dialog's padding. */
+.bare {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.bare .sections,
+.bare .footer,
+.bare .errorLine {
+  padding-inline: 0;
+}
+
+/* In the dialog the Re-check button is the last thing before the dialog's
+ * own bottom padding — no extra padding under it, so the space below the
+ * button equals the space above the header's close button. */
+.bare .footer {
+  padding-bottom: 0;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.headerTitle {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Only ever "Checking…" — see SetupPanel.tsx's own note on why there's no
+ * "checked just now" text here. */
+.headerStatus {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 10px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.errorLine {
+  composes: muted lg from '../../styles/text.module.css';
+  padding: 8px 10px;
+}
+
+.footer {
+  padding: 6px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+

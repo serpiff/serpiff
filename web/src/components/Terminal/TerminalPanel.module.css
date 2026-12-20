@@ -1,0 +1,138 @@
+/* Issue #415 (docs/design.md §27 "画面") — the terminal panel at the bottom of
+ * `.main`. Same shape as the Storybook dock's (`StorybookDock.module.css`):
+ * a handle on the border above it, a heading row, a body. */
+.resizer {
+  height: 6px;
+  margin-block: -3px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+  cursor: row-resize;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer:active,
+.active {
+  opacity: 0.35;
+}
+
+.resizer:focus-visible {
+  opacity: 0.5;
+  outline: none;
+}
+
+/* On `<body>` for the length of a drag: keeps the cursor and stops iframes
+ * (the Storybook dock's) from taking the pointer. */
+.dragging {
+  cursor: row-resize;
+  user-select: none;
+}
+
+.dragging iframe {
+  pointer-events: none;
+}
+
+.panel {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* A height saved on a big monitor still leaves the header bar and some
+   * diff on a small window. */
+  max-height: calc(100vh - 240px);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 60%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  max-width: 200px;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.tab:hover {
+  background: var(--hover-bg);
+}
+
+.tabSelected {
+  background: var(--selected-bg);
+  color: var(--text);
+}
+
+.tabLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 4px 2px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabClose {
+  margin-right: 4px;
+}
+
+.path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.sha {
+  flex-shrink: 0;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.loading {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 12px;
+}

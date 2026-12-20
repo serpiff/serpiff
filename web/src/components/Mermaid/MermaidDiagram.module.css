@@ -1,0 +1,24 @@
+/* `MermaidDiagram.tsx` (M4 "Markdown", #128, docs/design.md §19 "mermaid").
+ * Scoped to just the two pieces this component draws on top of whatever
+ * `fallback` its caller passes in (the ordinary Shiki code display, styled
+ * by that caller's own `.pre`/`ShikiCode`) — this file owns none of that. */
+
+/* d7: scale to the pane width only, never upscale past the diagram's own
+ * natural size — no zoom/lightbox. `display: block` drops the small
+ * baseline gap an inline `<img>` would otherwise leave beneath it (same
+ * reason `Markdown.module.css`'s own `.html img` doesn't need this: that
+ * one sits inside flowing text, this one is the block's only content). */
+.diagram {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* d5: one line above the fallback code display when mermaid couldn't
+ * render the block — `--warn`, not `--danger`: a syntax error in someone's
+ * Markdown isn't an app failure. */
+.error {
+  composes: warn md from '../../styles/text.module.css';
+  margin: 0 0 4px;
+  font-family: var(--font-sans);
+}

@@ -1,0 +1,165 @@
+/* The confirm step's own box (Issue #130 stage 2, docs/design.md §8's
+ * "Language Server が無いときの提案" — the user's 2026-09-27 mock): border
+ * `--warn`, background `--warn-bg`, body text the ordinary `--text` (not
+ * `--warn` itself — the box's own color already carries the "this needs
+ * your attention" weight; the text inside it is just ordinary prose). */
+.confirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.confirmIntro {
+  font-size: 12px;
+}
+
+.confirmCommand {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* `Uses` / `Installs to` — a two-column definition list, each pair on its
+ * own row (`grid-template-columns` rather than `<dt>`/`<dd>` floating,
+ * which the two rows in a row here would otherwise need `display: flex`
+ * per pair to line up). */
+.meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.meta dt {
+  color: var(--text-muted);
+}
+
+.meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.updateNote {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+.resultRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.inlineCommand {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+@keyframes lspInstallSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner {
+  animation: lspInstallSpin 0.9s linear infinite;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+.successBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.successMark {
+  display: inline-flex;
+  color: var(--ok);
+}
+
+.successNote {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+.errorBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dangerMark {
+  display: inline-flex;
+  color: var(--danger);
+}
+
+.outputBox {
+  margin: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--text);
+}
+
+.retryNote {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+.retryCommandRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.retryCommand {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.copiedIcon {
+  color: var(--ok);
+}
+
+/* Issue #603: the visually hidden `aria-live` line (same recipe as `.srOnly` in
+ * `Setup/LanguageServerList.module.css`). Absolutely positioned, so it adds no flex gap. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
