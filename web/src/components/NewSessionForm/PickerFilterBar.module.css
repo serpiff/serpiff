@@ -1,0 +1,189 @@
+/* The PR picker's filter dropdowns (`PickerFilterBar.tsx`, Issue #432). */
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.button {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--panel-bg);
+}
+
+/* The button whose panel is open: filled, so it reads as the one the panel belongs to. */
+.button[aria-expanded='true'] {
+  background: var(--selected-bg);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Something is chosen: read as on. */
+.buttonActive {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.caret {
+  font-size: 9px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.option {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.option:hover,
+.option:focus-visible {
+  background: var(--hover-bg);
+}
+
+.mark {
+  width: 12px;
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--accent);
+}
+
+.avatar {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--track-bg);
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--track-bg);
+}
+
+.login {
+  flex-shrink: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.clear {
+  align-self: flex-start;
+  font: inherit;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.clear:hover {
+  text-decoration: underline;
+}
+
+.hint {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+.hintError {
+  composes: danger sm from '../../styles/text.module.css';
+}
+
+/* The narrow screen (the PR search page, docs/design.md §93; `narrow` puts `.barNarrow` on the bar): buttons and candidates a thumb
+   can hit; the panel and what is in it never wider than the screen (a long label or user name is cut with an ellipsis, not scrolled).
+   The candidates scroll in a list of at most 30% of the visible height (`--vvh`, which the soft keyboard shrinks), so the rows below
+   and the presets stay reachable. */
+:global(:root[data-narrow]) .barNarrow {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:global(:root[data-narrow]) .barNarrow .button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+}
+
+:global(:root[data-narrow]) .barNarrow .panel {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+:global(:root[data-narrow]) .barNarrow .panel input {
+  font-size: 16px;
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+:global(:root[data-narrow]) .barNarrow .list {
+  max-height: calc(var(--vvh, 100dvh) * 0.3);
+  min-width: 0;
+}
+
+:global(:root[data-narrow]) .barNarrow .option {
+  min-height: 40px;
+  min-width: 0;
+}
+
+:global(:root[data-narrow]) .barNarrow .login {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

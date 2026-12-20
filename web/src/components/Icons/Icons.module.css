@@ -1,0 +1,624 @@
+.icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* `EyeIcon`'s blink: the almond and its pupil squash onto the lid line
+ * (vertically only, around the eye's own centre), and fade as they go so
+ * the two strokes don't pile up into a thick smudge at the end. The lid —
+ * the almond's own lower arc — is always drawn; it waits, dim and
+ * flattened, until the eye shuts onto it, and arrives a beat later than
+ * the eye lands, which is what makes it read as a blink rather than a
+ * squash. The origin is written in % of the viewBox (`transform-box:
+ * view-box`), not px: macOS 26's WebKit appears to scale a px origin when
+ * zoomed (docs/design.md §57, Issue #1076). */
+.eyeBall {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  transition:
+    transform 0.18s ease,
+    opacity 0.18s ease;
+}
+
+.eyeBallShut {
+  transform: scaleY(0.04);
+  opacity: 0;
+}
+
+.eyeLid {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  /* Flattened towards the midline while the eye is open, so the arc
+     appears to be pushed down into place by the lid coming shut rather
+     than fading in where it will end up. */
+  transform: scaleY(0.3);
+  opacity: 0;
+  transition:
+    transform 0.2s ease 0.06s,
+    opacity 0.2s ease 0.06s;
+}
+
+.eyeLidShut {
+  transform: scaleY(1);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eyeBall,
+  .eyeLid {
+    transition: none;
+  }
+}
+
+/* ---- Sidebar panel icons: entrance animation on open (docs/design.md
+ * §14: 開いた瞬間に線が描かれる — originally written for
+ * the tab strip these icons sat in at the time; superseded by the same-day
+ * move to §13's vertical Files/Calls split, which keeps this exact
+ * mechanism but retimes it to "panel opened" instead of "tab picked") ----
+ *
+ * `.rest` (fully drawn/settled — the default) and `.play` (the one-shot
+ * entrance) are set on the icon's own `<svg>` root by `FilesIcon`/
+ * `CallsIcon` themselves, from a `play` prop only `SidebarPanels` ever
+ * sets to `true`, and only for a panel that was just opened (collapsed →
+ * open); it also gives the icon a `key` that changes on every open
+ * (including re-opening the same panel after collapsing it), remounting
+ * the `<svg>` so the animation restarts from 0% rather than needing a
+ * class add/remove dance. Every rule below is scoped under one of the two,
+ * so an icon that's neither mid-animation nor ever played still renders
+ * fully drawn — never `.fLine`'s own "hidden" dashoffset bare. */
+
+/* Files (`FilesIcon`, "案 B"): the two inner lines dash in one after the
+ * other, THEN the top-right corner folds down — the sheet starts as a
+ * plain rounded rectangle. */
+.fLine {
+  stroke-dasharray: 3.2;
+  stroke-dashoffset: 3.2;
+}
+.rest .fLine {
+  stroke-dashoffset: 0;
+}
+.play .bLine1 {
+  animation: iconDraw 0.18s ease-out 0.05s forwards;
+}
+.play .bLine2 {
+  animation: iconDraw 0.18s ease-out 0.2s forwards;
+}
+
+/* The fold: `.bOutline`/`.bFold` state the folded (rest) shape as this
+ * `d` PROPERTY — the same string `FilesIcon` also puts in the `d`
+ * ATTRIBUTE. The property is what `@keyframes` (below) interpolate, and
+ * it overrides the attribute wherever the browser knows `d` as a property;
+ * where it doesn't (Safari, as of 2026) the attribute draws instead, so
+ * the sheet is never missing — just always folded. It IS the rest state,
+ * so unlike `.fLine` there is no separate `.rest` override. `@supports`
+ * limits the ANIMATION to where `d` interpolation actually works. */
+.bOutline {
+  d: path('M5 2.5h4.5L12.5 5.5V12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z');
+}
+.bFold {
+  d: path('M9.5 2.5v3h3');
+}
+@supports (d: path('M0 0')) {
+  .play .bOutline {
+    animation: filesFoldOutline 0.22s ease-out 0.42s both;
+  }
+  .play .bFold {
+    animation: filesFoldFlap 0.22s ease-out 0.42s both;
+  }
+}
+/* Both states list the SAME path commands (only the coordinates differ) —
+ * required for the browser to interpolate `d` smoothly rather than
+ * snapping partway through. */
+@keyframes filesFoldOutline {
+  from {
+    d: path('M5 2.5h6.5L12.5 3.5V12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z');
+  }
+  to {
+    d: path('M5 2.5h4.5L12.5 5.5V12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z');
+  }
+}
+@keyframes filesFoldFlap {
+  from {
+    d: path('M12.2 2.8v0h0');
+  }
+  to {
+    d: path('M9.5 2.5v3h3');
+  }
+}
+
+/* Panel-open delay (Calls / Callers / Conversations; not Files): opening a panel moves its
+ * header and the panels around it, which hid the start of the drawing. `.delayed` (set on
+ * those icons) adds `--icon-play-delay` to every `.play` animation's delay — the same beat
+ * `.sidebarDivider` waits (0.2s) — keeping the order and durations. Until then the hidden
+ * strokes stay at their base dashoffset (`animation` uses `forwards`, not `both`, so no
+ * fill applies during the delay). Reduced motion has no animation, hence no delay. */
+.delayed {
+  --icon-play-delay: 0.2s;
+}
+
+/* Calls (`CallsIcon`): the top box is there from the start; the trunk
+ * grows down, the bar spreads outward from the centre (already split into
+ * the two half-paths this needs), the stubs drop, the two arrowheads draw.
+ * Callers (`CallersIcon`, Issue #55) is the same SVG flipped top to bottom,
+ * so it plays this exact sequence, mirrored. */
+/* `pathLength={1}` on every c* path (the icon files): dash maths independent of each
+ * path's real length — a dasharray shorter than the line repeats and shows the far
+ * end before the animation reaches it. */
+.cTrunk {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.cBar {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.cStub {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.cHead {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.rest .cTrunk,
+.rest .cBar,
+.rest .cStub,
+.rest .cHead {
+  stroke-dashoffset: 0;
+}
+.play .cTrunk {
+  animation: iconDraw 0.12s ease-out calc(0.05s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .cBar {
+  animation: iconDraw 0.16s ease-out calc(0.15s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .cStub {
+  animation: iconDraw 0.1s ease-out calc(0.29s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .cHead {
+  animation: iconDraw 0.12s ease-out calc(0.36s + var(--icon-play-delay, 0s)) forwards;
+}
+
+@keyframes iconDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Conversation (`ConversationIcon`, #41 / #988): the back bubble draws in
+ * first, then the front bubble, then the line inside it — same
+ * `pathLength="1"`/`stroke-dashoffset` draw as `.fLine`/`.cTrunk` above. */
+.convBack,
+.convFront,
+.convLine {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.rest .convBack,
+.rest .convFront,
+.rest .convLine {
+  stroke-dashoffset: 0;
+}
+.play .convBack {
+  animation: iconDraw 0.2s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .convFront {
+  animation: iconDraw 0.2s ease-out calc(0.2s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .convLine {
+  animation: iconDraw 0.12s ease-out calc(0.4s + var(--icon-play-delay, 0s)) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .convBack,
+  .play .convFront,
+  .play .convLine {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Reviewers (`ReviewersIcon`, #840): the head draws in, then the shoulders. */
+.revHead,
+.revBody {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.rest .revHead,
+.rest .revBody {
+  stroke-dashoffset: 0;
+}
+.play .revHead {
+  animation: iconDraw 0.2s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .revBody {
+  animation: iconDraw 0.2s ease-out calc(0.2s + var(--icon-play-delay, 0s)) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .revHead,
+  .play .revBody {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Suggestions (`SuggestionsIcon`, #347): the big sparkle draws in, then the small one. */
+.sugBig,
+.sugSmall {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.rest .sugBig,
+.rest .sugSmall {
+  stroke-dashoffset: 0;
+}
+.play .sugBig {
+  animation: iconDraw 0.25s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .sugSmall {
+  animation: iconDraw 0.15s ease-out calc(0.25s + var(--icon-play-delay, 0s)) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .sugBig,
+  .play .sugSmall {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Questions (`QuestionsIcon`, #988): the big ? draws in, then its dot appears, then the small sparkle. */
+.quesMark,
+.quesSmall {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.quesDot {
+  opacity: 0;
+}
+.rest .quesMark,
+.rest .quesSmall {
+  stroke-dashoffset: 0;
+}
+.rest .quesDot {
+  opacity: 1;
+}
+.play .quesMark {
+  animation: iconDraw 0.25s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .quesDot {
+  animation: iconFadeIn 0.1s ease-out calc(0.25s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .quesSmall {
+  animation: iconDraw 0.15s ease-out calc(0.35s + var(--icon-play-delay, 0s)) forwards;
+}
+@keyframes iconFadeIn {
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .quesMark,
+  .play .quesDot,
+  .play .quesSmall {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+/* Checks (`ChecksIcon`, #427 / #787): the circle draws in, then the check (the pending arc is
+ * drawn by `.chkCircle` alone while it already spins). `failing` (#1208) is an X without a circle:
+ * its two strokes draw one after the other from the start. */
+.chkCircle,
+.chkMark,
+.chkMark2 {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.rest .chkCircle,
+.rest .chkMark,
+.rest .chkMark2 {
+  stroke-dashoffset: 0;
+}
+.play .chkCircle {
+  animation: iconDraw 0.25s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .chkMark {
+  animation: iconDraw 0.15s ease-out calc(0.25s + var(--icon-play-delay, 0s)) forwards;
+}
+.play .chkMark2 {
+  animation: iconDraw 0.15s ease-out calc(0.4s + var(--icon-play-delay, 0s)) forwards;
+}
+.play.chkFailing .chkMark {
+  animation: iconDraw 0.15s ease-out calc(0s + var(--icon-play-delay, 0s)) forwards;
+}
+.play.chkFailing .chkMark2 {
+  animation: iconDraw 0.15s ease-out calc(0.15s + var(--icon-play-delay, 0s)) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .play .chkCircle,
+  .play .chkMark,
+  .play .chkMark2,
+  .play.chkFailing .chkMark,
+  .play.chkFailing .chkMark2 {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Header state (#787): the colour is the category's (`SidebarPanels.module.css` `.failing` etc.);
+ * neutral keeps the header's colour. */
+.chkFailing {
+  color: var(--danger);
+}
+.chkPending {
+  color: var(--warn);
+}
+.chkSuccess {
+  color: var(--ok);
+}
+/* The pending arc spins about the circle's centre, even while the panel
+ * is folded (CSS only). The origin is in % of the viewBox, not px; see
+ * `.eyeBall`. */
+.chkSpin {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: chkSpin 0.8s linear infinite;
+}
+@keyframes chkSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chkSpin {
+    animation: none;
+  }
+}
+
+/* `CommentsIcon`'s two inner lines (docs/design.md §16 "行コメント" —
+ * see that component's own doc comment for the full behavior). Unlike the
+ * sidebar panel icons above (`.play`/`.rest`, a one-shot entrance), this
+ * transitions back and forth every time `hidden` flips, so there's no
+ * separate "played once" state to track — just the two classes below. */
+.commentLines path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.3s ease-out;
+}
+.commentLines path + path {
+  transition-delay: 0.3s;
+}
+.commentLinesHidden path {
+  stroke-dashoffset: 1;
+  transition-timing-function: ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  .commentLines path {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play .fLine,
+  .play .cTrunk,
+  .play .cBar,
+  .play .cStub,
+  .play .cHead {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .play .bOutline,
+  .play .bFold {
+    animation: none;
+  }
+}
+
+/* `ReviewStateIcon` (Issue #80): the session review-state badge. A plain
+ * inline wrapper — `display: inline-flex` keeps it from taking a text
+ * line's full height in a flex header row/session row, matching how the
+ * other header-bar icons already sit — colored per state via
+ * `currentColor` on the icon it wraps. */
+.reviewBadge {
+  display: inline-flex;
+  align-items: center;
+}
+.reviewBadgeApproved {
+  color: var(--ok);
+}
+.reviewBadgeChangesRequested {
+  color: var(--danger);
+}
+.reviewBadgeCommented {
+  color: var(--text-muted);
+}
+/* Issue #433: a merged / closed pull request's mark (`PrStateIcon`; Issue #1167: open and draft too, below). */
+.prBadgeMerged {
+  color: var(--merged);
+}
+.prBadgeClosed {
+  color: var(--removed);
+}
+/* Issue #1130: the Develop branch's PR badge also has an open and a draft one (`BranchPrBadge`). */
+.prBadgeOpen {
+  color: var(--added);
+}
+.prBadgeDraft {
+  color: var(--text-muted);
+}
+
+/* `RenderedIcon`'s slash — the one part of `</>` that tells the rendered
+ * view from the raw one. It is WRITTEN from the top when rendering turns
+ * on and ERASED from the top when it turns off: the dash pattern is one
+ * path-length long (`pathLength="1"` on the path itself, dash 1 + gap 1,
+ * so offsets repeat with period 2), so the stroke is hidden at offset 1
+ * (≡ -1): drawing runs 1 → 0, pulling the stroke in from the top, and
+ * erasing runs 2 (≡ 0) → 1 (≡ -1), pulling it off the same top end.
+ * `.slashErase` runs 2 → 1 rather than the equivalent 0 → -1: WebKit (as
+ * of 2026-09) renders a negative `stroke-dashoffset` as if it were
+ * positive, so the erase read as bottom-up on macOS only (2026-09-24,
+ * #120). Two motions rather than one transition run backwards, hence
+ * keyframes; `CommentsIcon`'s inner lines use the same mechanism with a
+ * plain transition, where reversing IS the right answer (2026-09-23,
+ * from the real app). */
+.slash {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+/* Raw, with no toggle to animate (a header that just mounted). */
+.slashHidden {
+  stroke-dashoffset: 1;
+}
+
+.slashDraw {
+  animation: slash-draw 0.22s ease-out both;
+}
+
+.slashErase {
+  animation: slash-erase 0.22s ease-in both;
+}
+
+@keyframes slash-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes slash-erase {
+  from {
+    stroke-dashoffset: 2;
+  }
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slashDraw,
+  .slashErase {
+    animation: none;
+  }
+  .slashErase {
+    stroke-dashoffset: 1;
+  }
+}
+
+/* `DiffLayoutIcon` (Issue #229, docs/design.md §14): the left half (Split)
+ * and the two bands (Unified), clipped at the frame stroke's centre (the
+ * fills run under the stroke, Issue #798). Rest states park whichever
+ * isn't shown just outside the clip; a switch plays ONE keyframe run over
+ * 0.5s (`.layoutToUnified` / `.layoutToSplit`, never on mount — see the
+ * component's doc). `transform-box: view-box` makes the translate px
+ * viewBox units (the clip spans x 1.5–14.5); the origin is in % like
+ * `.eyeBall` (§57, Issue #1076). */
+.layoutHalf,
+.layoutBand {
+  transform-box: view-box;
+}
+.layoutHalf {
+  /* The wipe grows from the middle (x = 8 of 16) towards the left. */
+  transform-origin: 50% 0;
+}
+.layoutSplit .layoutBand {
+  transform: translateX(13px);
+}
+.layoutUnified .layoutHalf {
+  transform: translateX(-6.5px);
+}
+
+/* To Unified: the half slides out left (0–40%), then band 1 (40–75%) and
+ * band 3 (60–100%) slide in from the right. */
+.layoutToUnified .layoutHalf {
+  animation: layoutHalfOut 0.5s ease-in both;
+}
+.layoutToUnified .layoutBand1 {
+  animation: layoutBand1In 0.5s linear both;
+}
+.layoutToUnified .layoutBand3 {
+  animation: layoutBand3In 0.5s linear both;
+}
+@keyframes layoutHalfOut {
+  0% {
+    transform: none;
+  }
+  40%,
+  100% {
+    transform: translateX(-6.5px);
+  }
+}
+@keyframes layoutBand1In {
+  0%,
+  40% {
+    transform: translateX(13px);
+    animation-timing-function: ease-out;
+  }
+  75%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes layoutBand3In {
+  0%,
+  60% {
+    transform: translateX(13px);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* To Split: band 1 (0–30%) and band 3 (15–45%) slide out left, then the
+ * half is wiped in from the middle towards the left (50–100%). */
+.layoutToSplit .layoutBand1 {
+  animation: layoutBand1Out 0.5s linear both;
+}
+.layoutToSplit .layoutBand3 {
+  animation: layoutBand3Out 0.5s linear both;
+}
+.layoutToSplit .layoutHalf {
+  animation: layoutHalfWipe 0.5s linear both;
+}
+@keyframes layoutBand1Out {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in;
+  }
+  30%,
+  100% {
+    transform: translateX(-13px);
+  }
+}
+@keyframes layoutBand3Out {
+  0%,
+  15% {
+    transform: none;
+    animation-timing-function: ease-in;
+  }
+  45%,
+  100% {
+    transform: translateX(-13px);
+  }
+}
+@keyframes layoutHalfWipe {
+  0%,
+  50% {
+    transform: scaleX(0);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layoutToUnified .layoutHalf,
+  .layoutToUnified .layoutBand,
+  .layoutToSplit .layoutHalf,
+  .layoutToSplit .layoutBand {
+    animation: none;
+  }
+}

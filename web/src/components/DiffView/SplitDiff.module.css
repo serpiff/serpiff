@@ -1,0 +1,1168 @@
+/* Long lines wrap (like GitHub) instead of overflowing horizontally, so
+ * the pane never needs to scroll sideways and the split always fills
+ * exactly the pane's visible width, 50/50 — see `.text` below for the
+ * wrapping rules and `ROW_COLUMNS` (lib/diffColumns.ts) for why the two
+ * text tracks are equal `minmax(0, 1fr)` grid columns rather than
+ * content-sized ones. */
+/* When a diff renders (as opposed to `FileDiffSection`'s `.status`
+ * fallbacks — too large/loading/error/binary), this is the card's actual
+ * bottom, so it rounds its own bottom corners to match `.section`'s
+ * (FileDiffSection.module.css) — same reasoning as `FileHeader`'s own top
+ * corners. Unlike the header, this also needs to clip: its rows
+ * (below) are the ones with an actual background to clip (added/removed
+ * row tints) that would otherwise visibly poke out past the rounded
+ * corner as a small square. `.grid` isn't an ancestor of `FileHeader`'s
+ * sticky header, but it IS one of the peek cards' headers (Issue #1456,
+ * docs/design.md §10 "ピークのヘッダーの追従"), which stick to the pane
+ * from inside it. So `overflow: clip`, not `hidden`: no scroll container
+ * (it would hold the header) and no stacking context (a nested card's
+ * header must compete with its parent's in one context, where the later one
+ * paints on top). The stuck header stays inside its own card, so the clip
+ * never cuts it. */
+.grid {
+  position: relative;
+  width: 100%;
+  /* 5px, not `.section`'s own 6px — see `FileHeader`'s `.header` comment. */
+  border-radius: 0 0 5px 5px;
+  overflow: clip;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  tab-size: 4;
+}
+
+/* `display: grid`'s default `align-items: stretch` is what keeps a
+ * Modified row's two halves the same height when one side wraps to more
+ * lines than the other: `.num`/`.text` are the grid CELLS themselves (not
+ * separate elements padded to match), so each one's `background` already
+ * covers the full, stretched cell height — the taller side's wrap simply
+ * grows the whole grid row, and the shorter side's cell (and its
+ * background) stretches to match, with no extra height/align-self rule
+ * needed here. */
+.row {
+  display: grid;
+  width: 100%;
+}
+
+/* Issue #489 (docs/design.md §2 "色覚への配慮" "記号"): the `+` / `-` sign
+ * cell after a line-number cell. Its own grid cell (`SIGN_TRACK`), so it is
+ * never part of a text selection (`user-select: none`) and a wrapped line's
+ * text keeps its left edge. The background rules below follow the number
+ * cell's colour side by side (`.signLeft` / `.signRight`; `.signUnified`
+ * follows the Unified line). The sign's own colour is the inline diff's
+ * underline colour, which the P/D and Tritanopia palettes replace. */
+.sign {
+  padding: 0 4px;
+  text-align: center;
+  user-select: none;
+  white-space: pre;
+}
+.signRemoved {
+  color: var(--diff-inline-removed-line);
+}
+.signAdded {
+  color: var(--diff-inline-added-line);
+}
+
+.num {
+  padding: 0 8px;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+  white-space: pre;
+  /* Containing block for `.plus` (M4 段階 3b), which anchors to this
+   * cell's own left edge — see that rule's own comment. */
+  position: relative;
+}
+
+/* M4 段階 3b (docs/design.md §16 "行コメント"): the "+" on a commentable
+ * line-number cell — the Review button's own make-up (`--accent` text,
+ * 1px `--accent` border, `--info-bg`, not filled), overlaid at the cell's
+ * left edge. Shown only for the HALF of the row under the pointer (the num
+ * cell itself, or its text cell) — a modified row, with both a LEFT and a
+ * RIGHT "+", never shows two at once (docs/design.md §16 "行コメント" "「+」").
+ * `:has()` is already used elsewhere in this app's CSS (HoverTooltip). */
+.plus {
+  display: none;
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid var(--accent);
+  background: var(--info-bg);
+  color: var(--accent);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+.plus:hover {
+  filter: brightness(1.06);
+}
+.grid:not([data-range-drag], [data-card-range-drag]) .numLeft:hover .plus,
+.grid:not([data-range-drag], [data-card-range-drag]) .row:has(.signLeft:hover, .textLeft:hover) .numLeft .plus,
+.grid:not([data-range-drag], [data-card-range-drag]) .numRight:hover .plus,
+.grid:not([data-range-drag], [data-card-range-drag]) .row:has(.signRight:hover, .textRight:hover) .numRight .plus {
+  display: flex;
+}
+
+/* M4 段階 4b (docs/design.md §16 "スレッド", "複数行の作成"): a NEW draft's
+ * current multi-line range — the number cell of every row it covers, on
+ * the draft's own side only, tinted with the same `--selected-bg` a text
+ * selection/highlight uses elsewhere in this app (not the hover tint's
+ * `color-mix`, which reads as transient rather than a standing selection).
+ * The same tint shows the range being dragged out from a "+" (#374), on the
+ * dragged side. Issue #489: a 3px `--accent` line down its left edge as well
+ * (whatever the palette), a mark that isn't a colour — the dark P/D and Tritanopia added
+ * number cell (`#0c2d4a`) is close to `--selected-bg`. */
+.numRange {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 100vmax var(--selected-bg);
+}
+
+/* `pre-wrap` keeps runs of spaces significant (like `pre`) but allows
+ * wrapping at them; `overflow-wrap: anywhere` additionally allows breaking
+ * inside a word when a whole word doesn't fit; `word-break: break-all`
+ * covers the remaining case `overflow-wrap` doesn't — a single run with no
+ * break opportunities at all (e.g. a long minified identifier or hash) —
+ * so nothing can ever force this column wider than its track and reopen
+ * horizontal overflow. */
+.text {
+  padding: 0 8px;
+  /* Issue #228: `.inlineRemoved`/`.inlineAdded`/`.indentAdded`/
+   * `.indentRemoved` stretch their background to the full line height with
+   * a vertical padding (below); when the font's content area is taller than
+   * 1em that padding pokes a pixel or so out of the line, so cut it at the
+   * cell. `clip` (not `hidden`) so the cell never becomes a scroll
+   * container. Nothing inside a `.text` is positioned outside its own line
+   * (`.plus` and `.anchorControls` live in other cells or the
+   * row), and the hover/flash film is an inset `box-shadow`: the cell's own,
+   * which `overflow` does not clip, and (Issue #288) one on those spans and
+   * the search marks, which is clipped exactly where their background is. */
+  overflow: clip;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+/* Issue #131 i3 (docs/design.md §20 "検索"): a search match's own
+ * highlight (`TokenizedText`'s `<mark>`s — `lib/search.ts`'s `markTokens`).
+ * `color: inherit` on the plain match preserves whatever Shiki token colour
+ * (or the plain-text default) was already there — only the CURRENT match
+ * forces its own (`--search-current-text`, chosen per-theme in `index.css`
+ * to read against the brighter `--search-current` background in both). Both
+ * reset `background: none`/inherit nothing from the UA stylesheet's own
+ * `<mark>` styling (a yellow-on-black regardless of theme) that would
+ * otherwise fight the row's own added/removed/context colour underneath. */
+.searchMatchMark {
+  background: var(--search-match);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.searchCurrentMark {
+  background: var(--search-current);
+  color: var(--search-current-text);
+  border-radius: 2px;
+}
+
+/* The identifier a click is waiting on (docs/design.md §10 "待っている間の印"): a dotted underline in
+ * the accent colour that flows along the word. Still dots under reduced motion. */
+.pendingMark {
+  background-image: radial-gradient(circle at center, var(--accent) 0.9px, transparent 1.2px);
+  background-size: 4px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  padding-bottom: 1px;
+  animation: pendingMarkFlow 0.6s linear infinite;
+}
+
+@keyframes pendingMarkFlow {
+  to {
+    background-position: 4px 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pendingMark {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .pendingMark {
+    background-image: none;
+    text-decoration: underline dotted;
+  }
+}
+
+/* The call / use site a Calls / Usages peek was opened for (`lib/refMarks.ts`, docs/design.md §10):
+ * the identifier's own range. A translucent accent, so the token colour keeps reading through it. */
+.refMark {
+  background: var(--ref-ident);
+  color: inherit;
+  border-radius: 2px;
+  outline: 1px solid var(--ref-ident-edge);
+}
+
+/* The whole line that holds one (drawn before the hover / flash films below so those win while
+ * they last): the same inset-film technique as `.rowHovered`, in `--ref-line`, so the added /
+ * removed colour of the row still shows through. Stays until the peek closes. */
+.rowRef > .gutter,
+.rowRef > .num,
+.rowRef > .sign,
+.rowRef > .text {
+  box-shadow: inset 0 0 0 100vmax var(--ref-line);
+}
+
+/* The inline-diff / indent / search spans paint their own background over the cell's film, so
+ * they get the same film (Issue #288, as below for the hover). */
+.rowRef > .text :is(.inlineRemoved, .inlineAdded, .indentAdded, .indentRemoved, .searchMatchMark, .searchCurrentMark) {
+  box-shadow: inset 0 0 0 100vmax var(--ref-line);
+}
+
+/* The plain rule above would replace these cells' own shadows (the search "current" line, the
+ * comment range): keep them, the film on top and the original shadow below (#374 / #489, as the
+ * hover does). */
+.rowRef > .gutter.gutterSearchCurrent {
+  box-shadow:
+    inset 2px 0 0 var(--search-current),
+    inset 0 0 0 100vmax var(--ref-line);
+}
+.rowRef > .num.numRange {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 100vmax var(--ref-line),
+    inset 0 0 0 100vmax var(--selected-bg);
+}
+
+/* Hover affordance for click-to-select (see `RowProps.hovered`): a
+ * translucent tint laid over every cell of every row of the unit under the
+ * pointer (an inset shadow composes with the cell's own added/removed/
+ * context color; a `background` swap would hide which kind of change the
+ * row is), same idea as the file tree's `--hover-bg` on hoverable rows.
+ * Tracked, painted and clickable across the whole row (seam and
+ * line-number columns included), so the tint covers exactly what the
+ * cursor bar will and a click anywhere on it selects. */
+/* The grid CELLS only — not the overlays that are also direct children
+ * (`.anchorControls`, `.currentBar`), which would otherwise get a second
+ * layer of tint on top of the cell they float over and read as a
+ * differently-colored box around the checkbox. The background-bearing spans
+ * inside `.text` get the same film too (Issue #288, after `.rowFlashOut`
+ * below). */
+.rowHovered > .gutter,
+.rowHovered > .num,
+.rowHovered > .sign,
+.rowHovered > .text {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* #374: a number cell inside a comment range keeps its `--selected-bg` under
+ * the hover / flash film (the plain rules above would replace the range's own
+ * `box-shadow`): the film is the first (top) layer, the range colour the
+ * second. */
+.rowHovered > .num.numRange,
+.rowFlash > .num.numRange {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent),
+    inset 0 0 0 100vmax var(--selected-bg);
+}
+
+/* M3 段階 4 (docs/design.md §11, "着地点を光らせる"): an
+ * explicit jump/`[`/`]` landing (`Row`'s `flash` prop — n/p/j/k/row click
+ * never set it, PR #11's own decision to drop their flash stands) briefly
+ * re-applies this exact same 7% film to the landed unit's rows, then fades
+ * it out — composing with the row's own colour instead of washing over it,
+ * unlike the solid `.flashOverlay` wash removed 2026-09-19 (see `Row`'s own
+ * JSX comment above `.currentBar`'s use).
+ *
+ * Two classes, not one, for an asymmetric transition: the appearance must
+ * be instant (the moment the jump lands, not fading in as if it were
+ * always a little there) while the disappearance fades over 0.4s. A CSS
+ * transition only animates a property change while `transition` itself is
+ * present on the AFTER-change style — so packing both `box-shadow` and
+ * `transition` into ONE class that `SplitDiff.tsx` simply adds then
+ * removes would (a) also animate the appearance, since that class's own
+ * transition is active for its own addition too, and (b) skip the
+ * disappearance's fade entirely, since removing the class removes the
+ * transition at the very instant it removes the box-shadow it was meant to
+ * animate. `.rowFlash` is the instant on/hold phase (no transition of its
+ * own, same 7% shadow value as `.rowHovered`); `SplitDiff.tsx` swaps to
+ * `.rowFlashOut` below — same `box-shadow` PROPERTY, but the transparent
+ * VALUE it's animating TOWARD, plus the transition itself — for the fade,
+ * then drops the class entirely once that finishes, so this transition
+ * never leaks onto `.rowHovered`'s own deliberately-instant on/off above. */
+.rowFlash > .gutter,
+.rowFlash > .num,
+.rowFlash > .sign,
+.rowFlash > .text {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.rowFlashOut > .gutter,
+.rowFlashOut > .num,
+.rowFlashOut > .sign,
+.rowFlashOut > .text {
+  transition: box-shadow 0.4s ease;
+  box-shadow: inset 0 0 0 100vmax transparent;
+}
+
+.rowFlashOut > .num.numRange {
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 100vmax transparent,
+    inset 0 0 0 100vmax var(--selected-bg);
+}
+
+/* Issue #288 (docs/design.md §2 "行内差分" "膜の重ね方"): the cell's
+ * film is an inset `box-shadow`, painted above the cell's own background but
+ * BELOW its children, so a child span with its own background (an inline
+ * range, an indent mark, a search `<mark>`) covers it and the film would
+ * skip exactly those spans. Give them the same film (same value, same 0.4s
+ * flash fade). A span nested in another (a `<mark>` inside a range) paints
+ * its own background over the outer span's film, so the film never doubles. */
+.rowHovered > .text :is(.inlineRemoved, .inlineAdded, .indentAdded, .indentRemoved, .searchMatchMark, .searchCurrentMark),
+.rowFlash > .text :is(.inlineRemoved, .inlineAdded, .indentAdded, .indentRemoved, .searchMatchMark, .searchCurrentMark) {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.rowFlashOut > .text :is(.inlineRemoved, .inlineAdded, .indentAdded, .indentRemoved, .searchMatchMark, .searchCurrentMark) {
+  transition: box-shadow 0.4s ease;
+  box-shadow: inset 0 0 0 100vmax transparent;
+}
+
+/* No fade — the film simply shows for the same ~1s hold and then
+ * disappears. */
+@media (prefers-reduced-motion: reduce) {
+  .rowFlashOut > .gutter,
+  .rowFlashOut > .num,
+  .rowFlashOut > .sign,
+  .rowFlashOut > .text {
+    transition: none;
+  }
+  .rowFlashOut > .text :is(.inlineRemoved, .inlineAdded, .indentAdded, .indentRemoved, .searchMatchMark, .searchCurrentMark) {
+    transition: none;
+  }
+}
+
+.rowContext .num,
+.rowContext .sign,
+.rowContext .text {
+  background: var(--diff-context-bg);
+}
+
+.rowAdded .textRight,
+.rowAdded .signRight,
+.rowAdded .numRight {
+  background: var(--diff-added-bg);
+}
+.rowAdded .textLeft,
+.rowAdded .signLeft,
+.rowAdded .numLeft {
+  background: var(--diff-context-bg);
+}
+
+.rowRemoved .textLeft,
+.rowRemoved .signLeft,
+.rowRemoved .numLeft {
+  background: var(--diff-removed-bg);
+}
+.rowRemoved .textRight,
+.rowRemoved .signRight,
+.rowRemoved .numRight {
+  background: var(--diff-context-bg);
+}
+
+.rowModified .textLeft,
+.rowModified .signLeft,
+.rowModified .numLeft {
+  background: var(--diff-removed-bg);
+}
+.rowModified .textRight,
+.rowModified .signRight,
+.rowModified .numRight {
+  background: var(--diff-added-bg);
+}
+
+/* Issue #228 (docs/design.md §2 "行内差分"): a `modified` pair with an
+ * inline diff — like `.rowWhitespace` below the bodies are neutral (the
+ * changed ranges are `.inlineRemoved`/`.inlineAdded`), while the number
+ * cells keep the removed/added colour so the row still reads as changed. */
+.rowModifiedInline .text {
+  background: var(--diff-inline-row-bg);
+}
+.rowModifiedInline .signLeft,
+.rowModifiedInline .numLeft {
+  background: var(--diff-removed-bg);
+}
+.rowModifiedInline .signRight,
+.rowModifiedInline .numRight {
+  background: var(--diff-added-bg);
+}
+.inlineRemoved {
+  background: var(--diff-inline-removed-bg);
+}
+.inlineAdded {
+  background: var(--diff-inline-added-bg);
+}
+/* The part of a range past the leading whitespace also gets an underline
+ * (`renderInline` in SplitDiff.tsx) — on dark the tint alone is hard to
+ * spot. Not for the indentation part (that has its own tint and, in a
+ * `whitespace` row, the `·`/`→` marks). It sits on a span inside the tinted
+ * one, so a search `<mark>` inside inherits it and the underline shows
+ * through (`<mark>` sets no `text-decoration` of its own). */
+.inlineRemovedLine,
+.inlineAddedLine {
+  text-decoration-thickness: 2px;
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+.inlineRemovedLine {
+  text-decoration-color: var(--diff-inline-removed-line);
+}
+.inlineAddedLine {
+  text-decoration-color: var(--diff-inline-added-line);
+}
+/* An inline span's background only covers the font's content area (about
+ * 14px of `.grid`'s 20px line), leaving a neutral strip above and below.
+ * Vertical padding on an inline box adds to its background but not to the
+ * line's layout, so pad by half of (line height - font size) to fill the
+ * whole line; `.text` clips the little that overshoots. `4px` is that value
+ * for `.grid`'s 12px/20px, for a WebView without the `lh` unit (Safari
+ * before 16.4, Chrome before 109) — an unsupported `calc()` is dropped and
+ * this declaration stays. */
+.inlineRemoved,
+.inlineAdded,
+.indentRemoved,
+.indentAdded {
+  padding-block: 4px;
+  padding-block: calc((1lh - 1em) / 2);
+}
+
+/* Issue #162 (docs/design.md §2 "インデントだけの変更"): both sides paint
+ * the SAME neutral background — unlike added/removed/modified above, a
+ * `whitespace` row isn't itself an addition or a removal, just a reindent
+ * (`.indentAdded`/`.indentRemoved` below highlight the actual leading-
+ * whitespace span within `.text`, not this row-wide background). */
+.rowWhitespace .signUnified,
+.rowWhitespace .text {
+  background: var(--diff-whitespace-row-bg);
+}
+/* The number cells follow a changed row's, like `.rowModifiedInline` above
+ * (the gutter matches the left one, `gutterBgClass`); Unified's single
+ * line has a base and a head number (`.unifiedWsBase`/`.unifiedWsHead`). */
+.rowWhitespace .numLeft,
+.rowWhitespace .signLeft,
+.unifiedWsBase {
+  background: var(--diff-removed-bg);
+}
+.rowWhitespace .numRight,
+.rowWhitespace .signRight,
+.unifiedWsHead {
+  background: var(--diff-added-bg);
+}
+
+/* The leading-whitespace span `SplitDiff.tsx`'s `TokenizedText`
+ * (via `lib/indentSpan.ts`'s `indentDiff`) carves out
+ * of a `whitespace` row's own text — the part of each side's indentation
+ * NOT shared with the other side (see docs/design.md §2's "共通の先頭を
+ * 除いた残り"). Review b1: this background is deliberately full-strength
+ * (no opacity here) — the glyph overlay of `.wsSpaces`/`.wsTab`/`.wsIdeo` below that is
+ * faint (`--diff-whitespace-glyph`), not this range's own green/red tint, so the range
+ * still reads clearly in dark mode. */
+.indentAdded {
+  background: var(--diff-indent-added-bg);
+}
+.indentRemoved {
+  background: var(--diff-indent-removed-bg);
+}
+
+/* Issue #201 (docs/design.md §2 "空白の記号"): the whitespace glyphs.
+ * `withGlyphs` (SplitDiff.tsx, via `renderTokenizedContent`) wraps the
+ * whitespace it shows in one of these spans but keeps the REAL characters
+ * inside (review a1, #162: a tab keeps its `tab-size` width, copy and search
+ * see the real whitespace). The glyph is a `::before` overlay positioned
+ * over the span — absolutely, so it never affects layout, and pseudo-element
+ * text is not in textContent, copy or selection — in
+ * `--diff-whitespace-glyph` (not the syntax colour), faint on its own, and
+ * never takes pointer events. The tinted range of a `whitespace` row
+ * (`.indentAdded`/`.indentRemoved` above) stays at full strength. */
+.wsSpaces,
+.wsTab,
+.wsIdeo {
+  position: relative;
+}
+.wsSpaces::before,
+.wsTab::before,
+.wsIdeo::before {
+  position: absolute;
+  pointer-events: none;
+}
+/* A run of spaces: `data-ws` holds one `·` per space, so the glyphs sit on
+ * the same columns as the spaces under them (a monospace `·` is as wide as
+ * a space — no per-column tiling to round off at fractional `ch` widths). */
+.wsSpaces::before {
+  content: attr(data-ws);
+  left: 0;
+  top: 0;
+  white-space: pre;
+  color: var(--diff-whitespace-glyph);
+}
+.wsTab::before {
+  content: '→';
+  left: 0;
+  top: 0;
+  color: var(--diff-whitespace-glyph);
+}
+/* U+3000: a thin frame as wide as the character itself. */
+.wsIdeo::before {
+  content: '';
+  inset: 0.15em 0.08em;
+  border: 1px solid var(--diff-whitespace-glyph);
+  box-sizing: border-box;
+}
+
+/* Issue #229 (docs/design.md §2 "Unified 表示" "行の見た目"): one line of
+ * the one-column layout (`UnifiedRow`/`SinceViewedUnifiedRow` in
+ * SplitDiff.tsx, `UnifiedPeekLine` in PeekPanel.tsx) — `.row` plus this
+ * marker, with cells `[.gutter] .num(base) .num(head) .text`. A `-` line is
+ * red and a `+` line green across every cell; a context/whitespace line
+ * keeps `.rowContext`/`.rowWhitespace` above (`rowStyle.ts`'s
+ * `unifiedRowClassName`). */
+.unifiedRemoved .num,
+.unifiedRemoved .sign,
+.unifiedRemoved .text {
+  background: var(--diff-removed-bg);
+}
+.unifiedAdded .num,
+.unifiedAdded .sign,
+.unifiedAdded .text {
+  background: var(--diff-added-bg);
+}
+/* Issue #228: the same for a `modified` pair with an inline diff — neutral
+ * text, coloured number cells (`.rowModifiedInline` above is the Split
+ * counterpart). */
+.unifiedInlineRemoved .text,
+.unifiedInlineAdded .text {
+  background: var(--diff-inline-row-bg);
+}
+.unifiedInlineRemoved .num,
+.unifiedInlineRemoved .sign {
+  background: var(--diff-removed-bg);
+}
+.unifiedInlineAdded .num,
+.unifiedInlineAdded .sign {
+  background: var(--diff-added-bg);
+}
+
+/* The Unified line's "+": its line has one side only, so hovering anywhere
+ * on its numbers or text shows it (Split's `.numLeft:hover .plus` … rules
+ * above pick one half of the row instead). */
+.grid:not([data-range-drag], [data-card-range-drag]) .unifiedRow:has(> .num:hover, > .sign:hover, > .text:hover) .plus {
+  display: flex;
+}
+
+/* While a "+" or a line number is being dragged (#374) the grid carries
+ * `data-range-drag`: the hover rules above are all scoped to
+ * `.grid:not([data-range-drag], [data-card-range-drag])`, so no hover "+" shows. The `plusDragEnd`
+ * class keeps one "+" shown: during a "+" drag the one on the PRESSED row
+ * (dragged side only — as on GitHub it doesn't follow the pointer; a line is
+ * drawn along the range instead, `.dragLine*` below), outside a drag the one on
+ * the last-chosen line of a line-number selection (the only one that makes the
+ * selection's range). */
+.plus.plusDragEnd {
+  display: flex;
+}
+
+/* The range line: a 2px `--accent` vertical line through the "+"'s centre
+ * (3px + 16px / 2 = 11px from the cell's left edge) in the dragged side's
+ * number cells, every row from the pressed one to the dragged end so it reads
+ * as one line. The pressed row draws from the "+"'s centre (10px down the
+ * cell) toward the pointer, the end row to its far edge less the "+"'s own
+ * 2px top inset (`.plus`'s `top`) — the full row however tall it wraps.
+ * Under the "+" button itself (`::before` precedes it in paint order). */
+.dragLine::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  width: 2px;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+  pointer-events: none;
+}
+.dragLineStartDown::before {
+  top: 10px;
+}
+.dragLineStartUp::before {
+  bottom: auto;
+  height: 10px;
+}
+.dragLineEndDown::before {
+  bottom: 2px;
+}
+.dragLineEndUp::before {
+  top: 2px;
+}
+
+.emptyHalf {
+  background: var(--diff-empty-bg);
+}
+
+/* docs/design.md §2「選択とコピー」: once a press has begun in one side's text
+ * cell (`recordSelectSide` puts `data-select-side` on the grid), every other
+ * cell of the diff rows stops looking selected; the copied text is built by
+ * `lib/copySide.ts`. Only the rows' own cells: a card's textarea or a peek is
+ * not a child of `.row`, so selecting there still works. The descendant
+ * `::selection` rules are for WebKit, which looks for the highlight on the
+ * text's direct parent (a token span), see `lib/webkitHighlightWrap.ts`. */
+.grid[data-select-side='left'] .row > :not([data-copy-side='left']),
+.grid[data-select-side='right'] .row > :not([data-copy-side='right']),
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified']) {
+  user-select: none;
+}
+.grid[data-select-side='left'] .row > :not([data-copy-side='left'])::selection,
+.grid[data-select-side='left'] .row > :not([data-copy-side='left']) ::selection,
+.grid[data-select-side='right'] .row > :not([data-copy-side='right'])::selection,
+.grid[data-select-side='right'] .row > :not([data-copy-side='right']) ::selection,
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified'])::selection,
+.grid[data-select-side='unified'] .row > :not([data-copy-side='unified']) ::selection {
+  background: transparent;
+}
+
+/* The "⋯ N lines hidden" row standing in for a folded hunk gap (see
+ * `GapRow` in SplitDiff.tsx) — a subtle diagonal stripe distinguishes it
+ * at a glance from both a `rowContext` row and the surrounding chrome,
+ * without being as loud as an added/removed row. */
+.gapCell {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--text-muted);
+  background:
+    repeating-linear-gradient(
+      45deg,
+      var(--hover-bg),
+      var(--hover-bg) 6px,
+      var(--diff-empty-bg) 6px,
+      var(--diff-empty-bg) 12px
+    );
+}
+
+/* docs/design.md §7 「範囲線」 (#1134): the gap row also
+ * keeps the line's right margin (`.textRange`'s 22px), because a unit that
+ * continues past the gap draws its line through this row. A gap that starts at
+ * a heading (`.gapCellWithHeading`, below) already reserves more. */
+.gapCellRange {
+  padding-right: 22px;
+}
+
+/* Issue #205 (docs/design.md §7): the label stays on ONE line — a gap row
+ * has the fixed `ROW_HEIGHT`, so a wrapped label would run into the rows
+ * above and below. Only `.gapHeading` shrinks (ellipsis); the "⋯ N lines
+ * hidden" text and the match badge never do. If even that does not fit, the
+ * label is clipped at its right edge. `align-items: baseline` keeps the
+ * inline-like alignment of the heading, text and badge (the row's vertical
+ * centring is `.gapCell`'s). */
+.gapLabel {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.gapLines {
+  flex-shrink: 0;
+}
+
+/* A flex container drops the space character that used to separate the
+ * heading from the text; `1ch` stands in for it. The badge keeps its own
+ * `margin-left: 6px` (shared with `FoldedRow`). */
+.gapHeading + .gapLines {
+  margin-left: 1ch;
+}
+
+/* Issue #850 / #1031: a gap with a YAML path or a declaration name is a
+ * 3-column grid — the path (or name) at the
+ * left edge (column 1), the centred block (`.gapCenter`: ▲, label, ▼, Expand
+ * all) in the middle column, and an empty column 3 of the same share as
+ * column 1 so the block stays at the row's centre — which also means the path
+ * can use at most half of the width left beside the block (column 1). The
+ * middle column is `minmax(0, auto)`: it takes its full width first, and only
+ * when the block alone is wider than the row does `.gapLabel` (`min-width: 0`)
+ * shrink, as in a gap without a path (the buttons stay). Without a path
+ * `.gapCenter` is `display: contents`, so the row is as before. */
+.gapCellWithPath {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  justify-content: stretch;
+}
+
+.gapCenter {
+  display: contents;
+}
+
+.gapCellWithPath > .gapCenter {
+  grid-column: 2;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The path itself: muted monospace (inherited from `.grid` / `.gapCell`),
+ * 8px from the row's edge. When column 1 is too narrow the END is cut with
+ * an ellipsis (`spec.template.spec.contai…`), so the keys nearest the root
+ * stay. `justify-self: start` sizes the span to its text. */
+.gapPath {
+  grid-column: 1;
+  justify-self: start;
+  min-width: 0;
+  max-width: calc(100% - 8px);
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.gapLabel > .searchMatchBadge {
+  flex-shrink: 0;
+}
+
+/* A gap with a heading floats `DeclControls` (`.anchorControls`, absolute) at
+ * the row's right edge: reserve the same room as `.anchorTextRightNarrow` so
+ * "Expand all" does not run under it when the label fills the cell. Only when
+ * the section is not `unchanged` — `DeclControls` draws nothing for one, and
+ * the padding would push the centred label off-centre for nothing. */
+.gapCellWithHeading {
+  padding-right: 64px;
+}
+
+/* M4 "Markdown" k3b: a gap piece that starts with a section heading
+ * (`GapRow`'s own `heading` prop) draws that heading's source text ahead of
+ * the "⋯ N lines hidden" text, in the text colour and semibold (the
+ * approved mock's own `.sec`) — visually distinct from `.gapLabel`'s own
+ * muted `--text-muted` tone, so the heading itself reads as content, not
+ * part of the fold chrome. */
+.gapHeading {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Issue #131 i3 (docs/design.md §20 "検索"): the small "N matches" badge on
+ * a hunk gap / folded declaration's own row, for matches hidden inside it
+ * — `GapRow`/`FoldedRow`'s own `matchCount` prop. Plain `var(--text)`, not
+ * `--search-current-text` (reserved for text drawn directly ON `mark.current`
+ * below, the bright orange): `--search-match` itself already reads fine
+ * under the ordinary text colour in both themes (a pale yellow in light
+ * mode, a muted dark amber in dark mode — see `index.css`'s own comment). */
+.searchMatchBadge {
+  composes: badge from '../../styles/searchMatch.module.css';
+  user-select: none;
+}
+
+/* Issue #113 s2 (docs/design.md §6 "前回 Viewed 時点との差分" "表示"): the
+ * "⟲ Since last viewed" heading `SinceViewedHeaderRow` (SplitDiff.tsx)
+ * draws at a `since_viewed` unit's own anchor position while `from viewed` is
+ * active — a subtle tint (not `.gapCell`'s diagonal stripe: that reads as
+ * "nothing changed here", the opposite of what this row means) distinct
+ * from every row color a real diff row can have, so it never gets mistaken
+ * for one. */
+.sinceViewedHeader {
+  background: var(--hover-bg);
+}
+
+.sinceViewedHeaderText {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 8px;
+  padding-right: 140px; /* Room for `.anchorControls`, same as `.anchorTextRight` (review a4). */
+  color: var(--text-muted);
+  font-size: 11px;
+  user-select: none;
+}
+
+.sinceViewedHeaderComments {
+  color: var(--text-faint);
+}
+
+.gapButton,
+.gapExpandAll {
+  flex-shrink: 0;
+  white-space: nowrap;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  color: var(--text-muted);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 14px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.gapButton:hover,
+.gapExpandAll:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+/* -- M2 declaration UI ---------------------------------------------------
+ * The declaration gutter column (see `rowColumns` in lib/diffColumns.ts), the
+ * anchor row's floated `DeclControls`, and the folded/sticky-strip rows.
+ * See docs/design.md §7 for the visual decisions these follow. */
+
+/* Plain (`--diff-context-bg`) base background, overridden for a removed/
+ * modified row by `.gutterRemovedBg` below (declared after this rule so it
+ * wins the cascade at equal specificity — see `gutterBgClass`'s own doc
+ * comment in SplitDiff.tsx) so its red color block extends into the gutter
+ * edge-to-edge instead of leaving a bare strip. An added row needs no
+ * override: its own left cell also paints `--diff-context-bg` (see
+ * `gutterBgClass`'s doc), matching this base exactly already. */
+.gutter {
+  display: flex;
+  /* Top-aligned, not centered: a wrapped anchor row (a long doc comment
+   * pushed to two lines by `.anchorTextRight`/`.anchorTextRightNarrow`'s
+   * reserved padding) is taller than one line, and the toggle belongs on its
+   * FIRST line — where `DeclControls` (pinned to the row's top) and the eye
+   * both are — not floating at the row's vertical midpoint. */
+  align-items: flex-start;
+  justify-content: center;
+  background: var(--diff-context-bg);
+}
+
+/* Issue #131 i3 (docs/design.md §20 "検索"): the "current" search match's
+ * own row — an orange line down the gutter's left edge — `inset` `box-shadow`, same "doesn't disturb the grid
+ * layout, composes over whatever background is already there" trick as
+ * `.numRange`/`.foldRowCurrent`. 2px, matching `.foldRowCurrent`'s own
+ * width (not `.currentBar`'s 2px absolute bar — that's the UNIT selection
+ * cursor, a different concept drawn in `--accent`, not this). */
+.gutterSearchCurrent {
+  box-shadow: inset 2px 0 0 var(--search-current);
+}
+
+.gutterRemovedBg {
+  background: var(--diff-removed-bg);
+}
+
+/* Issue #229: a Unified `+` line's gutter (`rowStyle.ts`'s
+ * `unifiedGutterBgClass`) — Split never needs it (its gutter follows the
+ * LEFT cell, never green). */
+.gutterAddedBg {
+  background: var(--diff-added-bg);
+}
+
+/* Fills the entire 16px-column x row-height gutter cell (not just the ▾
+ * glyph's own natural size), so the whole cell is clickable, not just the
+ * glyph — same "fill the reserved slot" convention as FileTree's own
+ * `.fileToggleButton`. */
+.gutterToggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: 100%;
+  /* One text line (`.grid`'s `line-height`), not the row's full height —
+   * see `.gutter` above. */
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.gutterToggle:hover {
+  color: var(--text);
+}
+
+/* Reserves room for `.anchorControls` (below) so a long line wraps before
+ * running underneath it instead of overlapping — the anchor row's right-
+ * side text cell gets `padding-right`. Review a4 (Issue #113 s2): widened
+ * from the original 64px (badge + `!` + Viewed checkbox alone, still
+ * `.anchorTextRightNarrow` below) to fit `DeclControls`' own `from viewed`/
+ * `from base` pill too, which can show alongside those on a `since_viewed`
+ * unit's anchor row — the pill's own text (up to "from viewed") plus its
+ * border/padding is roughly as wide as everything else in `DeclControls`
+ * combined. `SplitDiff.tsx`'s `Row` only reaches for THIS class when its own
+ * `sinceViewed` prop is non-null, i.e. the pill actually renders on that
+ * anchor row — `anchorByRow` (SplitDiff.tsx) pins every declaration's anchor
+ * row regardless of whether it has a pill, so reserving 140px unconditionally
+ * would wrap a plain anchor row's long lines earlier than it needs to. */
+.anchorTextRight {
+  padding-right: 140px;
+}
+
+/* The anchor row's right-side text cell when `.anchorTextRight` above
+ * doesn't apply — no `from viewed`/`from base` pill to make room for (the
+ * unit isn't `since_viewed`, its since-viewed fetch failed/is still
+ * catching up to a new `head_sha`, or Viewed was just toggled and
+ * optimistically cleared `since_viewed`), so `.anchorControls`
+ * only ever shows the badge/`!`/Viewed checkbox — the pre-#225 64px. */
+.anchorTextRightNarrow {
+  padding-right: 64px;
+}
+
+/* docs/design.md §7 「範囲線」 (Issue #165): every non-anchor text cell
+ * reserves room for `.rangeLine` below (4px line + 8px
+ * ball + margin) so code wraps before running under it. The anchor row keeps
+ * `.anchorTextRight`/`.anchorTextRightNarrow` above, which already cover the
+ * line. */
+.textRange {
+  padding-right: 22px;
+}
+
+/* The declaration range line (a thermometer), one slice per row: 4px wide,
+ * 10-14px from the row's right edge, the
+ * ball (`::after`, 8px, 8-16px from the edge — its right edge lines up with
+ * `DeclControls`' checkbox, `.anchorControls`' `right: 8px`) centred on it.
+ * Runs the full row height unless a modifier below shapes an end; wrapped
+ * rows are taller, and the line simply follows. `pointer-events: none` so it
+ * never steals a click, a text selection or a hover from the cells. */
+.rangeLine {
+  position: absolute;
+  right: 10px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--decl-range);
+  pointer-events: none;
+}
+
+/* Start under the anchor row's Viewed checkbox (`.anchorControls`: 20px
+ * tall, the 12px checkbox centred, so it ends at 16px) with a 2px gap. */
+.rangeTopAnchor {
+  top: 18px;
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+}
+
+/* A start that isn't the anchor row: just a 2px gap from the row's top. */
+.rangeTopCap {
+  top: 2px;
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+}
+
+/* The line stops at the ball's top (10px above the row's bottom: 8px ball
+ * + 2px gap below); the ball hangs 8px below that. */
+.rangeBottomBall {
+  bottom: 10px;
+}
+.rangeBottomBall::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  bottom: -8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+/* Floated over the anchor row's right edge — `.row` (the nearest positioned
+ * ancestor, `position: absolute` via its own inline style) is this element's
+ * containing block, so this doesn't disturb the row's own grid layout at
+ * all (an absolutely positioned grid child is removed from grid flow). */
+.anchorControls {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+}
+/* The narrow screen (docs/design.md §92): 20px of room to the right of the Viewed checkbox (it was 8px), which is its tap area
+ * (`Field.module.css`); the box moves 12px left, so what reserves room for it and the range line's ball (aligned with the
+ * box's right edge, §7) move 12px too: `.anchorTextRight` 140 -> 152, `.anchorTextRightNarrow` 64 -> 76,
+ * `.sinceViewedHeaderText` 140 -> 152, `.gapCellWithHeading` 64 -> 76, `.gapCellRange` and `.textRange` 22 -> 34,
+ * `.rangeLine` right 10 -> 22. */
+:global(:root[data-narrow]) .anchorControls {
+  right: 0;
+  padding-right: 20px;
+  --viewed-tap-right: 20px;
+}
+:global(:root[data-narrow]) .anchorTextRight,
+:global(:root[data-narrow]) .sinceViewedHeaderText {
+  padding-right: 152px;
+}
+:global(:root[data-narrow]) .gapCellRange {
+  padding-right: 34px;
+}
+/* After `.gapCellRange` above: a gap that has both keeps the larger one. */
+:global(:root[data-narrow]) .anchorTextRightNarrow,
+:global(:root[data-narrow]) .gapCellWithHeading {
+  padding-right: 76px;
+}
+:global(:root[data-narrow]) .textRange {
+  padding-right: 34px;
+}
+:global(:root[data-narrow]) .rangeLine {
+  right: 22px;
+}
+:global(:root[data-narrow]) .foldRow {
+  padding-right: 20px;
+  --viewed-tap-right: 20px;
+}
+
+/* The durable cursor on every row of the selected unit (see `Row`'s
+ * `current` prop): a 2px accent bar down the row's left edge, over the
+ * gutter column. Used to be paired with a brief "just navigated here" tint
+ * over the whole unit too (`.flashOverlay`, semi-transparent `--selected-bg`
+ * on top of the row's own added/removed/context color) — removed
+ * 2026-09-19, from the real app: on a large declaration spanning most of
+ * the screen, that wash competed with the diff's own colors for the whole
+ * second it lasted, hiding exactly which rows were added/removed. The bar
+ * alone still answers "where's the cursor" durably; `FileHeader`'s/
+ * `FileTree`'s own flashes (a plain `background-color` swap, not an overlay
+ * — those rows have no meaningful color of their own underneath to
+ * preserve) are unaffected, see their own doc comments. */
+.currentBar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--accent);
+}
+
+.foldRowCurrent {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* A collapsed declaration's single 22px row — plain background (not the
+ * diagonal-stripe `.gapCell` a hunk gap uses) with a dashed top/bottom
+ * border; `.foldRow + .foldRow` drops the border between two immediately
+ * adjacent folded rows (two collapsed declarations back to back) down to
+ * one shared line rather than a doubled-up pair — see the mock's own
+ * `.fold + .fold` rule. */
+.foldRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px 0 0;
+  position: relative;
+  background: var(--bg);
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  transition: background-color 0.3s ease;
+}
+
+.foldRow + .foldRow {
+  border-top: 0;
+}
+
+/* Same hover affordance as the code cells above — the whole folded row is
+ * one click target (bar the ▸ and the checkbox). */
+.foldRow:hover {
+  background: var(--hover-bg);
+}
+
+/* Same 16px as the declaration gutter column (`DECL_GUTTER_PX`,
+ * lib/diffColumns.ts) — a `FoldedRow` doesn't use the grid at all (it's a
+ * plain flex row), so this is a literal px match, not a shared constant,
+ * to keep the ▸/▾ visually aligned with the anchor row's gutter above it. */
+.foldChevron {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: 16px;
+  height: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.foldChevron:hover {
+  color: var(--text);
+}
+
+/* Sans font as the base (matching the mock's `.fold .t`), with `.foldName`
+ * below switching back to monospace for the declaration's own name — so
+ * `.foldLines`'s "⋯ N lines hidden" (which doesn't override this) reads in
+ * the same sans font as the rest of the app's UI chrome, not the code font
+ * the row it stands in for used. */
+.foldText {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+}
+
+/* Issue #205 (docs/design.md §7): only the name is ellipsized; "⋯ N lines
+ * hidden", the match badge and `DeclControls` keep their width. */
+.foldName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.foldLines {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  margin-left: 8px;
+}
+
+.foldText > .searchMatchBadge {
+  flex-shrink: 0;
+}
+
+/* The narrow screen (docs/design.md §92) has no "+": a line is chosen by tapping its number, and the bar under the diff comments
+ * (`NarrowSelectionBar`). Also keeps the sticky :hover of a touch screen from showing one. The Review-only page (§107) is narrow next to a
+ * terminal, with a mouse: there the "+" is shown as on the desktop, unless the pointer cannot hover. */
+:global(:root[data-narrow]:not([data-narrow-mouse])) .plus,
+:global(:root[data-narrow]:not([data-narrow-mouse])) .plus.plusDragEnd {
+  display: none !important;
+}
+@media not all and (hover: hover) {
+  :global(:root[data-narrow]) .plus,
+  :global(:root[data-narrow]) .plus.plusDragEnd {
+    display: none !important;
+  }
+}
+
+/* The narrow screen: tapping line numbers one after another must not be read as a double tap (zoom). */
+:global(:root[data-narrow]) .num {
+  touch-action: manipulation;
+}
+
+/* The narrow screen draws no cursor line (docs/design.md §92, decided in stage 4): the 2px accent line of the selected unit (`.currentBar`, and
+ * a folded row's `.foldRowCurrent`) cannot be told from a comment range's line, and without a keyboard the cursor means little. The selection
+ * state itself is untouched; the comment range, the search's current mark and the landing flash stay. */
+:global(:root[data-narrow]) .currentBar {
+  display: none;
+}
+:global(:root[data-narrow]) .foldRowCurrent {
+  box-shadow: none;
+}

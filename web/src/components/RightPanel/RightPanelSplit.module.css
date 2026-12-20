@@ -1,0 +1,8 @@
+/* `.body`'s row of `.main` | resizer | the right panel (App.module.css): takes what the sidebar
+ * and the graph leave, as `.main` did when it was `.body`'s direct child. */
+.split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}

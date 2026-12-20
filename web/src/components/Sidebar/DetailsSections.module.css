@@ -1,0 +1,229 @@
+/* The Assignees / Labels / Milestone sections' content (Issue #1055, docs/design.md §54), inside
+ * `DetailsPanel.module.css`'s section. The rows look like `ReviewersPanel.module.css`'s. */
+.content {
+  outline: none;
+  font-size: 12px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 6px 2px 10px;
+  color: var(--text);
+}
+.row:hover,
+.row:focus-within {
+  background: var(--hover-bg);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.closed {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+}
+
+/* The ✕ button: out of sight until the row is hovered or something in it has focus (still in the tab
+ * order, so a keyboard reader reaches it and it appears), and while the row runs. */
+.actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  opacity: 0;
+}
+.row:hover .actions,
+.row:focus-within .actions,
+.rowBusy .actions {
+  opacity: 1;
+}
+
+/* A row whose write is still on its way (§54 「送ったら閉じる」): dimmed, the spinner at the right end. */
+.rowSending {
+  opacity: 0.55;
+}
+.sendingMark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  width: 20px;
+  justify-content: center;
+}
+
+/* One line above the rows: a failed ✕ / assign yourself, or what GitHub left out. */
+.lineError {
+  composes: danger sm from '../../styles/text.module.css';
+  padding: 4px 10px 0;
+  overflow-wrap: anywhere;
+}
+.retry {
+  margin-left: 6px;
+}
+.lineWarn {
+  padding: 4px 10px 0;
+  color: var(--warn);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* A Projects row: the name over its Status line (§55). */
+.projectBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+/* The read-only Status line: the same height and size as the `xs` Status button (`.statusButton`), so both rows line up (§55).
+ * `max-width: 100%` keeps it inside the row so the name can be cut with an ellipsis (Issue #1223). */
+.status {
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 20px;
+}
+/* The content of both Status rows, one flex line. `Button` wraps its children in one span (`.label` there), so
+ * this is our own element inside it; it is `display: flex` (not inline) so it fills that span and shrinks with it. */
+.statusLine {
+  display: flex;
+  /* The text of `Status:` and the name share a baseline (their boxes differ in height, so `center` is off by a fraction of a pixel). */
+  align-items: baseline;
+}
+/* `Status:` (and anything after the value) never shrinks; `pre` keeps the trailing space of `Status: `. */
+.statusFixed {
+  flex-shrink: 0;
+  white-space: pre;
+}
+/* The value (dot, then name) makes its own gap: the dot never shrinks, only `.statusName` does. `min-width: 0`
+ * lets this box shrink below the name's full width. The dot does not shrink by itself: `.dot` in
+ * `LabelDot.module.css` has `flex-shrink: 0`. */
+.statusValue {
+  display: flex;
+  /* The name sets this box's baseline (the dot is centred on its own via `.statusDot`, so it does not take part in baseline alignment). */
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+/* Centred on the name's line; as an `align-self: center` item it does not take part in baseline alignment, so the
+ * name (not the dot's bottom edge) gives `.statusValue` its baseline. */
+.statusDot {
+  align-self: center;
+}
+/* The ellipsis goes on the name alone (on `.statusValue` the dot and name would go as one "…"). `overflow: hidden`
+ * clips to this box, so its line height must hold the glyphs: `Button` sets `line-height: 1` (an 11.5px box), which
+ * cut the descenders of g / p / y. `normal` is the font's own height. */
+.statusName {
+  line-height: normal;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Only placement: `Button` (size `xs`) owns the colour, size and height (§46, Issue #1217). The negative margin
+ * is the button's side padding (6px) plus its border (1px), so `Status:` starts where the span's does.
+ * It depends on the `xs` padding in `Button.module.css` (`[data-size='xs']`); change both together. `max-width` adds
+ * the 7px back so the right edge stays at the parent's. */
+.statusButton {
+  max-width: calc(100% + 7px);
+  margin-left: -7px;
+}
+
+/* A missing token scope (§55): what is hidden or refused, over the command to copy. */
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Development (Issue #1057, §56): the whole row is the link; `+N more` is plain text. */
+.issueLink {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.issueLink:hover .text {
+  text-decoration: underline;
+}
+.issueIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.more {
+  padding: 0 10px 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* Notifications: the sentence over its button. */
+.notify {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+}
+
+/* Participants: avatars wrapped, then `+N`. */
+.avatars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 8px;
+}
+.avatar {
+  display: inline-flex;
+}
+.moreAvatars {
+  margin-left: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* Lock conversation: the padlock, the state, the button. */
+.lockLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 10px;
+  color: var(--text-muted);
+}
+
+/* The reading-out of changes on their way (`role="status"`): read, not drawn (same recipe as `LspSetupNotice.module.css`'s `.srOnly`). */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

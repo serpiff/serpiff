@@ -1,0 +1,9 @@
+/* Visually hidden, still read out: the live region that announces the click's note. */
+.live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,187 @@
+[workspace]
+resolver = "3"
+members = ["crates/app", "crates/cli", "crates/core", "crates/i18n", "crates/lang", "crates/lsp", "crates/server"]
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+serpiff-core = { path = "crates/core" }
+serpiff-i18n = { path = "crates/i18n" }
+serpiff-lang = { path = "crates/lang" }
+serpiff-lsp = { path = "crates/lsp" }
+serpiff-server = { path = "crates/server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# OS language for the `auto` UI language (docs/design.md §44).
+sys-locale = "0.3.2"
+thiserror = "2.0"
+similar = "3.2"
+# Unicode classes (\p{L}, Script_Extensions) for the inline diff similarity
+# (docs/design.md §2 "行内差分"); already in the graph through tracing-subscriber.
+regex = "1"
+blake3 = "1.8"
+# Git LFS object ids are sha256 (the spec, docs/github-api.md §6) — a
+# separate hash from blake3 (used for serpiff's own declaration-unit
+# hashing, unrelated to LFS), so both live in the workspace.
+sha2 = "0.10"
+# NFC for comparing paths of a bot's memory (docs/design.md §84); already in the graph.
+unicode-normalization = "0.1"
+tree-sitter = "0.27"
+tree-sitter-go = "0.25"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-javascript = "0.25"
+tree-sitter-rust = "0.24.2"
+tree-sitter-kotlin = { git = "https://github.com/fwcd/tree-sitter-kotlin", rev = "d6af96d2e23ef0a8ff5ab512864378cf08fba311" }
+tree-sitter-swift = "0.7.3"
+tree-sitter-java = "0.23"
+tree-sitter-c-sharp = "0.23.5"
+tree-sitter-python = "0.25.0"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-c = "0.24.2"
+ts-parser-perl = "2.0.0"
+lsp-types = "0.97"
+tempfile = "3.27"
+base64 = "0.22"
+# Web Push to the paired phones (docs/design.md §97): RFC 8291 encryption of the payload
+# (`aes128gcm`); the VAPID JWT (RFC 8292) is signed with `p256` here, so the crate's `vapid`
+# feature (and `jwt-simple` with it) is left off.
+web-push-native = { version = "0.5", default-features = false }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+# Whether two paths are the same file (a case-insensitive filesystem folds a
+# case-colliding pair into one, docs/design.md §27); already in the graph
+# through walkdir.
+same-file = "1.0.6"
+# Gitignore-style matching of the Viewed patterns (docs/design.md §40); MIT/Unlicense.
+ignore = "0.4"
+# Version order for the language server update check (docs/design.md §8 「入っている言語サーバーの更新」);
+# already in the graph.
+semver = "1.0.28"
+# Local time for the schedules of bots (docs/design.md §77): the system zone, DST-aware; already in the graph.
+jiff = "0.2.37"
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+toml = "1.1.6"
+bytes = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+# Markdown rendering (docs/design.md §19 "Markdown"): comrak parses GFM to an
+# AST (default features off — the default pulls in a CLI, a builder-pattern
+# macro crate, and a syntax-highlighting backend, none of which serpiff
+# uses: Shiki highlights code client-side); `shortcodes` is enabled
+# explicitly for `:tada:` → 🎉 (§19 "絵文字ショートコード"); ammonia sanitizes the resulting
+# HTML, which is the actual trust boundary (comrak's own `render.unsafe_`
+# passes raw HTML straight through untouched).
+comrak = { version = "0.55.0", default-features = false, features = ["shortcodes"] }
+# Keep this the same version as comrak's own `emojis` dependency (0.8): exactly
+# one in Cargo.lock, so the `/api/emojis` completion dictionary and the
+# rendered shortcodes never disagree.
+emojis = "0.8.2"
+ammonia = "4.2.0"
+tokio = { version = "1.53.1", features = [
+    "process",
+    "rt-multi-thread",
+    "macros",
+    "signal",
+    "net",
+    "sync",
+    "time",
+    "fs",
+] }
+axum = { version = "0.8.9", features = ["ws"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", features = ["trace"] }
+rust-embed = "8.12.0"
+mime_guess = "2.0.5"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-util = "0.7.19"
+futures-util = "0.3.34"
+percent-encoding = "2.3.2"
+form_urlencoded = "1.2"
+clap = { version = "4.6.6", features = ["derive"] }
+clap_complete = { version = "4.6.11", features = ["unstable-dynamic"] }
+anyhow = "1.0.104"
+open = "5.4.4"
+http-body-util = "0.1.5"
+getrandom = "0.4.3"
+uuid = { version = "1.26.1", features = ["v4"] }
+# `core::storybook::IndexJson::entries` (Issue #161 review "m6"): a plain
+# `HashMap` iterates in a per-instance random order, so the same
+# `index.json` produced a differently-ordered `stories` list on every
+# request — `IndexMap`'s serde support deserializes a JSON object's entries
+# in the order they appear in the file (Storybook's own `index.json`
+# order), and iterates them back out the same way.
+indexmap = { version = "2", features = ["serde"] }
+# `crates/lsp/src/process_tree.rs` (Issue #130 stage 2, killing an install
+# command's WHOLE process tree, not just the immediate child): both are
+# already indirect dependencies (via the `tauri`/`windows` stack) at
+# whatever version Cargo.lock already resolved — pinned loosely enough
+# here to reuse that resolution rather than pulling in a second version.
+libc = "0.2"
+# `src/main.rs` `count_ctrl_c` (Issue #611): signal-hook-registry installs the
+# one OS-level SIGINT handler and calls every registered action; this adds a
+# second action, beside tokio's, that counts presses (tokio's own signals
+# collapse quick repeats). Already in the graph through tokio; same resolution.
+signal-hook-registry = "1.4"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+] }
+# `crates/server/src/terminal.rs` (Issue #415, docs/design.md §27): the PTY the
+# embedded terminal's shell runs in. `tokio-tungstenite` is only the tests'
+# WebSocket client (axum's own `ws` feature already pulls in the server side).
+portable-pty = "0.9"
+tokio-tungstenite = "0.29"
+tauri = "2.12.1"
+tauri-build = "2.7.1"
+tauri-plugin-single-instance = "2.4.5"
+tauri-plugin-window-state = "2.4.1"
+tauri-plugin-opener = "2.5.5"
+tauri-plugin-dialog = "2.7.3"
+tauri-plugin-updater = "2.13.2"
+# `crates/app/src/zoom_key.rs` (docs/design.md §57): AppKit calls Tauri does not wrap. Already in
+# the graph through `tauri` (same resolution); the app picks the features it uses.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false }
+objc2-foundation = { version = "0.3", default-features = false }
+muda = { version = "0.20", default-features = false }
+# Voice input for the chat composer (docs/design.md §82): whisper.cpp bindings. Needs cmake to build;
+# the server crate adds the `metal` feature on macOS.
+whisper-rs = { version = "0.16.0", default-features = false, features = ["tracing_backend"] }
+
+[package]
+name = "serpiff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The executable is serpiffd; serpiff is the app (docs/design.md §17, "実行ファイルの名前").
+[[bin]]
+name = "serpiffd"
+path = "src/main.rs"
+
+[dependencies]
+serpiff-core.workspace = true
+serpiff-server.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+signal-hook-registry.workspace = true
+
+# `Win32_System_Console` (SetConsoleCtrlHandler) on top of the workspace's
+# features, for `count_ctrl_c`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+tempfile.workspace = true

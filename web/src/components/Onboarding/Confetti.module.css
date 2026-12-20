@@ -1,0 +1,93 @@
+/* Behind the screen's parts (the shell puts them at z-index 1), over its ground. */
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.piece {
+  position: absolute;
+  top: -24px;
+  border-radius: 2px;
+  animation-timing-function: linear;
+  /* Off the screen (above) before the first fall and (below) after the last. */
+  animation-fill-mode: both;
+}
+
+.round {
+  border-radius: 50%;
+}
+
+/* The same three colours as Party Snake's confetti (`reactions.py`: removed, added, the text). */
+.removed {
+  background: var(--removed);
+}
+
+.added {
+  background: var(--added);
+}
+
+.text {
+  background: var(--text);
+}
+
+/* The fall runs past the bottom of the window: the piece starts 24px above it. */
+.fallLeftBack {
+  animation-name: fallLeftBack;
+}
+
+.fallLeftForward {
+  animation-name: fallLeftForward;
+}
+
+.fallRightBack {
+  animation-name: fallRightBack;
+}
+
+.fallRightForward {
+  animation-name: fallRightForward;
+}
+
+@keyframes fallLeftBack {
+  from {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate(-24px, calc(100vh + 24px)) rotate(-360deg);
+  }
+}
+
+@keyframes fallLeftForward {
+  from {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate(-24px, calc(100vh + 24px)) rotate(360deg);
+  }
+}
+
+@keyframes fallRightBack {
+  from {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate(24px, calc(100vh + 24px)) rotate(-360deg);
+  }
+}
+
+@keyframes fallRightForward {
+  from {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate(24px, calc(100vh + 24px)) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer {
+    display: none;
+  }
+}

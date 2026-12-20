@@ -1,0 +1,497 @@
+/* The dialog's body — no `max-height`/`overflow-y` of its own: `Dialog`'s frame (docs/design.md §48) already
+   caps at 85vh and scrolls the whole dialog, header included. */
+
+/* On the frame of `Dialog`: the body (input, Enter button, rows) at the New session form's 12px, so the
+   dialog reads at the same size as the form that opened it (#494). The title and close button keep
+   their own sizes. */
+.dialog {
+  font-size: 12px;
+}
+
+.hint {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+.prPicker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prSectionLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* One section's rows (the heading stays outside and does not scroll): at most
+   5 rows tall, the rest scrolls inside (docs/design.md §1 「セクションの高さ」).
+   Keyboard focus on a row scrolls it into view natively (rows are plain
+   buttons, no activedescendant), so no scrollIntoView is needed.
+
+   The "more above/below" shadows are pure CSS (docs/design.md §1) but not the
+   usual `background-attachment: local` + `scroll` backgrounds: rows are opaque
+   and full width, so a background behind them would never show. Instead the shadows
+   are `position: sticky` strips painted OVER the rows (always at the viewport
+   edges), and a cover strip in the list's own flow, the same size and place
+   and painted on top of the shadow, hides it while the list is scrolled to
+   that end — the same trick, with the layers swapped. The covers are
+   --edge tall blank spaces at the two ends of the content. */
+.prList {
+  /* Two lines (docs/design.md §1 「行」): 16px title line + 14px meta line + padding and border. */
+  --pr-row-height: 40px;
+  --pr-row-gap: 2px;
+  --edge: 6px;
+  /* 5 rows plus the two cover strips, so exactly 5 rows do not scroll. */
+  max-height: calc(5 * var(--pr-row-height) + 4 * var(--pr-row-gap) + 2 * var(--edge));
+  overflow-y: auto;
+  /* A focused edge row scrolls clear of the shadow strip. */
+  scroll-padding-block: var(--edge);
+  /* Every list reserves the scrollbar column, scrolling or not, so rows line up across sections. */
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.prList > .prRow + .prRow {
+  margin-top: var(--pr-row-gap);
+}
+
+.prShadowTop,
+.prShadowBottom,
+.prCoverTop,
+.prCoverBottom {
+  display: block;
+  height: var(--edge);
+  pointer-events: none;
+}
+
+.prShadowTop,
+.prShadowBottom {
+  position: sticky;
+  z-index: 1;
+}
+
+.prShadowTop {
+  top: 0;
+  margin-bottom: calc(-1 * var(--edge));
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--text) 22%, transparent), transparent);
+}
+
+.prShadowBottom {
+  bottom: 0;
+  margin-bottom: calc(-1 * var(--edge));
+  background: linear-gradient(to top, color-mix(in srgb, var(--text) 22%, transparent), transparent);
+}
+
+.prCoverTop,
+.prCoverBottom {
+  position: relative;
+  z-index: 2;
+  background: var(--bg); /* the dialog's own background (`Dialog`'s frame) */
+}
+
+.prRow {
+  box-sizing: border-box;
+  height: var(--pr-row-height, 40px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.prRow:focus-visible {
+  /* Inside the row: the list clips (and the shadow strips cover) anything drawn outside it. */
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.prRow:hover {
+  background: var(--panel-bg);
+}
+
+/* A row that already has a session tracking it: muted, so it reads
+   differently from one that will fill the PR-number field in on click. */
+.prRowExisting {
+  color: var(--text-muted);
+}
+
+.prAvatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--track-bg);
+  display: inline-block;
+  overflow: hidden;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.prNumber {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.prTitle {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.prTime {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* The row's last column, reserved on every row so the relative times line
+ * up whether or not a row carries the pill. Wide enough for the `Badge`
+ * ("created" at 10.5px, 6px of padding and a 1px frame each side, never
+ * shrinking) with room to spare against rounding. */
+.prCreatedSlot {
+  flex-shrink: 0;
+  width: 60px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The picker's two-line row body (`PullRequestPickerRowBody`, Issue #432). */
+.prBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.prLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 16px;
+}
+
+/* The title keeps its width only as far as the chips leave room. */
+.prLine > .prTitle {
+  flex: 0 1 auto;
+}
+
+.prMeta {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-muted);
+}
+
+/* The box `avatarBadge` is positioned against (the review-request dialog's new dot); the picker does not use it. */
+.prAvatarBox {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.prMeta .prAvatar {
+  width: 12px;
+  height: 12px;
+}
+
+.prAuthor {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prTimeEnd {
+  margin-left: auto;
+}
+
+.prLabels {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.prLabel {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 14px;
+  padding: 0 6px;
+  border-radius: 8px;
+  /* Without a usable color (not 6 hex digits): a neutral chip. */
+  background: var(--track-bg);
+  color: var(--text);
+}
+
+.prLabelMore {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.prReview {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.prReviewApproved {
+  color: var(--ok);
+}
+
+.prReviewChanges {
+  color: var(--danger);
+}
+
+.prReviewRequired {
+  color: var(--warn);
+}
+
+/* The search state's one list: only it scrolls (see `.dialogSearch` below). */
+.prResults {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Two rows at least, however small the window. */
+  min-height: calc(2 * 40px + 2px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The rows of the previous string, until the new ones arrive. */
+.prResultsStale {
+  opacity: 0.5;
+}
+
+/* The search state: the dialog is a column; the list grows up to what is left of the dialog's
+   height cap (the shell's 80vh) and what does not fit scrolls inside the list, so the input,
+   presets and dropdowns stay in view and Load more is not cut off. In a window too small even
+   for that (the list keeps two rows), the dialog itself scrolls. */
+.dialog.dialogSearch {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.dialogSearch > * {
+  flex-shrink: 0;
+}
+
+.dialogSearch > .prResults {
+  flex-shrink: 1;
+}
+
+.loadMore {
+  align-self: center;
+  margin-top: 4px;
+}
+
+.warning {
+  composes: warn sm from '../../styles/text.module.css';
+}
+
+.hintError {
+  composes: danger sm from '../../styles/text.module.css';
+}
+
+/* The presets below the dropdowns (docs/design.md §1 「プリセット」). */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.preset {
+  font: inherit;
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input-bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.preset:hover {
+  background: var(--panel-bg);
+}
+
+.presetOn {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.prResults > * {
+  flex-shrink: 0;
+}
+
+/* The narrow screen's search page (`narrow`, docs/design.md §93 「PR の検索」): the full-screen sheet of `NarrowNewSessionSheet.module.css`
+   (`--vvh` / `--vv-top` are the visible part above the soft keyboard). The frame is a column that never scrolls as a whole: the list
+   (the three sections, or the search results) takes what is left and scrolls inside. Under `:root[data-narrow]` to beat the frame's own
+   `max-width` / `max-height` and the dialog's sizes above. */
+:global(:root[data-narrow]) .dialogNarrow {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh, 100dvh);
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 12px 16px;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+:global(:root[data-narrow]) .dialogNarrow > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* The ✕ in the header: a tap area 10px larger every way (as the sheet's). */
+:global(:root[data-narrow]) .dialogNarrow > :first-child button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .dialogNarrow > :first-child button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+/* The list: the sections as one scrolling column (each section's own 5-row cap and shadows are the wide dialog's). */
+:global(:root[data-narrow]) .dialogNarrow > .prPicker,
+:global(:root[data-narrow]) .dialogNarrow > .prResults {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 8px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow > .prResults {
+  gap: 2px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prList {
+  max-height: none;
+  overflow: visible;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prShadowTop,
+:global(:root[data-narrow]) .dialogNarrow .prShadowBottom,
+:global(:root[data-narrow]) .dialogNarrow .prCoverTop,
+:global(:root[data-narrow]) .dialogNarrow .prCoverBottom {
+  display: none;
+}
+
+/* A tap target of 48px (two lines of text). */
+:global(:root[data-narrow]) .dialogNarrow .prRow {
+  height: 48px;
+  --pr-row-height: 48px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prLine {
+  font-size: 14px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prMeta {
+  font-size: 12px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .preset {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .presets {
+  gap: 6px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .loadMore {
+  min-height: 44px;
+}
+
+/* The repository the page searches, beside the heading. */
+.repoName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* A row never wider than the screen: what does not fit is cut with an ellipsis, not scrolled. The title takes what the label chips
+   leave, and the chips shrink (each cut with an ellipsis) before the row grows; the review decision shrinks the same way. The slot of the
+   "created" pill is only there when there is a pill. */
+:global(:root[data-narrow]) .dialogNarrow .prRow {
+  min-width: 0;
+  overflow: hidden;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prBody,
+:global(:root[data-narrow]) .dialogNarrow .prLine {
+  min-width: 0;
+  overflow: hidden;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prLine > .prTitle {
+  flex: 1 1 auto;
+  min-width: 40px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prLabels {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prLabel {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 88px;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prLabelMore {
+  flex-shrink: 0;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prReview {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prCreatedSlot {
+  width: auto;
+}
+
+:global(:root[data-narrow]) .dialogNarrow .prCreatedSlot:empty {
+  display: none;
+}

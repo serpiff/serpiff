@@ -1,0 +1,89 @@
+/* A plain full-width block: long lines wrap inside `SplitDiff`'s `.grid`
+ * (see SplitDiff.module.css) rather than growing this section wider than
+ * the pane, so there's no more need to size this to its widest in-flow
+ * child — `width: 100%` is enough, and the pane never scrolls
+ * horizontally.
+ *
+ * A GitHub-style card: bordered and rounded, spaced from its neighbors by
+ * `.scrollContent`'s own `gap` (DiffView.module.css) rather than a margin
+ * here. `border-bottom` (from `FileHeader`'s own `.header`, which used to
+ * carry both a top AND bottom border) is now this element's job alone —
+ * the header keeps only its `border-bottom`, separating it from the diff
+ * body below; this card's own `border` draws the (now single) line above
+ * it, plus the left/right/bottom edges the header never needed.
+ *
+ * No `overflow: hidden` here (a previous version had one, to clip
+ * `FileHeader`/`SplitDiff`'s row backgrounds to the rounded corners) — it
+ * turns out that WAS wrong, not merely redundant: `overflow` other than
+ * `visible` makes an element a scroll container, and a `position: sticky`
+ * descendant's containing block for stickiness purposes is its nearest
+ * *scrolling* ancestor, not just its nearest block-level one regardless of
+ * overflow (this file's own previous comment conflated the two). With
+ * `overflow: hidden` here, `FileHeader`'s sticky header was sticking
+ * relative to *this* `.section` — which never scrolls on its own, so
+ * "stuck at the top of a box that itself never moves" is indistinguishable
+ * from "not sticky at all" — instead of the real scrolling ancestor,
+ * `.scrollPane` (DiffView.module.css). The rounded-corners look is instead
+ * achieved per-element now: `FileHeader`'s `.header` rounds its own top
+ * corners directly (an element's `border-radius` always clips its own
+ * background regardless of `overflow`), and whichever element ends up as
+ * this card's actual bottom (`.status` below, or `SplitDiff`'s `.grid`)
+ * rounds its own bottom corners the same way — see each's own comment.
+ *
+ * `scroll-margin-top` matches `.scrollContent`'s own inter-card `gap`
+ * (`CARD_GAP_PX` in DiffView.tsx — kept as one named constant there,
+ * shared with the trailing-spacer math): `scrollIntoView({ block: 'start'
+ * })` (this file's own jump-to-target, FileTree, and j/k navigation) then
+ * aligns a card with its own top edge this far below the pane's top,
+ * matching the same gap every OTHER card already has above it, rather
+ * than butting the jumped-to card flush against the pane's edge with no
+ * gap at all. */
+.section {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  scroll-margin-top: 12px;
+}
+
+/* Also this card's bottom whenever it's what FileDiffSection.tsx renders
+ * last (too large / loading / error / binary — every case that isn't a
+ * real, renderable diff, which is `SplitDiff`'s `.grid` instead): rounds to
+ * match `.section`'s own corner regardless of whether this element visibly
+ * needs it (it has no background of its own to clip either way), for the
+ * same reason `.grid` does below — consistency, and defensively correct if
+ * a background is ever added here. */
+.status {
+  composes: muted md from '../../styles/text.module.css';
+  padding: 10px 12px;
+  /* 5px, not `.section`'s own 6px — see `FileHeader`'s `.header` comment. */
+  border-radius: 0 0 5px 5px;
+}
+
+.error {
+  composes: danger from '../../styles/text.module.css';
+}
+
+/* docs/design.md §2 "画像" LFS section: the muted note shown above the
+ * pointer blobs' own text diff (`SplitDiff`'s `.grid` follows it, so —
+ * unlike `.status` above — this is never this card's own bottom and gets no
+ * border-radius of its own). Same typography as `.status`, plus its own
+ * "Retry" button at the trailing end — `<img>`'s own
+ * `onerror` can't tell a transient network hiccup from the object
+ * genuinely being gone (review m2), so this is never presented as final. */
+.lfsNote {
+  composes: muted md from '../../styles/text.module.css';
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+/* Issue #52 (docs/design.md §2 "強制表示"): `.status`'s "File too large to
+ * display" with its "Show diff anyway" button at the trailing end. */
+.tooLarge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

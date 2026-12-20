@@ -1,0 +1,38 @@
+/* The dot of Claude's state (docs/design.md §59 「画面」, §71): `--info` while it answers (pulsing), `--warn` while it waits for an answer. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--info);
+}
+
+.dot[data-mark='permission'] {
+  background: var(--warn);
+}
+
+.dot[data-mark='none'] {
+  background: transparent;
+}
+
+.dot[data-mark='busy'] {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-mark='busy'] {
+    animation: none;
+  }
+}

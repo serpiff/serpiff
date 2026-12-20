@@ -1,0 +1,6 @@
+/* The footer's terminal toggle (docs/design.md §27 "画面", §38, §51): an `IconButton` (20, ghost, pressed
+ * draws a background) in the footer's right area, left of the notice chips. Same rule as the header's
+ * icon buttons: the container decides the line weight. */
+.toggle svg * {
+  stroke-width: 1.4;
+}

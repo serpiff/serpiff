@@ -1,0 +1,24 @@
+/* The setup script's textarea (docs/design.md §39「画面」): monospace, tall enough for a few lines and
+ * resizable down the page only. The rest of the dialog is `NewRepositoryDialog.module.css`'s. */
+.textarea {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+}
+
+/* The `Review requests` description sits under the `Checkbox`, outside its `<label>` (so the label's text
+ * stays what the existing DOM tests read, docs/design.md §52), indented 19px: the box (13px) plus the gap (6px). */
+.checkHint {
+  margin-left: 19px;
+}
+
+/* The two lines under the field: what the script runs with, and the caution. */
+.caution {
+  composes: warn sm from '../../styles/text.module.css';
+}
+
+/* The `Managed worktrees` number (docs/design.md §42): a short field, not the dialog's full width. */
+.number {
+  width: 6em;
+}
+

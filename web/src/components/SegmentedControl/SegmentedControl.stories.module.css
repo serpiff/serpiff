@@ -1,0 +1,19 @@
+.page {
+  padding: 16px;
+  color: var(--text);
+  background: var(--bg);
+}
+.table {
+  border-collapse: separate;
+  border-spacing: 12px 8px;
+  font-size: 12px;
+}
+.table th {
+  color: var(--text-muted);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
+}
+.wide {
+  width: 240px;
+}

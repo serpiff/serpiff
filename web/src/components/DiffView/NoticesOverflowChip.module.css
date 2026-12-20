@@ -1,0 +1,138 @@
+/* Also shared by `SuggestionsFinishedChip.tsx` (the `✦ N` chip), which imports
+ * this module instead of copying it: `.anchor`, `.chipJump`,
+ * `.header`, `.heading`, `.body` and `.divider`. (Not `.chip`:
+ * that one is sized for `WarningIcon`, see below.) Change them with both chips
+ * in mind. */
+
+/* The chip's wrapper — what the (fixed-position) list popover is placed
+ * against (`NoticesOverflowChip.tsx`'s `positionRef`). `flex-shrink: 0` so a
+ * narrow footer never squeezes it below its content's width. */
+.anchor {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  /* `WarningIcon`'s viewBox is the triangle's own outline (no side
+   * padding), so this gap alone is the space to the count. */
+  gap: 3px;
+}
+
+/* The 0-count look of both chips (docs/design.md §38「右: 通知のチップ」), shared with the `✦ N`
+ * chip: the same grey as `ReviewRequestsChip.module.css`'s `.chipEmpty` (`--panel-bg` mixed with
+ * the text colour, faint text), still, no ring; not clickable, so the pointer stays an arrow and
+ * hover changes nothing. `.anchor >` lifts the specificity over the chips' own `.chip` colours. */
+.anchor > .chipEmpty,
+.anchor > .chipEmpty:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--panel-bg));
+  color: var(--text-faint);
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Draws attention the way an unread-count badge does: a quick little jump
+ * near the start of a long cycle, then a real rest — "ジャンプし続ける
+ * アニメーションで主張する" (docs/design.md §7), tuned to read as "still here"
+ * without ever feeling frantic. A second, smaller bounce right after the
+ * first is what makes it read as a genuine "jump" (leaving the ground,
+ * landing, one small settle) rather than a plain up-down tween. */
+@keyframes noticesChipJump {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  6% {
+    transform: translateY(-5px);
+  }
+  12% {
+    transform: translateY(0);
+  }
+  16% {
+    transform: translateY(-2px);
+  }
+  20% {
+    transform: translateY(0);
+  }
+}
+.chipJump {
+  animation: noticesChipJump 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chipJump {
+    animation: none;
+  }
+}
+
+/* The rows, below the fixed header — scrolls once the `Popover` reaches its
+ * `max-height`. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heading {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.divider {
+  border-top: 1px solid var(--border);
+  margin: 2px 0;
+}
+
+/* The commands under the C++ "needs compile_commands.json" row's and the
+ * Swift "Swift needs Xcode" row's and the expired Kotlin row's (macOS) description (`LspFailedNoticeRow`): each one a monospace box with a copy
+ * button (`LspSetupNotice`'s `CommandRow`). */
+.commandList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+/* Kotlin's "Otherwise, download a new build from <link>" under the Homebrew command. */
+.otherwise {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.externalLink {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.externalLink:hover {
+  text-decoration: underline;
+}
+
+/* "Failed again." under a failed language's description (Issue #291): muted,
+ * like `LspSetupNotice.module.css`'s `.recheckResult` ("Still not found."). */
+.failedAgain {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* The list popover's always-mounted `aria-live` line (same recipe as
+ * `LspSetupNotice.module.css`'s `.srOnly`). */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

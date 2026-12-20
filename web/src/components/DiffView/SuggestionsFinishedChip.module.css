@@ -1,0 +1,66 @@
+/* The `✦ N` chip: `--ai`, the Suggestions accent. The `.notice` shape comes
+ * from `DiffView.module.css` and the jump animation from
+ * `NoticesOverflowChip.module.css`; the flex layout is restated here rather
+ * than shared because `WarningIcon` is a 9×8 glyph with no padding (3px gap),
+ * while `SuggestionsIcon`'s 16×16 viewBox leaves ~0.47px to the right of the
+ * glyph at 10px (so 2.5px here lands on the same ~3px gap), and 10px tall stays inside the
+ * text's line box, so the chip is as tall as the `⚠ N` one. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  background: color-mix(in srgb, var(--ai) 14%, transparent);
+  color: var(--ai);
+}
+
+/* A row of the list popover: the button that goes to the session, plus the
+ * Dismiss icon button (a sibling, not nested). */
+.rowWrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--hover-bg);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--ai);
+}
+
+.statusFailed {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--danger);
+}

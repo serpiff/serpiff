@@ -1,0 +1,27 @@
+/* docs/design.md §60 「画面」: the bar of a usage window, 40px by 4px. The empty part is `--border`;
+ * the filled part is muted unless the level is warn or danger, so that only a bar worth a look stands out. */
+.meter {
+  display: inline-block;
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text-muted);
+}
+
+.warn {
+  background: var(--warn);
+}
+
+.danger {
+  background: var(--danger);
+}

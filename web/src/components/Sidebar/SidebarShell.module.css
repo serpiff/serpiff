@@ -1,0 +1,113 @@
+/* The left rail (docs/design.md §13「レールと 1 区画ずつの表示」): a 40px column in the flow, left of the
+ * panel, whatever the panel's shape. 40px is `RAIL_WIDTH` in `lib/sidebarLayout.ts`, which the dock
+ * rule counts, and the card's `left` below is the same. Its buttons are `SidebarRail.module.css`'s. */
+.rail {
+  flex: 0 0 40px;
+  width: 40px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border-right: 1px solid var(--border);
+  background: var(--panel-bg);
+  position: relative;
+  /* Its own stacking context: the pop-out dim's `z-index: 200` below stays inside the rail. */
+  isolation: isolate;
+}
+.rail::-webkit-scrollbar {
+  display: none;
+}
+/* The right rail of the Develop screen (docs/design.md §68): the border is on its left, the inner edge. */
+.railRight {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+/* The sidebar's open panel and its resizer, kept in one flex row of their own so the
+ * pair can be hidden together (see `.hidden` below) without either one
+ * leaving the DOM. */
+.sidebarPair {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+/* No panel open: hidden rather than unmounted, so `FileTree`
+ * keeps its state — see `App.tsx`'s own comment. */
+.hidden {
+  display: none;
+}
+
+/* The open panel as a floating card over the diff (docs/design.md §13「並べる・重ねる」): the same
+ * element as the docked one, so nothing remounts, taken out of the flow and put where the docked
+ * one is — right of the rail (40px), under the header bar (`App.module.css`'s `.body`), top to
+ * bottom, `width` its own — so the contents do not move or change height when the shape changes;
+ * only the diff beside it gets wider or narrower. The `.sidebar`'s own right border is the card's
+ * edge; the shadow is the other floating panels' (`SessionList.module.css` `.panelFloating`), no
+ * backdrop. z-index 25: under the header bar (30), so its popovers (the session switcher,
+ * settings) open over the card, and under HoverTooltip (40), the toast (50) and the dialogs (100+). */
+.sidebarCard {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 40px;
+  height: auto;
+  z-index: 25;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+/* Under a pop-out that covers the diff (docs/design.md §48「ポップアウトとサイドバーのカード」) the
+ * card is covered (`data-covered`, `aria-hidden`; Tab and focus are kept out by `useCoveredFocusGuard`) and
+ * dimmed with the header's tint (`App.module.css` `.headerSlot[data-covered]::after`,
+ * the pop-outs' own `.backdrop`), the whole card, including the part the pop-out's backdrop does not
+ * reach. `.sidebarCard` is `position: absolute`, so it is the ::after's containing block, and its
+ * z-index makes it a stacking context: 200 is above everything inside it (the dialogs' 100 included),
+ * while against the rest of the window the whole card stays at its own 25. The pop-out's own
+ * backdrop (z-index 99, in `.diffArea`) is above the card, so where the card lies over the diff the
+ * two tints add up (about 0.70), and over the terminal or the Commits graph column only this one
+ * shows (0.45). Accepted: raising the card above the backdrop would hide the pane's left side in a
+ * narrow window, and keeping the backdrop off the card would move the pane's centring.
+ * This ::after takes a click on the part the backdrop does not reach (over the Commits graph column,
+ * the terminal) and does nothing (it closes nothing). Until #1048 the contents were `inert`; that
+ * made typing in the pop-out slow on a big diff (docs/design.md §48「覆われた側に `inert` を使わない」). */
+.rail[data-covered]::after,
+.sidebarCard[data-covered]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 200;
+}
+
+/* The card's resizer overhangs the card's edge by 3px, which the ::after above does not reach: it is
+ * not draggable while the card is covered either (Tab and focus are kept off it by `useCoveredFocusGuard`). */
+.sidebarCard[data-covered] [role='separator'] {
+  pointer-events: none;
+}
+
+.sidebar {
+  /* Width is set inline from `store.ts`'s persisted `sidebarWidth` (dragged
+   * via `SidebarResizer`), not fixed here — `flex-shrink: 0` still applies
+   * so the flex layout treats that width as authoritative rather than
+   * shrinking it to fit `.main`. */
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+/* The card of the right panel: right of the window's edge by the rail's width, not left of it. */
+.sidebarCardRight {
+  left: auto;
+  right: 40px;
+}
+
+/* The right panel's own edge is on its left. */
+.sidebarRight {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}

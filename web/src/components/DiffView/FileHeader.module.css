@@ -1,0 +1,428 @@
+/* `top: 0` keeps this visible while the pane scrolls vertically past it.
+ * Its containing block for stickiness purposes — what it actually sticks
+ * *within*, scrolling away again once that ancestor scrolls out of view —
+ * is `.section`'s own box (FileDiffSection.module.css): `.section` no
+ * longer sets `overflow: hidden` (that broke stickiness entirely — see its
+ * own comment), but it's still the nearest *block-level* ancestor, which is
+ * what actually bounds a sticky element's range regardless of overflow.
+ * The real scrolling ancestor this sticks relative to is `.scrollPane`
+ * further up (DiffView.module.css) — unaffected either way, but it's
+ * `.section`'s bounds that make each file's header only stick *within its
+ * own card* rather than past it, so the next file's header can take over.
+ *
+ * No `left: 0` needed any more: the pane never scrolls horizontally (long
+ * lines wrap instead, see SplitDiff.module.css), so there's no horizontal
+ * scroll position for the header to stay pinned against — it's already a
+ * full-width block matching `.section`'s own `width: 100%`
+ * (FileDiffSection.module.css).
+ *
+ * Only a `border-bottom` now (no `border-top`): the card itself
+ * (`.section`) draws the top edge, so a second line here would double it
+ * up. `background: var(--panel-bg)` (a step up from the plain diff body
+ * background behind it, and — importantly now that `.section` no longer
+ * clips anything — fully opaque in both themes) is what keeps rows
+ * scrolling underneath from showing through while this is stuck, on top of
+ * visually separating the header from the diff body below when it isn't.
+ * `border-radius` rounds this element's own top corners to match
+ * `.section`'s (an element's `border-radius` always clips its own
+ * background regardless of `overflow`, so this alone is enough, no
+ * ancestor `overflow: hidden` required) — `.header:not(:has(~ :not(:empty)))`
+ * below overrides this to all four corners when nothing with content
+ * follows (a collapsed section), where this header IS the entire card. `z-index: 2`, on top of `position: sticky` making this
+ * its own stacking context, keeps it painted over `SplitDiff`'s
+ * (`z-index: auto`) absolutely-positioned virtual rows as they scroll
+ * underneath. */
+/* The sticky positioning/background/border/radius live here, on the
+ * OUTER element, so `.strip` (the M2 sticky declaration bar, below) can
+ * sit right underneath `.headerRow` while both stay pinned together as one
+ * sticky unit — see the module comment above `.strip`. `.headerRow` (below)
+ * carries the actual header content's own flex layout, which used to live
+ * directly on this class before the strip needed a sibling to sit next to. */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+  /* 5px, not `.section`'s own 6px: this sits 1px inset from `.section`'s
+   * outer edge (inside its border), so its curve has to be 1px tighter to
+   * nest visually flush with the outer one rather than looking squarer/
+   * mismatched at the seam. */
+  border-radius: 5px 5px 0 0;
+  /* Always present (not just while `.flash` is applied), so both the
+   * flash-in (class added) and fade-out (class removed, ~1s later — see
+   * FileDiffSection.tsx's `useFlash` call) animate through this same
+   * transition instead of only one direction being smooth. */
+  transition: background-color 0.3s ease;
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* A collapsed section renders only this header (see FileDiffSection.tsx), and
+ * an expanded one whose later siblings all render nothing is the same —
+ * it alone is the whole card, so it needs the bottom corners rounded too,
+ * not just the top. "Alone" = no later sibling that has content: the body's
+ * wrapper (`FileDiffBody`) is always there once expanded, but empty when it
+ * renders nothing, so `:only-child` alone would no longer match (Issue #876).
+ * Same specificity as `:only-child` (`:not()`/`:has()` take their argument's).
+ * Higher specificity than the plain `.header` rule above
+ * (an extra pseudo-class), so it fully replaces that rule's
+ * `border-radius` rather than needing the two to merge. */
+.header:not(:has(~ :not(:empty))) {
+  border-radius: 5px;
+}
+
+/* While genuinely pinned (`stuck` — computed from live geometry in
+ * FileDiffSection.tsx, since `position: sticky` exposes no such state of
+ * its own), the rounded top corners have nothing correct to clip against
+ * any more: at rest, what's outside them is `.section`'s own card
+ * background (so rounding reads as the card's own top corner); once stuck,
+ * it's whichever diff row currently happens to be scrolled underneath.
+ * Squaring them off here — rather than leaving the always-on radius above
+ * to keep clipping a sliver of that passing row — is what keeps a stuck
+ * header looking the same regardless of whether this file is also
+ * selected: `.headerRow`'s own `border-radius: inherit` (below) picks
+ * this up automatically, so the cursor bar's own clip follows suit
+ * without a rule of its own (2026-09-19, from the first real-app look at
+ * a selected file's header scrolling past — the cursor bar's accent color
+ * made the ordinarily-barely-visible curve obvious, so a SELECTED stuck
+ * header visibly disagreed with an unselected one). Higher specificity
+ * than `.header:not(:has(~ :not(:empty)))` above (an extra class), so a stuck COLLAPSED
+ * header still keeps its bottom corners rounded — it's only ever the top
+ * ones a stuck header has anything scrolling underneath to begin with. */
+.header.stuck {
+  border-radius: 0;
+}
+.header.stuck:not(:has(~ :not(:empty))) {
+  border-radius: 0 0 5px 5px;
+}
+
+/* All of this section's rows have scrolled out above the header (`atEnd`
+ * — docs/design.md §15; FileDiffSection.tsx
+ * computes it from the same live geometry as `.stuck`, the instant
+ * `.stuck`'s own containing block runs out). `.stuck`'s reason for
+ * squaring the corners off — a row still flowing underneath — no longer
+ * applies once nothing is left to flow under it: it reads as a closed
+ * card instead. Same specificity as `.header.stuck` (one extra class
+ * each); placed AFTER it so the cascade favors THIS rule for the boundary
+ * instant where both can briefly be true. */
+.header.atEnd {
+  border-radius: 5px;
+}
+
+/* A brief, subtle tint — not a jarring flash — so the user can see which
+ * file the pane just scrolled to. Toggled by `FileDiffSection` via the
+ * shared `useFlash` hook (lib/useFlash.ts, also used by FileTree's file
+ * rows for the same reason); the actual "flash" look comes entirely from
+ * the `.header` transition above easing into and back out of this color. */
+.flash {
+  background: var(--selected-bg);
+}
+
+/* The durable cursor (see FileHeader.tsx's `current`): a straight 2px bar
+ * down the header's left edge, drawn on `.headerRow` (not `.header`, whose
+ * `overflow` must stay visible for the absolutely-positioned `.strip`
+ * below it) and simply clipped by the card's rounded corner — the bar
+ * itself doesn't curve, the corner just cuts the part outside it, the
+ * same way the tree's and the declaration rows' bars end square. */
+.headerRow {
+  position: relative;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* Hover affordance for click-to-select on the header's own surface (see
+ * FileHeader.tsx's `onSelectFile`) — same `--hover-bg` the file tree uses. */
+.headerRow:hover {
+  background: var(--hover-bg);
+}
+.current .headerRow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+.expandButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.expandButton:hover {
+  background: var(--hover-bg);
+}
+
+/* Issue #305: the name plus the `generated` badge after it. Takes the
+ * name's old `flex: 1`, so the badge stays next to the name and only the
+ * name is ellipsized. */
+.pathGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.path {
+  font-family: var(--font-mono);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rename {
+  color: var(--text-muted);
+}
+
+.counts {
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+  /* Only actually visible for #108's image byte-size text (`3.4 KB → 4.1
+   * KB`) — the ordinary `+n -n` case never renders any text directly here,
+   * only its own colored `.added`/`.removed` child spans, which override
+   * this via normal cascade specificity. */
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Issue #131 i3 (docs/design.md §20 "検索"): "N matches", right after the
+ * +/- counts — the same small pill as the diff pane's own gap/fold badges
+ * (`styles/searchMatch.module.css`, docs/design.md §53). */
+.searchMatchBadge {
+  composes: badge from '../../styles/searchMatch.module.css';
+  font-family: var(--font-sans);
+}
+
+.added {
+  color: var(--added);
+}
+
+.removed {
+  color: var(--removed);
+  margin-left: 4px;
+}
+
+/* Issue #162 (docs/design.md §2 "インデントだけの変更"): "· N indent-only",
+ * right after `+n -n` — `N` is already part of both counts above (a
+ * `whitespace` row is a real change, same as `modified`), so this is
+ * purely an informational BREAKDOWN of how much of `+n -n` is
+ * indentation-only. `.counts`'s own `--text-muted` already covers the
+ * color (no colored child span needed, unlike `.added`/`.removed`: this
+ * number isn't itself an addition or a removal, it's a count of both at
+ * once). */
+.indentOnly {
+  margin-left: 4px;
+}
+
+.changedBadge {
+  flex-shrink: 0;
+  color: var(--changed);
+  font-weight: 600;
+}
+
+/* M4 段階 4b (docs/design.md §16 "スレッド"): this file's thread count,
+ * before the Viewed checkbox — same `.counts`-adjacent placement as
+ * `.changedBadge`. */
+.commentCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The `·` separator and the viewer's own pending count that follow, when
+ * there is one — `--text-faint`/`--changed` respectively, same "second
+ * figure" treatment the mock settled on (docs/design.md §16 "行コメント"
+ * "件数（段階 4b で変更）"). */
+.commentCountSep {
+  color: var(--text-faint);
+}
+.commentCountPending {
+  color: var(--changed);
+  font-weight: 600;
+}
+
+/* Issue #161 (docs/design.md §21): same outlined-pill shell as
+ * the file header's `IconButton`s (docs/design.md §51), but auto-width (a text label + a small
+ * `Chevron` "play" glyph, not a square icon alone). Went through two looks
+ * before this one (2026-09-28, from the real app):
+ *  1. Plain `--border`/`--input-bg`/`--text-muted` — read as barely a
+ *     button at all next to the row's other, more clearly clickable
+ *     controls.
+ *  2. An accent outline OFF / solid accent fill ON (the same colors
+ *     the icon toggles never use, since accent/blue
+ *     already means "focus"/"selected" everywhere else in this app) — the
+ *     user asked for this reverted in favor of a color that maps onto an
+ *     existing meaning instead: OFF reads as a plain, muted button (still
+ *     bordered so it doesn't fade into plain text); ON reads GREEN, the
+ *     same `--added` family the diff itself already uses for "new" —
+ *     "this file's dock is showing" is exactly that kind of state, not a
+ *     generic selection. */
+.storiesToggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.storiesToggle:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.storiesToggleOn,
+.storiesToggleOn:hover {
+  border-color: var(--added);
+  /* Not a diff colour, so not `--diff-added-bg` (the P/D and Tritanopia palettes would turn
+   it blue). */
+  background: var(--stories-toggle-on-bg);
+  color: var(--added);
+}
+
+.viewedLabel {
+  flex-shrink: 0;
+}
+
+/* -- M2 declaration UI --------------------------------------------------- */
+
+.declProgress {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.parseErrorNotice {
+  composes: muted sm from '../../styles/text.module.css';
+  flex-shrink: 0;
+}
+
+/* The sticky "current declaration" strip — an OVERLAY positioned just below
+ * `.headerRow` (`top: 100%`), not a normal-flow sibling of it: `.header`'s
+ * own height (and so the diff grid's effective top) must stay constant
+ * whether or not the strip is showing, or showing/hiding it (which happens
+ * on every scroll frame that crosses a declaration boundary) would shift
+ * the whole grid up/down by 22px and could oscillate right at that
+ * boundary. `left`/`right: 0` span the same width as `.header` itself
+ * (`.header` is the containing block: `position: sticky` establishes one
+ * for absolutely-positioned descendants same as `position: relative`
+ * would). `border-top` + `border-bottom` (not just `-top`, since there's no
+ * following in-flow content to visually separate it from either) frame it
+ * against both the header above and the grid content it's floating over
+ * below.
+ *
+ * `height: 22px` below is mirrored as `SplitDiff.tsx`'s own
+ * `STRIP_HEIGHT_PX` (docs/design.md §11, "着地") — that effect lands a
+ * `'row'` anchor far enough down to clear this strip, since the row it's
+ * landing on is (by construction) mid-declaration, with its own unit's
+ * anchor row off-screen, which is exactly what makes this strip show in
+ * the first place. Keep the two in sync if this ever changes. */
+.strip {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px 0 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* The narrow screen (docs/design.md §92): the strip has 20px of room right of its Viewed checkbox, which is the checkbox's tap area
+ * (`Field.module.css`); the file header's row has its own 12px right padding. */
+:global(:root[data-narrow]) .strip {
+  padding-right: 20px;
+  --viewed-tap-right: 20px;
+}
+:global(:root[data-narrow]) .headerRow {
+  --viewed-tap-right: 12px; /* the row's own right padding */
+}
+
+/* A real button (not decorative — see FileHeader.tsx): the strip's own ▾
+ * folds its unit right from here, the whole reason the strip exists. */
+.stripChevron {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: 16px;
+  height: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stripChevron:hover {
+  color: var(--text);
+}
+
+.stripName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+/* docs/design.md §20 "検索" 段階 2a: a search match inside plain rendered
+ * text (a file header's/tree row's own path, a comment's search-marked
+ * `<mark>` pieces) — same visual rule as the diff's own raw-mode marks
+ * (`SplitDiff.module.css`'s `.searchMatchMark`/`.searchCurrentMark`, not
+ * `composes`d: the copies predate the shared `src/styles` modules). */
+.searchMatchMark {
+  background: var(--search-match);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.searchCurrentMark {
+  background: var(--search-current);
+  color: var(--search-current-text);
+  border-radius: 2px;
+}
+
+/* The narrow screen draws no cursor line on the file header either (docs/design.md §92); the selection itself is untouched. */
+:global(:root[data-narrow]) .current .headerRow::before {
+  display: none;
+}

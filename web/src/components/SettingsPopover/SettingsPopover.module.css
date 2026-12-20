@@ -1,0 +1,66 @@
+.groupLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+/* Issue #305: the checkbox rows (`Checkbox`, docs/design.md §52), stacked; a hint wraps
+   within the panel's max-width. */
+.checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.checkHint {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+.labelDisabled {
+  cursor: default;
+}
+
+/* The last row (docs/design.md §45「見つけやすくする」): a rule above `Repository settings…`. */
+.footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+/* The voice input model's row (docs/design.md §82 「モデル」): its state, and the button that fits it (Delete, or Cancel while it downloads). */
+.voiceModel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+}
+.voiceModelName {
+  flex: 1 1 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.voiceModelState {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voiceModelState[data-state='failed'] {
+  color: var(--danger, var(--text-muted));
+  /* The reason can be long (a request error with a URL): one line with an ellipsis; the whole text is the title. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voiceModelAsk {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--text-muted);
+}

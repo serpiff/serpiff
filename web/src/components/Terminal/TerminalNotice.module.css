@@ -1,0 +1,62 @@
+/* docs/design.md §27 "画面": what the terminal panel shows when there is no
+ * shell to show. */
+.block {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.message {
+  margin: 0;
+  color: var(--text);
+}
+
+.hint {
+  composes: muted from '../../styles/text.module.css';
+  margin: 0;
+  max-width: 460px;
+}
+
+.code {
+  font-family: var(--font-mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--hover-bg);
+}
+
+/* A one-line bar across the top of the terminal. */
+.strip {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.stripButton {
+  width: 100%;
+  cursor: pointer;
+}
+
+.stripButton:hover {
+  filter: brightness(0.96);
+}
+
+.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}

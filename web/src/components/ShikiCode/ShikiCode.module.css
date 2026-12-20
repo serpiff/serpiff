@@ -1,0 +1,23 @@
+/* Issue #131 i4 (docs/design.md §20 "検索"): a search match inside a
+ * rendered code block — `RenderedDiff.tsx`'s `CodeBlockPane` passes
+ * `ShikiCode` a `matches` prop for exactly this. Same visual rule as raw
+ * mode's own marks (`SplitDiff.module.css`'s `.searchMatchMark`/
+ * `.searchCurrentMark`, not `composes`d: the copies predate the shared
+ * `src/styles` modules): `color: inherit` on the plain match keeps whatever Shiki token
+ * colour (or the plain-text default) was already there; only the CURRENT
+ * match forces its own text colour (`--search-current-text`, chosen
+ * per-theme in `index.css` to read against the brighter `--search-current`
+ * background in both) since an inline token `style` would otherwise win the
+ * cascade over a class. Both reset `background: none`/inherit nothing from
+ * the UA stylesheet's own `<mark>` styling. */
+.searchMatchMark {
+  background: var(--search-match);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.searchCurrentMark {
+  background: var(--search-current);
+  color: var(--search-current-text);
+  border-radius: 2px;
+}

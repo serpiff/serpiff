@@ -1,0 +1,76 @@
+/* The bot dialogs' body (docs/design.md §76): the same measure as the worktree dialogs'. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  font-size: 13px;
+}
+
+.text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  margin: 0;
+  color: var(--warn);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The Purpose box (docs/design.md §76): 4 to 5 lines, scrolls when the text does not fit. */
+.purpose {
+  height: 5.5lh;
+  resize: none;
+  overflow-y: auto;
+}
+
+/* The hint and, from 8 tenths of the limit, the character count on its right. The count keeps its width while empty, so the
+   layout does not move when it appears. */
+.hintRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.count {
+  composes: muted sm from '../../styles/text.module.css';
+  flex: none;
+  min-width: 9ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.countOver {
+  composes: danger sm from '../../styles/text.module.css';
+  flex: none;
+  min-width: 9ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Read by a screen reader only. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The avatar button (docs/design.md §88) and the Name input side by side. */
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nameRow > :last-child {
+  flex: 1;
+  min-width: 0;
+}

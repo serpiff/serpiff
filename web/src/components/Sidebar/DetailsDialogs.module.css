@@ -1,0 +1,12 @@
+/* The Lock conversation dialog (Issue #1057, docs/design.md §56): the sentence, the reason choice, the buttons.
+ * The frame is `RequestReviewersDialog.module.css`'s (a failure of the lock is the Lock section's line, §54). */
+.text {
+  composes: muted md from '../../styles/text.module.css';
+  margin: 0 0 10px;
+}
+.reasons {
+  margin-bottom: 4px;
+}
+.footer {
+  margin-top: 12px;
+}

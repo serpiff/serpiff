@@ -1,0 +1,37 @@
+/* Overlaps the neighbouring column's own border (`.sidebar`'s `border-right`, the graph's, the
+ * full-file pane's `border-left`; 3px into each side) so dragging feels like "grab the border",
+ * not "find a separate strip next to it" — `z-index: 1` keeps it above the panes' own content
+ * for that overlapping 6px to actually receive pointer events. Shared by `FullFileResizer`. */
+.resizer {
+  width: 6px;
+  margin-inline: -3px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+  cursor: col-resize;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  touch-action: none;
+}
+
+.resizer:hover,
+.resizer:active,
+.active {
+  opacity: 0.35;
+}
+
+.resizer:focus-visible {
+  opacity: 0.5;
+  outline: none;
+}
+
+/* Applied to `document.body` for the duration of a drag (see
+ * `SidebarResizer.tsx`), not just to `.resizer` itself: without it, a fast
+ * drag crossing over selectable text elsewhere on the page would leave a
+ * text selection behind, and the cursor would flicker to whatever the
+ * element under the pointer specifies instead of staying `col-resize`. */
+.dragging {
+  cursor: col-resize;
+  user-select: none;
+}

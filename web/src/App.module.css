@@ -1,0 +1,201 @@
+.app {
+  display: flex;
+  /* The header bar's slot on top, then the row of sidebar | graph | diff (docs/design.md §13). */
+  flex-direction: column;
+  height: 100vh;
+  /* iOS Safari: the address bar must not push the bottom off the screen (docs/design.md §92); the same value where there is no such bar. */
+  height: 100dvh;
+  width: 100vw;
+  /* The home-screen app draws under the status bar and the home indicator (`viewport-fit=cover` in index.html); the content stays inside
+   * them (docs/design.md §95). 0 on the desktop, in the Tauri app and in an iPad's browser tab; an iPhone's Safari tab has values too (landscape), and keeps out of them as well. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The header bar's slot (`HeaderSlot.tsx`): the window's full width. Empty (no height) on the
+ * home and Setup screens, which have no header. */
+.headerSlot {
+  flex-shrink: 0;
+  position: relative;
+}
+/* Under a dialog that covers the diff (§16 「ポップアウト」: only the covered side, `data-covered` since #1048, not `inert`),
+ * the header is covered and dimmed like the diff area is: the same tint as the dialogs' own
+ * `.backdrop` (`ConversationDialog.module.css`, `CheckRunDialog.module.css`). Above the header
+ * bar's own z-index (30), below the dialogs. */
+.headerSlot[data-covered]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 31;
+}
+
+/* The footer (docs/design.md §38): under `.body`, the window's full width. The frame (height, line,
+ * background) is the footer element's own (`Footer.module.css`), so with nothing drawn into the slot
+ * (the home screen, Setup) `:empty` takes no space. `z-index: 29`, just under the header bar (30), so a popover that
+ * hangs down from the header is not hidden by the footer; the chips' popovers open upward over the diff. */
+.footerSlot {
+  flex-shrink: 0;
+  position: relative;
+  z-index: 29;
+}
+.footerSlot:empty {
+  display: none;
+}
+.footerSlot[data-covered]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 31;
+}
+
+/* Under the header bar: the sidebar | graph | diff row. `position: relative` is the floating
+ * sidebar card's containing block (`SidebarShell.module.css`). */
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+/* The Commits graph column and its resizer (docs/design.md §28), between the
+ * sidebar and the diff. */
+.graphPair {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.graph {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The diff pane, above the terminal panel (docs/design.md §27). The terminal
+ * is a sibling in `.main` (a flex column), so this takes what it leaves.
+ * `ConversationDialog.module.css`'s own `.backdrop` (in `.popoutHost`, below) is `position: absolute;
+ * inset: 0` so it covers exactly this area — never the sidebar, never the
+ * terminal, never the whole window — rather than `fixed`, which would cover
+ * the viewport the way `ReviewDialog`'s/`HelpOverlay`'s own backdrops
+ * deliberately do. */
+.diffArea {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The always-mounted wrapper of the pop-out dialogs (`ConversationDialog`, `CheckRunDialog`) inside
+ * `.diffArea`. Removing a dialog's DOM from `.diffArea` itself makes the browser redo style +
+ * layout of a big diff (~33ms); with this element staying, the dialog comes and goes inside it
+ * (docs/design.md §48「ポップアウトを閉じる速さ」). `display: contents` so it makes no box of its
+ * own: the dialogs' `.backdrop` stays absolute against `.diffArea`. */
+.popoutHost {
+  display: contents;
+}
+
+/* No session selected (or none exist): centers `.emptyCard`, which itself
+ * embeds `SessionPanelInline` so the user can act immediately rather than
+ * landing on a dead end. */
+.emptyMain {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.emptyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+}
+
+/* The automatic Setup screen: wide enough for the language servers' two columns. */
+.emptyCardWide {
+  max-width: 760px;
+}
+
+.emptyMessage {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+
+/* The right rail (docs/design.md §13「レールと 1 区画ずつの表示」): 40px (`RAIL_WIDTH` in
+ * `lib/sidebarLayout.ts`, which the dock rule counts), right of the right panel in `.body`, so as
+ * high as the panel. The icons are `SidebarRail`'s, drawn in by `RightRail`. */
+.rightRail {
+  flex: 0 0 40px;
+  width: 40px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border-left: 1px solid var(--border);
+  background: var(--panel-bg);
+  position: relative;
+  isolation: isolate;
+}
+.rightRail::-webkit-scrollbar {
+  display: none;
+}
+
+/* The home screen's header bar (docs/design.md §59): the mode toggle at the left and the "…" button at the right, in the frame the other
+ * header bars have (`DiffView.module.css`'s `.headerBar`). */
+.homeHeaderBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  position: relative;
+  z-index: 30;
+}
+
+.homeMenu {
+  margin-left: auto;
+}
+
+/* The narrow home (docs/design.md §98): the Review | Develop toggle in a row of its own above the card. */
+.emptyMainWithBar {
+  position: relative;
+  padding-top: 68px;
+}
+.narrowHomeBar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}

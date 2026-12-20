@@ -1,0 +1,24 @@
+/* The heaviest annotation level's mark and the file's total (Issue #427, docs/design.md §29),
+ * in the level's colour — shared by the Files row and the file header. */
+.mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.glyph {
+  font-weight: 700;
+}
+.failure {
+  color: var(--danger);
+}
+.warning {
+  color: var(--warn);
+}
+.notice {
+  color: var(--info);
+}

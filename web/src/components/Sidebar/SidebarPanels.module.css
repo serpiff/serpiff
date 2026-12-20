@@ -1,0 +1,115 @@
+/* The open panel of the left sidebar (docs/design.md §13「レールと 1 区画ずつの表示」): a one-row
+ * heading, then the bodies (only the open one shown) filling the rest of the height. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+/* Checks' header counts (`✕ N ● N ✓ N`, docs/design.md §29 "区画"), one colour per category. */
+.pchecks {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.failing {
+  color: var(--danger);
+}
+.pending {
+  color: var(--warn);
+}
+.success {
+  color: var(--ok);
+}
+.pchecksError {
+  color: var(--text-faint);
+}
+
+.runBtn {
+  align-self: center;
+  margin: 0 8px 0 2px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* A run is in progress (docs/design.md §24): a light of `--ai` circles the
+ * border. The background stays transparent, so the ring is a `::before` with a
+ * conic-gradient masked down to the 1px border box. Not `disabled`, so no
+ * dimming. The `0deg` fallback in `var()` matters: without `@property` the
+ * custom property is unregistered, so keyframes would flip it discretely and
+ * invalidate the background (a blinking ring); with the fallback the ring is
+ * simply still. */
+@property --run-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.runBtn.runBtnRunning[data-variant] {
+  position: relative;
+  border-color: transparent;
+}
+.runBtnRunning::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--run-angle, 0deg),
+    var(--ai),
+    color-mix(in srgb, var(--ai) 25%, transparent) 25%,
+    color-mix(in srgb, var(--ai) 25%, transparent) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: runAngle 1.6s linear infinite;
+  pointer-events: none;
+}
+@keyframes runAngle {
+  to {
+    --run-angle: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .runBtnRunning::before {
+    animation: none;
+    background: var(--ai);
+  }
+}
+
+/* Shown in the Conversation panel's BODY instead of `<ConversationPanel>`
+ * while `ConversationDialog` is open (docs/design.md §16 "Conversation"
+ * "ポップアウト") — the header (`.pheadRow`, above) stays exactly as it
+ * always is, count included, only the body beneath it is swapped out. */
+.dialogPlaceholder {
+  padding: 10px;
+  color: var(--text-faint);
+  font-size: 12px;
+  font-style: italic;
+}
+
+/* A panel's body: the open one takes the height the heading leaves. `min-height: 0` is what lets
+ * it shrink below `FileTree`/`CallsTree`'s own natural (scrollable) content height instead of
+ * forcing the flex column taller than the sidebar. */
+.pbody {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* A panel that is not the open one: hidden, not unmounted — see the component's own module
+ * comment. */
+.pbodyHidden {
+  display: none;
+}

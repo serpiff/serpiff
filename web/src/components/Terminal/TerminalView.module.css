@@ -1,0 +1,30 @@
+.view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* `FitAddon` fits xterm to this box and subtracts the padding of xterm's own
+ * element (not of this one), hence the padding goes on `.xterm`. */
+.terminal {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.terminal :global(.xterm) {
+  padding: 4px 0 0 8px;
+}
+
+/* xterm 6 paints the theme background only on its inner scrollable element,
+ * while `.xterm-viewport` (absolute, so it also covers the padding of `.xterm`
+ * above) keeps the default `background-color: #000` of xterm.css. That showed
+ * as a black band in the padding. Let `.view`'s `--bg` show through instead.
+ * The scrollbar is drawn by the scrollable element, not by this viewport, so the
+ * old "opaque scrollbar on OS X" reason for the #000 does not apply. */
+.terminal :global(.xterm .xterm-viewport) {
+  background-color: transparent;
+}

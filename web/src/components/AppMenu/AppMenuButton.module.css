@@ -1,0 +1,15 @@
+.anchor {
+  display: flex;
+  flex-shrink: 0;
+}
+
+/* Same as the Review header's `.headerIcon` / `.moreActive` (`DiffView.module.css`, docs/design.md §14, §51):
+ * the bar decides the line (1.4), and the open menu shows as pressed. (0,3,0) beats `IconButton`'s own
+ * background rules. */
+.icon svg * {
+  stroke-width: 1.4;
+}
+
+.anchor .active[data-frame] {
+  background: var(--hover-bg);
+}

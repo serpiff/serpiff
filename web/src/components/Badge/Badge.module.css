@@ -1,0 +1,46 @@
+/* docs/design.md §53. The look and tone come in as `data-look` / `data-tone`; the size is one step.
+ * The height includes the 1px frame (a `soft` badge keeps a transparent one), so the two looks line up. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.badge[data-look='outline'] {
+  border-color: currentColor;
+}
+.badge[data-tone='accent'] {
+  color: var(--accent);
+}
+.badge[data-tone='changed'] {
+  color: var(--changed);
+}
+.badge[data-tone='danger'] {
+  color: var(--danger);
+}
+.badge[data-tone='faint'] {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+.badge[data-tone='muted'] {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.badge[data-look='soft'] {
+  background: var(--hover-bg);
+  color: var(--text-muted);
+}
+
+.badge[data-mono='true'] {
+  font-family: var(--font-mono);
+}

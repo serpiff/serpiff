@@ -1,0 +1,112 @@
+/* The narrow screen's PR sheet (docs/design.md §93): a full-screen sheet like `ReviewDialog`'s (§92). The rules that fight `Dialog`'s frame
+ * (`.frame[data-size='sm']`'s max-width, its max-height) and the fields' own sizes are under `:root[data-narrow]`, which makes them heavier. `position: fixed` takes the
+ * frame out of the backdrop's padding; `--vvh` / `--vv-top` are the visible part of the page above the soft keyboard
+ * (`useNarrowScreen`), 100dvh and 0 where there is none. Only mounted on the narrow screen. */
+:global(:root[data-narrow]) .sheet {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  width: 100%;
+  max-width: none;
+  height: var(--vvh, 100dvh);
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* Padding, not a smaller box, keeps the keyboard-following `top` / `height` as they are (the visual viewport's values count the whole
+   * screen, so the insets are taken off once, here) and paints the sheet's background under the status bar and the home indicator
+   * (docs/design.md §95). The home indicator's share stays above the keyboard: a little extra room, never a hidden button. */
+  padding: calc(12px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+}
+
+/* An iPad window's controls (docs/design.md §95) sit over the sheet's top left, which is the heading row: room at its left (the sheet's own 16px counted), none above. */
+:global(:root[data-window-controls][data-narrow]) .sheet > :first-child {
+  padding-left: calc(var(--window-controls-left) - 16px);
+}
+/* The ✕ in the header: a tap area 10px larger every way. */
+:global(:root[data-narrow]) .sheet > :first-child button[data-size] {
+  position: relative;
+}
+:global(:root[data-narrow]) .sheet > :first-child button[data-size]::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* The PR field (`PickerField`, a button dressed as an input): 44px, 16px text. */
+:global(:root[data-narrow]) .pickerField {
+  height: 44px;
+  font-size: 16px;
+  padding: 0 12px;
+}
+
+/* 16px: iOS Safari zooms the page into an input smaller than that. */
+:global(:root[data-narrow]) .select,
+:global(:root[data-narrow]) .select select {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.select {
+  width: 100%;
+}
+
+.hint {
+  composes: muted sm from '../../styles/text.module.css';
+}
+
+.error {
+  composes: danger from '../../styles/text.module.css';
+  font-size: 13px;
+}
+
+.fixedRepo {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+}
+
+.previewTitle {
+  overflow-wrap: anywhere;
+}
+
+.previewNumber {
+  color: var(--text-muted);
+}
+
+.open {
+  width: 100%;
+}

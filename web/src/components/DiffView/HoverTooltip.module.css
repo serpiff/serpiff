@@ -1,0 +1,281 @@
+/* A hover tooltip that floats near the pointer (`position: fixed`, placed
+ * imperatively by HoverTooltip.tsx) — never part of any layout flow, so
+ * nothing here needs to reserve space for it. */
+
+.tooltip {
+  /* One shade for the whole signature/location band: `--hover-bg`, the
+   * existing one-step-off-`--panel-bg` surface (index.css defines it for
+   * both themes). Not `--diff-empty-bg`, which is a step off `--bg`, not
+   * `--panel-bg` — against this tooltip the two halves of the band read
+   * as different colours. */
+  --band-bg: var(--hover-bg);
+  position: fixed;
+  /* The whole point of a hover preview: it must never itself become the
+   * thing the pointer is "over", or leaving the identifier to read it
+   * would immediately hide it again (docs/design.md §9: pointer-events:
+   * none). */
+  pointer-events: none;
+  /* Portaled onto `document.body` (HoverTooltip.tsx), so this competes at
+   * the page's own stacking level, not inside DiffView's DOM — it must sit
+   * above `.headerBar` (DiffView.module.css, `z-index: 30`) or a tall
+   * tooltip flipped upward over a low hover target can end up behind the
+   * header (#117), but below Toast (`z-index: 50`). `pointer-events: none`
+   * above means the ordering never actually blocks interaction either way. */
+  z-index: 40;
+  /* Shrink-to-fit (the default for an absolutely/fixed-positioned box with
+   * no explicit width) squeezes this BEFORE the layout effect below has
+   * moved it off the provisional `left: point.x` — near the right viewport
+   * edge that squeeze wraps the doc differently than its final position
+   * would, so the very first measurement of `docTruncated` could be wrong
+   * (measured in headless Chromium, 2026-09-19). `max-content` makes the
+   * width follow the content alone, independent of where it currently sits
+   * on screen; `max-width` (below) still caps it. */
+  width: max-content;
+  max-width: 480px;
+  /* No max-height here any more — the tooltip can't scroll (see
+   * `pointer-events: none` above), so a single tooltip-wide cap left
+   * whatever didn't fit invisible with no cue at all: a large struct's
+   * signature alone could fill it and push `.location`/the doc out of view
+   * entirely. `.code` and `.doc` below each carry their OWN 8-line cap
+   * plus a fade, so this only needs `overflow: hidden` for the rounded
+   * corners (2026-09-19, from the first real-app look at long hovers). */
+  overflow: hidden;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px color-mix(in srgb, black 25%, transparent);
+  padding: 8px 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.tooltip.visible {
+  opacity: 1;
+}
+
+/* No fade for anyone who's asked for less motion — the tooltip simply
+ * appears/disappears instantly instead. */
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    transition: none;
+  }
+}
+
+/* The signature block: shaded and closed off by a hairline, so where it
+ * ends stays obvious even when a long signature wraps onto three lines and
+ * the prose under it starts short — the language server's own `---` rule is dropped in
+ * favour of this (see `crates/server/src/routes/hover_doc.rs`'s
+ * `is_horizontal_rule`). Negative side margins let the shading run to the
+ * tooltip's edges. */
+.code {
+  margin: -8px -10px 8px;
+  padding: 8px 10px;
+  background: var(--band-bg);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Capped at 8 lines so a large struct's field list (gopls, for a Go type
+   * hover, puts the whole thing in the signature fence) can't fill the tooltip and push
+   * `.location`/the doc out of view entirely (2026-09-19, from the first
+   * real-app look at long hovers). `position: relative` anchors
+   * `.truncated`'s fade (below) to this box.
+   *
+   * `box-sizing: content-box` overrides the project-wide `border-box`
+   * (index.css) ON PURPOSE here: with border-box, this element's own 8px
+   * padding + 1px border ate into the 8-line budget, so an EXACTLY 8-line
+   * signature (no `.location` after it, so the border stays) measured
+   * content shorter than its own scrollHeight by a hair and falsely showed
+   * a fade over nothing — measured in headless Chromium, 2026-09-19. Content-box
+   * keeps the cap to line-height alone; width is `auto` here so nothing
+   * changes horizontally.
+   */
+  max-height: calc(8 * 1.5em);
+  box-sizing: content-box;
+  overflow: hidden;
+  position: relative;
+}
+
+.code:last-child {
+  margin-bottom: -8px;
+  border-bottom: none;
+}
+
+/* Handing the band's bottom rule over to `.location` (above): a signature
+ * with a location under it is one block, not two. */
+.code:has(+ .location) {
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+/* The UA stylesheet's `code { font-family: monospace }` otherwise splits
+ * the font between this `<pre>` (which sets `--font-mono` and so
+ * establishes the line box's strut) and its own `<code>` child text node —
+ * mixed baselines inflated line-box height in the pre-Shiki state (one bare
+ * text node, before the tokenized `<span>`s land) enough to falsely trip
+ * `.code`'s 8-line cap, and drew the signature in the browser's default
+ * monospace instead of `--font-mono` besides (measured in headless
+ * Chromium, 2026-09-19). */
+.code code {
+  font: inherit;
+}
+
+/* ` (class Foo)` / ` (interface I)`, appended after the Shiki-highlighted
+ * signature on the SAME line (HoverTooltip.tsx's `thisDecl` prop, Issues
+ * #168 and #193, docs/design.md §8 "hover の応答"'s `this_decl`, §9 "ホバー") — muted,
+ * like `.location` below, since it's context about the signature rather
+ * than part of it; deliberately NOT run through Shiki (it's not code) and
+ * never folded into `signature` itself. */
+.thisDecl {
+  color: var(--text-muted);
+}
+
+/* One muted line naming where the hovered identifier is defined, under
+ * the signature/doc (see HoverTooltip.tsx's `target` prop) — replaces the
+ * old "covering declaration" line, which showed review state (A/M/D,
+ * Viewed) instead of a location; that's already visible on the line the
+ * reader is hovering, so it doesn't belong here too. */
+.location {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  /* Wraps (rather than an ellipsis): the line carries the location, the definitions count and the
+   * peek hint, and cutting the end would hide the hint. */
+  overflow-wrap: anywhere;
+  /* `.code` is `position: relative` (for its own fade) and paints AFTER
+   * non-positioned siblings, so without this the band painted OVER this
+   * line — slicing off the top of its glyphs, and letting a truncated
+   * band's clipped 9th-line sliver bleed through. Being positioned too and
+   * LATER in DOM order than `.code` is what lets this line win among
+   * positioned siblings (measured in headless Chromium, 2026-09-19). */
+  position: relative;
+}
+
+/* The location line sits in the signature block's own shaded band —
+ * directly under the signature, sharing its background, with no rule
+ * between them: the signature and "where it is" are one piece of
+ * information. The block's single bottom hairline then falls BELOW this
+ * line, where it separates the two things that really do differ (what and
+ * where it is, versus the prose about it). */
+.location {
+  margin: -8px -10px 8px;
+  padding: 2px 10px 8px;
+  background: var(--band-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+/* No signature above it (the language server had nothing to say): the line carries the
+ * band's top padding itself, and nothing needs separating above. */
+.location:first-child {
+  margin-top: -8px;
+  padding-top: 8px;
+}
+
+/* Nothing below it either — close the band flush with the tooltip's
+ * bottom edge instead of drawing a rule under the last thing. */
+.location:last-child {
+  margin-bottom: -8px;
+  border-bottom: none;
+}
+
+/* The asides after the location on `.location`'s line: "N definitions", and the peek hint
+ * ("⌘+Click to peek (add ⌥ for implementations), ⌥+Click for usages" — `lib/peekHint.ts`'s `peekHintText`, shown only
+ * when a peek is actually reachable from here). One step more muted than `.location` itself
+ * (`--text-faint`, not `--text-muted`) since they are secondary asides on that line, not
+ * information in their own right. */
+.hint {
+  color: var(--text-faint);
+}
+
+/* The text of one aside: the line may wrap at the " · " between them, never inside one. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Everything after `.location`: the doc prose — wrapped as one block so it
+ * can carry its own 8-line cap, same reasoning as `.code`'s (2026-09-19,
+ * from the first real-app look at long hovers): a package hover like `fmt`
+ * is hundreds of lines, and without a cap here it used to run past the
+ * tooltip's own bottom edge mid-word with no cue at all. */
+.doc {
+  /* Muted, same as the plain-text doc prose this replaced — the signature
+   * band above is the important part; `Markdown.module.css`'s own
+   * `.markdown` sets no `color` of its own for exactly this reason (so a
+   * caller like this one can). `.html a`'s accent color still wins for an
+   * actual link. */
+  color: var(--text-muted);
+  /* "8 lines" is only exact for a single paragraph — a rendered `<p>`'s own
+   * 8px bottom margin (Markdown.module.css's `.html p`) counts against the
+   * cap too, so a doc made of several short paragraphs would fade well
+   * before 8 real lines of text. Budgeting one gap's worth up front means
+   * two short paragraphs don't falsely fade (measured in headless
+   * Chromium, 2026-09-19, back when this doc was plain text rather than
+   * rendered Markdown — the same margin math still applies); a doc with
+   * MORE than one gap can still fade a little early, which is the
+   * conservative direction to be wrong in here. */
+  max-height: calc(8 * 1.5em + 8px);
+  overflow: hidden;
+  position: relative;
+}
+
+/* A fade over whatever a cap (`.code` or `.doc`) cut off — added by
+ * HoverTooltip.tsx only when it MEASURED an actual overflow
+ * (`scrollHeight > clientHeight`), never unconditionally: a fade drawn over
+ * a line that just happens to land exactly at the cap, with nothing really
+ * hidden beneath it, would look like a rendering bug. `--fade-to` picks the
+ * colour the fade ends in per container, since `.code` sits on the band's
+ * background and `.doc` sits directly on the tooltip's. */
+.code.truncated {
+  --fade-to: var(--band-bg);
+}
+
+.doc.truncated {
+  --fade-to: var(--panel-bg);
+}
+
+.truncated::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3em;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--fade-to));
+}
+
+/* The reason line (HoverTooltip.tsx's `HoverReasonTooltip`, docs/design.md §8 「出ない理由を見せる」):
+ * a single muted line instead of the signature band, with a spinning mark while the server comes up. */
+.reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  padding: 4px 10px;
+}
+
+.reasonDanger {
+  color: var(--danger);
+}
+
+.reasonSpinner {
+  flex: none;
+  animation: reasonSpin 0.9s linear infinite;
+}
+
+@keyframes reasonSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reasonSpinner {
+    animation: none;
+  }
+}

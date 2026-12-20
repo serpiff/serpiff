@@ -1,0 +1,73 @@
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-sans);
+}
+
+.controls input {
+  width: 12px;
+  height: 12px;
+}
+
+.changed {
+  display: inline-flex;
+  color: var(--changed);
+}
+
+/* Issue #113 s2 (docs/design.md §6 "トグル"): same outlined-pill shell as
+ * `FileHeader.module.css`'s `.storiesToggle`, scaled down to fit
+ * `DeclControls`' own tighter row (an anchor row is `ROW_HEIGHT` (20px), a
+ * folded row `FOLD_ROW_HEIGHT` (22px) — both smaller than the file header's
+ * own 22px-tall, roomier toolbar this borrows the look from). */
+.sinceViewedToggle {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 14px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--input-bg);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sinceViewedToggle:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.sinceViewedToggle:active {
+  background: var(--selected-bg);
+}
+
+/* The rendered status lane's three slots (`RenderedDeclControls`), one per
+ * column of `RenderedDiff.module.css`'s `.statusIcons` (`22px 12px 22px`).
+ * Fixed 14px height: `RenderedDiff.tsx`'s centering math (`STATUS_ICON_SIZE_PX`)
+ * needs a predictable box independent of the shared badge's own CSS. */
+.statusBadgeSlot,
+.statusChangedSlot,
+.statusCheckboxSlot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 14px;
+}
+
+.statusChanged {
+  display: inline-flex;
+  color: var(--changed);
+}
+
+/* Same 12px as raw's checkbox, so the range line (`right: 10px`) lines up:
+ * the 22px column's centre puts the checkbox's right edge 8px from the row's right
+ * (with `.statusLane`'s 3px spare, `RenderedDiff.module.css`). */
+.statusCheckboxSlot input {
+  width: 12px;
+  height: 12px;
+}

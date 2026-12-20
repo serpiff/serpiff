@@ -1,0 +1,244 @@
+/* docs/design.md §59 「画面」. Fills `.body` of the App (a row), where the sidebar, the graph, the
+ * diff and the rails are in the Review mode. */
+.screen {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  position: relative;
+}
+
+/* The header bar of this mode, drawn into the window's header slot: the same frame as the Review
+ * one (`DiffView.module.css`'s `.headerBar`), with the toggle at the left end. */
+.headerBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+  min-width: 0;
+}
+
+.headerInfo {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.openInReview {
+  margin-left: auto;
+}
+
+/* The same line as the Review header's icon buttons (`DiffView.module.css`'s `.headerIcon`, docs/design.md
+ * §14): CSS `stroke-width` beats the icon's own `strokeWidth` attribute (2.2), so the R here matches the D
+ * of Open in Develop. */
+.openInReview svg * {
+  stroke-width: 1.4;
+}
+
+.headerName {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.headerBranch {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.listColumn {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+
+/* The list fills the column and scrolls inside itself; the footer under it stays put. */
+.listBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The feedback button (Issue #1476), the phone button (Issue #1548) and the Chrome extension button (Issue #1570, the app only) (docs/design.md §13, §59): the rail buttons' size (40px each), side by side at the bottom left of the list column, in this order. Empty (no height) where none is offered. */
+.listFooter {
+  flex: none;
+  display: flex;
+  height: 40px;
+}
+/* `railButton` is the rail's full width; here each is a 40px square. */
+.listFooter > button {
+  width: 40px;
+}
+.listFooter:empty {
+  display: none;
+}
+
+/* A column: the chat on top, the terminal panel (§59 「ターミナル」) below it at the full width. */
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* The header's right end: the merge button (§68) and, to its right, Open in Review (§59). */
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* The gear (settings) and "…" buttons when there is no `.headerEnd` to push them to the right end (no row open, whether or not a bot is shown). */
+.appMenuAlone {
+  margin-left: auto;
+}
+
+/* The chat and the pop-outs over it (`ConversationDialog` / `CheckRunDialog`, §68): their backdrop is
+ * `position: absolute; inset: 0`, so it covers this area (the chat, not the terminal below). */
+.chatArea {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+/* While the worktree's changes show (docs/design.md §69) the chat stays mounted (its connection and process, and where it is
+ * scrolled) but takes no room and cannot be reached: out of the flow and invisible. */
+.chatHidden {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* The chat fills what the terminal leaves; it holds its own contents to a readable width (`readableWidth`). */
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.emptyText {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.emptyError {
+  margin: 0;
+  color: var(--danger);
+  max-width: 480px;
+  text-align: center;
+}
+
+/* The bot's avatar (docs/design.md §88) left of its name in the header; the name's baseline row is centred on it. */
+.headerAvatar {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  margin-right: -4px;
+}
+
+/* The narrow screen's Develop (docs/design.md §98): a full screen over the window, one of the list, the chat and the changes at a time. Fixed, like the
+ * narrow sheets (§92): `--vv-top` / `--vvh` are the visible part of the page above the soft keyboard (100dvh and 0 where there is none), so the message box sits
+ * on the keyboard. The safe area (§95) is its padding; the `--bg` behind it is painted to the edges. Under the toasts (50) and the dialogs (100). */
+.narrowScreen {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vvh, 100dvh);
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The list's top: the Review | Develop toggle. */
+.narrowTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-bg);
+}
+:global(:root[data-window-controls]) .narrowTop {
+  padding-left: var(--window-controls-left);
+}
+
+.narrowList {
+  flex: 1;
+  min-height: 0;
+  background: var(--panel-bg);
+}
+
+/* Under the header: the chat or the changes, and the Files sheet (`NarrowList`, `inset: 0` in this box) over them. */
+.narrowBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The changes' band's Files button. */
+.narrowFiles {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.narrowFiles[aria-pressed='true'] {
+  background: var(--hover-bg);
+}

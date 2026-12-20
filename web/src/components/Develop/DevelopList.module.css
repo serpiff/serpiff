@@ -1,0 +1,460 @@
+/* docs/design.md §59 「画面」. The width is the screen's (`developListWidth`). */
+.list {
+  /* In a column flex parent (Develop's `.listBody`) it takes the room; elsewhere `height` does. */
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--panel-bg);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 6px 12px;
+  flex-shrink: 0;
+}
+
+.headingText {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* §59 「区画ごとに畳む」: the chevron and the title are one button; the folded count "(N)" and the strongest mark follow, and the `+` is a sibling. */
+.sectionToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sectionToggle:hover .headingText {
+  color: var(--text);
+}
+
+.sectionCount {
+  font-weight: 400;
+  flex-shrink: 0;
+}
+
+.sectionMark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The repositories are cards (docs/design.md §59 「カードと並べ替え」), 6px apart. */
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 6px 8px;
+  /* The drop line of a reorder is placed in this box. */
+  position: relative;
+}
+
+/* §59 「カードと並べ替え」: while a card is dragged nothing is selected, and the pointer is a fist. */
+.reordering,
+.reordering * {
+  user-select: none;
+  cursor: grabbing !important;
+}
+
+/* The card that follows the pointer: over the others, with a shadow. Its offset is set by the drag itself. */
+.dragged {
+  position: relative;
+  z-index: 3;
+  background: var(--panel-bg);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.28);
+  opacity: 0.96;
+}
+
+/* Where the card will land: a line in the gap between two cards. */
+.dropLine {
+  position: absolute;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Said by a screen reader only (the position a card was moved to). */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The repository's card: its heading and its worktrees' cards in one frame. */
+.group {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* The worktrees' cards, 2px apart. */
+.worktrees {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 3px 3px;
+}
+
+/* A worktree's card: one step paler than the repository's (`--develop-card-bg`, against `--panel-bg`, in light and dark), around all the
+ * rows (chats) of one worktree. The two backgrounds are close, so the card also has a 1px `--border` line (docs/design.md §59 「カードと並べ替え」). */
+.worktree {
+  background: var(--develop-card-bg);
+  /* The rows' hover goes one step paler again on this background (in dark, --hover-bg is the card's own colour). Set as the variable,
+   * not as a `.worktree .row:hover` rule, so the selected and deleting rows' own hover rules still win. */
+  --hover-bg: var(--develop-card-hover-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* The repository's heading (docs/design.md §59 「リポジトリの見出し」): the owner's avatar (the book icon when it cannot be read), the name
+ * (the only part that shrinks, with an ellipsis) and a hover-only "+" at the right edge. */
+.groupHeading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 6px 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.groupIcon {
+  flex-shrink: 0;
+}
+
+.groupAvatar {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--track-bg);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.groupName {
+  margin: 0;
+  font: inherit;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+/* §59 「リポジトリごとに畳む」: the chevron, the avatar and the name are one button that reaches the heading's whole width
+ * (the room a finger needs on the narrow screen); only the name shrinks. */
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  color: var(--text);
+}
+
+.groupNameText {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The folded repository's worktree count, "(3)": normal weight so it reads as a note next to the name. */
+.groupCount {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+/* `visibility: hidden` keeps the room; `margin-block: -4px` makes the 20px button count as
+ * 12px tall so the heading keeps the height of a text-only one (as Review's `.repoAddButton`). */
+.groupAdd {
+  flex-shrink: 0;
+  visibility: hidden;
+  margin-block: -4px;
+}
+
+.groupDelete {
+  flex-shrink: 0;
+  visibility: hidden;
+  margin-block: -4px;
+}
+
+.groupHeading:hover .groupAdd,
+.groupHeading:hover .groupDelete {
+  visibility: visible;
+}
+
+/* A folded heading (§59 「リポジトリごとに畳む」): the strongest mark of its rows is at the right edge, so the hidden `+` and `✕` give their room up
+ * and come back, in the mark's place, while the heading is hovered. Only a heading that has the buttons is `.groupFolded` (§98: from outside and on
+ * the narrow screen there are none, and the mark stays). */
+.groupFolded .groupAdd,
+.groupFolded .groupDelete {
+  display: none;
+}
+
+.groupFolded:hover .groupAdd,
+.groupFolded:hover .groupDelete {
+  display: inline-flex;
+}
+
+.groupMark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.groupFolded:hover .groupMark {
+  display: none;
+}
+
+/* "Deleting…" in place of the hover buttons while the repository's DELETE is in flight (§1「削除中の表示」): always shown, muted like the heading. */
+.groupDeleting {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  line-height: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 4px;
+  border-radius: 4px;
+}
+
+.row:hover {
+  background: var(--hover-bg);
+}
+
+/* A worktree being deleted (docs/design.md §59 「削除を裏で進める」, like the repository's in §1「削除中の表示」):
+ * dimmed with the same 0.5 as a disabled `IconButton`, no hover background, and its button cannot be chosen. */
+.rowRemoving,
+.rowRemoving:hover {
+  opacity: 0.5;
+  background: transparent;
+}
+
+.rowRemoving .rowButton {
+  cursor: not-allowed;
+}
+
+/* A worktree being made (§59 「作成を裏で進める」): dimmed like a deleting row, but it can be chosen. */
+.rowCreating,
+.rowCreating:hover {
+  opacity: 0.5;
+}
+
+.rowSelected,
+.rowSelected:hover {
+  background: var(--selected-bg);
+}
+
+.markSlot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+}
+
+.bell {
+  display: inline-flex;
+  color: var(--warn);
+}
+
+.rowButton {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 5px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.scheduleAlert {
+  flex: none;
+  display: inline-flex;
+  color: var(--warn);
+}
+
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.branch {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* A row of a worktree after its first: the chat's name alone. The invisible 2-line `sizer` gives it the first row's height. */
+.single {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+}
+
+.sizer,
+.singleText {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.sizer {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  visibility: hidden;
+}
+
+.singleText {
+  align-self: center;
+}
+
+/* Shown on hover and while the menu is open / focused. */
+.menuButton[data-size] {
+  visibility: hidden;
+}
+
+.row:hover .menuButton[data-size],
+.row:focus-within .menuButton[data-size],
+.menuButton[data-size][aria-expanded='true'] {
+  visibility: visible;
+}
+
+.menuItem {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--hover-bg);
+  outline: none;
+}
+
+/* Keeps the add-session button and "…" in their columns on the rows that have none. */
+.menuSlot {
+  flex: none;
+  width: 20px;
+}
+
+/* Close session is not a destructive act (the conversation stays in the list of conversations). */
+.menuItemPlain {
+  color: var(--text);
+}
+
+/* The PR badge and, right of it, the Checks mark (Issue #1152) and the conflict mark (Issue #1202). */
+.prMarks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.checksMark {
+  display: inline-flex;
+  flex: none;
+}
+
+/* The conflict mark (Issue #1202), right of the Checks mark. */
+.conflictMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warn);
+}
+
+/* The narrow screen (docs/design.md §98): a row is a finger's target (44px or more) and the list is a full screen, so the type is a little larger. */
+:global(:root[data-narrow]) .rowButton {
+  min-height: 44px;
+  justify-content: center;
+  padding-block: 7px;
+}
+:global(:root[data-narrow]) .name {
+  font-size: 14px;
+}
+:global(:root[data-narrow]) .groupHeading {
+  padding-block: 8px;
+}

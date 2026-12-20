@@ -10,7 +10,7 @@ GitHubのPull Requestをローカルで効率的にレビューするための�
 - ダウンロードと使い方: <https://serpiff.com>
 - 配布物: [Releases](https://github.com/serpiff/serpiff/releases/latest)
 
-このリポジトリには配布物、サイトの公開に使うファイル、Claude Codeのmod、Chrome拡張だけを置いています。**アプリのソースコードは公開していません。**`claude-code/`にあるClaude Codeのmodと`chrome/`にあるChrome拡張はMITライセンスです。
+このリポジトリには、リリースしたバージョンごとのserpiffのソースコードを置いています。開発は別のリポジトリで行っており、ここの履歴はバージョンごとに1コミットです。配布物（Releases）、Claude Codeのmod（`integrations/claude-code/`）、Chrome拡張（`integrations/chrome/`）もここから公開しています。
 
 ## インストール
 
@@ -165,11 +165,11 @@ Claude Codeのターミナルのセッションで`/serpiff`を実行すると�
 /plugin install serpiff --marketplace serpiff/serpiff
 ```
 
-marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選びます。詳しくは[`claude-code/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/claude-code/README-ja.md)をご覧ください。
+marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選びます。詳しくは[`integrations/claude-code/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/integrations/claude-code/README-ja.md)をご覧ください。
 
 ## Chrome拡張
 
-GitHubのPull Requestのページで、ツールバーのボタンか、ヘッダーのR（Review）とD（Develop）のボタン（Pull Requestの一覧では各行の右端のボタン）から、そのPull Requestをserpiffで開けます。serpiff 0.3.10以降が必要です（Dは0.4.5以降。それより古い版ではReviewで開きます）。[Chromeウェブストア](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj)から入れてください。以前にフォルダーから読み込んだ版がある場合は、先に`chrome://extensions`で削除してください。ソースはこのリポジトリの`chrome/`として公開しています。詳しくは[`chrome/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/chrome/README-ja.md)をご覧ください。
+GitHubのPull Requestのページで、ツールバーのボタンか、ヘッダーのR（Review）とD（Develop）のボタン（Pull Requestの一覧では各行の右端のボタン）から、そのPull Requestをserpiffで開けます。serpiff 0.3.10以降が必要です（Dは0.4.5以降。それより古い版ではReviewで開きます）。[Chromeウェブストア](https://chromewebstore.google.com/detail/serpiff/khijmbpipkbnfnceldibbgmdbolkchnj)から入れてください。以前にフォルダーから読み込んだ版がある場合は、先に`chrome://extensions`で削除してください。ソースはこのリポジトリの`integrations/chrome/`として公開しています。詳しくは[`integrations/chrome/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/integrations/chrome/README-ja.md)をご覧ください。
 
 ## Orcaのプラグイン
 
@@ -178,6 +178,14 @@ Orcaのコマンドパレットかステータスバーから、Orcaで見てい
 ## 問い合わせ
 
 使い方や不具合の問い合わせはsupport@serpiff.comで受け付けますが、サポートは約束しておらず（[使用許諾契約書](https://serpiff.com/legal/eula)第10条）、答えるかどうかは提供者の判断によります。個人情報に関する請求は、プライバシーポリシーのとおりに扱います。
+
+## ライセンス
+
+serpiffはMITライセンスです（[LICENSE](https://github.com/serpiff/serpiff/blob/main/LICENSE)）。serpiffの名前とロゴはMITライセンスの対象外で、改変したものを提供者が配布するものと誤認させる形で使うことはできません。配布しているアプリには[使用許諾契約書](https://serpiff.com/legal/eula)も適用されます。
+
+## コントリビューション
+
+Pull Requestは受け付けていません。不具合の報告や要望はIssueでお送りください。
 
 - [使用許諾契約書](https://serpiff.com/legal/eula)
 - [プライバシーポリシー](https://serpiff.com/legal/privacy)

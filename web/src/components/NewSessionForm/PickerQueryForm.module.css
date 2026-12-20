@@ -1,0 +1,92 @@
+/* The picker dialogs' input + Enter button row (`PickerQueryForm.tsx`). The bottom
+   margin is the PR picker's gap between sections (`.prPicker`), so the list
+   sits as far below the input as "Yours" sits below "Review requested". */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.row {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg);
+}
+
+/* The box is the input's look, so it carries the focus ring — the same ring
+   the app's other text fields draw (`Field.module.css`
+   `.control:focus`, docs/design.md §52) — around the Enter button too. */
+.row:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+}
+
+.input:focus {
+  outline: none;
+}
+
+/* The Enter button, inset in the box's right end. */
+.ok {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: none;
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+}
+
+.ok:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+
+.ok:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.preview {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.previewError {
+  composes: danger sm from '../../styles/text.module.css';
+}
+
+/* A long PR title: clamp like the form's own preview line. */
+.previewClamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* The narrow screen's search page (`PullRequestPickerDialog`'s `narrow` puts `.formNarrow` on the form): 16px, as iOS Safari zooms the
+   page into a smaller input, and a row a thumb can hit. */
+:global(:root[data-narrow]) .formNarrow .input {
+  font-size: 16px;
+  min-height: 40px;
+}
+
+:global(:root[data-narrow]) .formNarrow .ok {
+  min-width: 52px;
+}

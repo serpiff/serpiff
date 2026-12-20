@@ -1,0 +1,65 @@
+/* The frame's content: a column whose body scrolls, not the dialog, so the heading and the links below
+ * stay in view. `[data-size]` keeps `overflow-y` above `Dialog`'s own rule. */
+.dialog[data-size] {
+  display: flex;
+  flex-direction: column;
+  overflow-y: hidden;
+}
+
+/* The site's Star button (site/style.css `.star-btn`, without the count): the surface, the
+ * border, and the border going muted on hover. */
+.starButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.starButton:hover {
+  border-color: var(--text-muted);
+}
+
+.starButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.starButton svg {
+  flex: none;
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 4px 2px;
+}
+
+.body:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.actions {
+  flex: none;
+  margin-top: 12px;
+}
+
+.fullChangelog {
+  color: var(--accent);
+  font-size: 13px;
+}

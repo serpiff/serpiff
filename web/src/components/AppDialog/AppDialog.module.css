@@ -1,0 +1,8 @@
+.body {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--text);
+  /* Keeps the message's own line breaks; a long path or error wraps instead of widening the dialog. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

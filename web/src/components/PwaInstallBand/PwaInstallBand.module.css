@@ -1,0 +1,27 @@
+/* Fixed to the viewport like the toasts, so it needs no room in the screen's layout. 1050: above the consent screen and the
+ * first-run guide (1000), below the Dialog of the consent steps (1100) and `LoadingOverlay` (2000); above an ordinary Dialog (100). On iOS the reader should add serpiff to the
+ * home screen before going through those first steps (the home-screen app has its own storage, docs/design.md §90), so
+ * the band must not be hidden behind them; those two still come first. The overlap with an ordinary dialog is accepted: the band goes for good once it is closed. */
+.band {
+  position: fixed;
+  /* 8px from the edges, below the status bar (docs/design.md §95). */
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(8px + env(safe-area-inset-left));
+  right: calc(8px + env(safe-area-inset-right));
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}

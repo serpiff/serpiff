@@ -1,0 +1,70 @@
+/* docs/design.md §41 「タブの見た目」, §53. The size comes in as `data-size`; the selected tab
+ * shares the ground of whatever it joins below (`md`: the consent text box's `--bg`, `sm`: the
+ * card's `--panel-bg`) and its bottom edge sits on the row's rule (`margin-bottom: -1px`). */
+.tabs {
+  --ground: var(--panel-bg);
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.tabs[data-size='md'] {
+  --ground: var(--bg);
+  align-items: stretch;
+  gap: 4px;
+}
+.tabs[data-rule='true'] {
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.tabs[data-size='md'] .tab {
+  font-size: 13px;
+  padding: 10px 12px;
+}
+
+.tab:is(:hover, [data-preview-state='hover']):not([data-selected='true']):not([aria-disabled='true']) {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+.tab[data-selected='true'] {
+  position: relative;
+  color: var(--text);
+  font-weight: 600;
+  background: var(--ground);
+  border-color: var(--border);
+}
+.tab:is(:focus-visible, [data-preview-state='focus']) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tab[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A chosen Question tab's label (`✦` and the word, not the count) is in the AI colour; unchosen, it
+ * is the same grey as any other unchosen tab (it follows the tab's colour, so hover darkens it too). */
+.mark {
+  color: inherit;
+}
+.tab[data-selected='true'] .mark {
+  color: var(--ai);
+}
+
+/* The label that stands in for a lone tab: not interactive. */
+.label {
+  cursor: default;
+}

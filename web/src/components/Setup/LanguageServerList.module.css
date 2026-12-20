@@ -1,0 +1,154 @@
+/* The query container: the two columns drop to one by the width this list gets (the dialog, the
+ * main pane, the guide's step), not by the window's. */
+.root {
+  container-type: inline-size;
+  width: 100%;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-content: start;
+  align-items: start;
+}
+
+@container (max-width: 480px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.column {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.item {
+  border-bottom: 1px solid var(--border);
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 14px;
+}
+
+.names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.name {
+  align-self: flex-start;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.server {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ok {
+  color: var(--ok);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.check {
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--text-faint);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Issue #1033: `✓ v0.23.0  → v0.24.0 available  [Update…]`; wraps in a narrow column instead of squeezing the name. */
+.updateGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  max-width: 70%;
+}
+
+.updateAvailable {
+  color: var(--info);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.old {
+  color: var(--warn);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
+.below {
+  padding: 0 14px 12px;
+}
+
+.hint {
+  composes: muted md from '../../styles/text.module.css';
+}
+
+.hint code {
+  margin: 0 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 4px;
+  overflow-wrap: anywhere;
+}
+
+.retry {
+  margin-top: 6px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Issue #603: Run moves focus here by script (tabIndex -1); keep the ring to keyboard use and
+ * round it to the text rather than the browser's default square corner. */
+.name:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.name:focus-visible {
+  border-radius: 3px;
+}

@@ -4,6 +4,23 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.6.0] - 2026-12-20
+
+### Added
+
+- When a kotlin-lsp build has expired and no longer starts, the ⚠ list of the diff now shows "kotlin-lsp has expired", and the Kotlin row of the Setup screen shows "Expired (version)". On macOS you can copy the command that updates it with Homebrew, and a link to the download page is shown too
+
+### Changed
+
+- The source of each released version is now published on [serpiff/serpiff](https://github.com/serpiff/serpiff) under the MIT license. Releases are distributed from that repository too
+
+### Fixed
+
+- In Kotlin, a body whose closing `}` was on the same line as its last member (such as `class C { val x = 1 }`) could not be parsed, and the whole file became a single unit. The Kotlin grammar was replaced, which also makes splitting declarations, picking up calls, and keyword highlighting more accurate
+- When the receiver of a Kotlin extension function or property had an annotation, the annotation was included in the declaration's name (`fun @receiver:Ann String.q()` is now `String.q`)
+- In a top-level call in `.kts`, when the content of a raw string (`"""…"""`) as the first argument ended with `"`, that `"` was dropped from the name
+- When a language server returned a path that goes through a symbolic link, definition targets and Calls rows could be treated as files outside the worktree and could not be opened in the diff
+
 ## [0.5.7] - 2026-12-19
 
 ### Fixed

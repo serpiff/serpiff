@@ -1,0 +1,74 @@
+/* The Suggestions run dialog (Issue #347, docs/design.md §24 "画面"); the chrome is `Dialog`'s (§48),
+ * with `--ai` as its one accent. */
+
+.ai {
+  color: var(--ai);
+}
+.fields {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+}
+
+.sends {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--panel-bg);
+  font-size: 12.5px;
+}
+.sendsTitle {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.sendsList {
+  margin: 0;
+  padding-left: 18px;
+}
+.note {
+  composes: muted from '../../styles/text.module.css';
+  margin: 8px 0 0;
+}
+.note code {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+.hintDanger {
+  composes: danger md from '../../styles/text.module.css';
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--danger-bg);
+}
+
+.actions {
+  margin-top: 14px;
+}
+.kbdHint {
+  composes: faint sm from '../../styles/text.module.css';
+  font-family: var(--font-mono);
+}
+
+/* `label.` beats the Checkbox's inline-flex on specificity: a block row as wide as its label. */
+label.checkRow {
+  display: flex;
+  width: fit-content;
+  margin: 8px 0;
+}

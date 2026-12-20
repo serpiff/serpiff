@@ -1,0 +1,370 @@
+:root {
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Menlo', 'Consolas', 'Liberation Mono', monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+
+  --bg: #ffffff;
+  --panel-bg: #f6f8fa;
+  /* Conversation cards (docs/design.md §16 "Conversation" "区画", #1013): one step
+     darker than the sidebar's `--panel-bg` here, one step lighter in dark. */
+  --card-bg: #eaeef2;
+  /* The window footer's height (docs/design.md §38): `Footer.module.css` and the toasts, which sit above it. */
+  --footer-height: 26px;
+  /* The room an iPad window's controls take at the left end of a row on the window's top edge (docs/design.md §95): their right edge, about 62px, and 10px. Used under `:root[data-window-controls]` only. */
+  --window-controls-left: 72px;
+  /* The gray laid over the whole window while Party Snake plays (docs/design.md §16 "Party Snake"): pale in light so the caption stays readable. */
+  --party-snake-scrim: rgba(240, 240, 240, 0.7);
+  --input-bg: #ffffff;
+  --border: #d0d7de;
+  /* docs/design.md §7 「範囲線」: the declaration range line's colour, the
+     same regardless of state (A/M/D, selection, hover, Viewed). */
+  --decl-range: #d0d7de;
+  --track-bg: #b6bec7; /* progress bar track: must read against --panel-bg */
+  --hover-bg: #f0f2f4;
+  --selected-bg: #ddf0ff;
+  /* docs/design.md §59 「カードと並べ替え」: the Develop worktree card, one step paler than the repository's
+     card (--panel-bg), and its rows' hover. */
+  --develop-card-bg: #ffffff;
+  --develop-card-hover-bg: #f0f2f4;
+
+  --text: #1f2328;
+  --text-muted: #59636e;
+  --text-faint: #8c959f;
+
+  --accent: #0969da;
+
+  /* Bot avatars (docs/design.md §88): the tile colours and the line on them. */
+  --bot-avatar-fg: #fff;
+  --bot-tile-blue: #5b8def;
+  --bot-tile-green: #4fb27a;
+  --bot-tile-orange: #f0a04b;
+  --bot-tile-purple: #9b7bea;
+  --bot-tile-pink: #ee7fae;
+  --bot-tile-teal: #46b8c6;
+  --bot-tile-red: #e2704f;
+  --bot-tile-gray: #8a93a6;
+  /* Link color on the tinted backgrounds (--ok-bg/--warn-bg/--danger-bg/
+     --merged-bg). Dark `--accent` misses AA on warn/ok. docs/design.md §75 */
+  --accent-on-tint: #0969da;
+  /* peek-panel frame/header tint, rotating with nesting depth — not
+     `--accent`, which is already the focus/cursor color (`.currentBar`,
+     file tree, headers), and a peek often opens inside the selected unit.
+     Four hues, not three: only three cards are ever visible at once, but a
+     deeper chain collapses its outer cards into bands above them, and a
+     fourth hue keeps the nearest band distinct from all three cards
+     (docs/design.md §10 "ピーク"'s chain/window model). */
+  --peek-0: #8250df;
+  /* Claude's Suggestions (Issue #347, docs/design.md §24 "画面"): the `✦ Claude`
+     label, the dashed card border and the panel's accents. The same value as
+     `--peek-0` on purpose, but its own name — it is a different thing. */
+  --ai: #8250df;
+  --peek-1: #1b7c83;
+  --peek-2: #bf3989;
+  --peek-3: #bc4c00;
+  --added: #1a7f37;
+  /* The FileHeader stories toggle's ON ground: the old `--diff-added-bg`
+     value, kept apart from it so the colour-vision palettes (P/D, Tritanopia; #489, #493) don't change it. */
+  --stories-toggle-on-bg: #d9f5df;
+  --removed: #cf222e;
+  --modified: #9a6700;
+
+  --ok: #1a7f37;
+  --ok-bg: #dafbe1;
+  --warn: #9a6700;
+  --warn-bg: #fff8c5;
+  --danger: #cf222e;
+  --danger-bg: #ffebe9;
+  /* "changed since viewed" marks: a yellow one step brighter than --warn, so they
+     read neither as the removed-line red nor as the M badge */
+  --changed: #bf8700;
+  /* docs/design.md §72: the call-mark dot of a declaration not viewed yet, and the colour of its ✓ / ! */
+  --call-mark-unviewed: #a0a9b3;
+  --call-mark-glyph: #ffffff;
+  /* `ReviewDialog`'s "pending review on GitHub" info line (docs/design.md
+     §16 "レビュー送信") — a fifth tone alongside ok/warn/danger, for
+     something worth calling out that isn't itself good or bad news. */
+  --info: #0969da;
+  --info-bg: #ddf4ff;
+  /* A merged pull request (Issue #433, docs/design.md §16 「マージと close」):
+     GitHub's purple, for the header's Merged button and the session list's mark. */
+  --merged: #8250df;
+  --merged-bg: #fbefff;
+  /* The Projects Status options' ORANGE and PINK (Issue #1056, docs/design.md §55); the other GitHub colour
+     names reuse the tokens above. */
+  --project-orange: #bc4c00;
+  --project-pink: #bf3989;
+
+  --diff-context-bg: #ffffff;
+  --diff-added-bg: #d9f5df;
+  --diff-removed-bg: #ffe9e9;
+  --diff-empty-bg: #f6f8fa;
+  /* Issue #162 (docs/design.md §2 "インデントだけの変更"): a `whitespace`
+     row's own background — a neutral a bit more present than
+     `--diff-context-bg`, deliberately not red/green (nothing about the
+     row itself is an addition or a removal). Distinct from
+     `--diff-empty-bg` (that one means "no line on this side at all",
+     which whitespace rows never are — both sides always have content). */
+  --diff-whitespace-bg: #eef2f5;
+  /* Issues #489 / #493 (docs/design.md §2 "色覚への配慮" "灰色の地を塗らない"): the
+     neutral ground of the three uses of `--diff-whitespace-bg` — a similar
+     pair's text, a `whitespace` row, a rendered Markdown word-diff unit.
+     Normally that grey; the colour-vision palettes (below, both P/D and
+     Tritanopia via `:root[data-diff-palette]`) drop it for
+     `--diff-context-bg`. */
+  --diff-inline-row-bg: var(--diff-whitespace-bg);
+  --diff-whitespace-row-bg: var(--diff-whitespace-bg);
+  --diff-paired-unit-bg: var(--diff-whitespace-bg);
+  /* The leading-whitespace span inside a `whitespace` row's right/left
+     cell (docs/design.md §2's "共通の先頭を除いた残り"). Reuses
+     `--diff-added-bg`/`--diff-removed-bg`'s own hues — the same "this text
+     is new"/"this text is gone" meaning, just at inline-span granularity
+     instead of a whole row's. */
+  /* Issue #201 (docs/design.md §2 "空白の記号"): the `·`/`→`/frame drawn on
+     whitespace; a faint neutral that ignores the syntax colours. Translucent
+     ink rather than a solid grey, so it darkens with whatever it sits on and
+     stays as visible on a red/green changed range as on the plain row (a
+     solid light grey nearly vanished on the green of an added range). */
+  --diff-whitespace-glyph: rgb(31 35 40 / 0.32);
+  --diff-indent-added-bg: #d9f5df;
+  --diff-indent-removed-bg: #ffe9e9;
+  /* Issue #228 (docs/design.md §2 "行内差分"): the changed range inside a
+     `modified` row whose two lines are similar; same values as the indent
+     pair, since it is the same "this text is new/gone" meaning. */
+  --diff-inline-added-bg: #d9f5df;
+  --diff-inline-removed-bg: #ffe9e9;
+  /* The underline under a changed range's body part (same as
+     `--added`/`--removed`); the tint alone is faint on dark. */
+  --diff-inline-added-line: #1a7f37;
+  --diff-inline-removed-line: #cf222e;
+
+  /* #108 ("差分で画像ファイルを画像として表示する"): the checkerboard `ImageDiff`
+     paints behind an image's frame so a transparent PNG/WebP/SVG doesn't
+     silently blend into the pane's own background — same two-tone trick
+     GitHub's own image diff uses. Deliberately its own pair of tokens, not
+     e.g. `--panel-bg`/`--hover-bg`: those are tuned for text contrast, not
+     for a subtle-enough-to-read-as-"empty" pattern behind arbitrary image
+     content. */
+  --check-a: #ffffff;
+  --check-b: #eaeef2;
+
+  /* Search (Issue #131 i3, docs/design.md §20 "検索"): a match's
+     highlight, the "current" match's highlight, and the text color that
+     reads against `--search-current` (the current match is bright enough
+     that `--text`'s usual contrast fails on top of it). */
+  --search-match: #fae17d;
+  --search-current: #f79a3b;
+  --search-current-text: #1f2328;
+
+  /* The call / use site a Calls / Usages peek was opened for (docs/design.md §10): the line's film
+     and the identifier's mark. Both are translucent mixes of `--accent` (which the dark theme
+     overrides on this same element), so they read in both themes without a pair of values. */
+  --ref-line: color-mix(in srgb, var(--accent) 13%, transparent);
+  --ref-ident: color-mix(in srgb, var(--accent) 34%, transparent);
+  --ref-ident-edge: color-mix(in srgb, var(--accent) 70%, transparent);
+
+  /* The floating search bar's own card (docs/design.md §20 "検索" "見せ方",
+     2026-09-25 mock, #131) — deliberately its own small palette, not reused
+     from `--panel-bg`/`--input-bg`/`--accent`/`--selected-bg`: the bar
+     floats OVER the header bar as a distinct card, so it needs to read as
+     one at a glance, and the mock has no blue anywhere in it (the `Aa`/`.*`
+     toggles' "on" state included — `--accent`/`--selected-bg` would have
+     been the obvious reach, but that's exactly the blue this avoids). Here
+     (light) the card reads slightly DARKER than the header (`--panel-bg`),
+     and the input inside it slightly LIGHTER than the card — the dark
+     block below mirrors this the other way: card lighter than the header,
+     input darker than the card (close to the header again). */
+  --search-bar-bg: #e4e6e9;
+  --search-bar-border: #d0d7de;
+  --search-bar-shadow: 0 6px 18px rgba(31, 35, 40, 0.22), 0 1px 4px rgba(31, 35, 40, 0.12);
+  --search-input-bg: #eef0f2;
+
+  color-scheme: light;
+}
+
+/* docs/design.md §7 "テーマ" added an in-app theme toggle (the
+ * header bar's gear button, `components/SettingsPopover/`) on top of the
+ * OS/webview's own `prefers-color-scheme` — `lib/applyTheme.ts` resolves
+ * the reader's `themePreference` ('system' | 'light' | 'dark') to a plain
+ * `Theme` and mirrors it onto this `data-theme` attribute, synchronously,
+ * before the first React render. Gated on `[data-theme="dark"]` rather
+ * than a `prefers-color-scheme: dark` media query (which is now ONLY what
+ * 'system' itself resolves through, inside `resolveTheme`) so a reader who
+ * pins 'light'/'dark' gets it regardless of what their OS prefers. */
+:root[data-theme='dark'] {
+  --party-snake-scrim: rgba(0, 0, 0, 0.45);
+  --bg: #0d1117;
+  --panel-bg: #161b22;
+  --card-bg: #21262d;
+  --input-bg: #0d1117;
+  --border: #30363d;
+  --decl-range: #545d68;
+  --track-bg: #3d444d;
+  --hover-bg: #1c2129;
+  --selected-bg: #113355;
+  /* Paler than --panel-bg here too (--bg is darker in dark), with a hover one step paler again. */
+  --develop-card-bg: #22272e;
+  --develop-card-hover-bg: #2d333b;
+
+  --text: #e6edf3;
+  --text-muted: #9198a1;
+  --text-faint: #6e7681;
+
+  --accent: #4493f8;
+
+  /* Bot avatars (docs/design.md §88): the tile colours and the line on them. */
+  --bot-avatar-fg: #f4f5f7;
+  --bot-tile-blue: #4a7be0;
+  --bot-tile-green: #3f9d68;
+  --bot-tile-orange: #d98b36;
+  --bot-tile-purple: #8768d8;
+  --bot-tile-pink: #d96a99;
+  --bot-tile-teal: #3aa3b1;
+  --bot-tile-red: #cf603f;
+  --bot-tile-gray: #747d90;
+  --accent-on-tint: #58a6ff; /* see :root; docs/design.md §75 */
+  --peek-0: #a371f7;
+  --ai: #a371f7;
+  --peek-1: #39c5cf;
+  --peek-2: #f778ba;
+  --peek-3: #f0883e;
+  --added: #3fb950;
+  --stories-toggle-on-bg: #133929;
+  --removed: #f85149;
+  --modified: #d29922;
+
+  --ok: #3fb950;
+  --ok-bg: #113321;
+  --warn: #d29922;
+  --warn-bg: #3b2f04;
+  --danger: #f85149;
+  --danger-bg: #3c1618;
+  --changed: #e3b341;
+  --call-mark-unviewed: #59616b;
+  --call-mark-glyph: var(--bg);
+  --info: #4493f8;
+  --info-bg: #0c2d6b;
+  --merged: #a371f7;
+  --merged-bg: #271052;
+  --project-orange: #db6d28;
+  --project-pink: #db61a2;
+
+  --diff-context-bg: #0d1117;
+  --diff-added-bg: #133929;
+  --diff-removed-bg: #4a1917;
+  --diff-empty-bg: #161b22;
+  --diff-whitespace-bg: #1a2029;
+  --diff-whitespace-glyph: rgb(230 237 243 / 0.3);
+  --diff-indent-added-bg: #133929;
+  --diff-indent-removed-bg: #4a1917;
+  --diff-inline-added-bg: #133929;
+  --diff-inline-removed-bg: #4a1917;
+  --diff-inline-added-line: #3fb950;
+  --diff-inline-removed-line: #f85149;
+
+  --check-a: #161b22;
+  --check-b: #21262d;
+
+  --search-match: #6b5412;
+  --search-current: #f0883e;
+  --search-current-text: #0d1117;
+
+  /* See the `:root` block's own comment for the full rationale — here the
+     card reads slightly LIGHTER than the header (`--panel-bg`), and the
+     input inside it slightly DARKER than the card (close to the header
+     again) — the mirror image of light's own relationship. */
+  --search-bar-bg: #262c36;
+  --search-bar-border: #363c46;
+  --search-bar-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(240, 246, 252, 0.06);
+  --search-input-bg: #161c25;
+
+  color-scheme: dark;
+}
+
+/* Issues #489 / #493 (docs/design.md §2 "色覚への配慮"): the colour-vision
+ * diff palettes on top of either theme (`lib/applyTheme.ts` sets
+ * `data-diff-palette="pd"` or `"tritan"`; Default has no attribute). Only the
+ * `--diff-*` variables change. Both palettes drop the grey ground for the
+ * context ground, and share the blue added side; P/D adds orange for removed,
+ * Tritanopia keeps the normal red removed side (so it sets no removed
+ * variable). The dark blocks come after and are more specific, so they win
+ * over dark's plain values. */
+:root[data-diff-palette] {
+  --diff-inline-row-bg: var(--diff-context-bg);
+  --diff-whitespace-row-bg: var(--diff-context-bg);
+  --diff-paired-unit-bg: var(--diff-context-bg);
+}
+:root[data-diff-palette='pd'],
+:root[data-diff-palette='tritan'] {
+  --diff-added-bg: #ddf4ff;
+  --diff-indent-added-bg: #ddf4ff;
+  --diff-inline-added-bg: #ddf4ff;
+  --diff-inline-added-line: #0969da;
+}
+:root[data-diff-palette='pd'] {
+  --diff-removed-bg: #fff1e5;
+  --diff-indent-removed-bg: #fff1e5;
+  --diff-inline-removed-bg: #fff1e5;
+  --diff-inline-removed-line: #bc4c00;
+}
+:root[data-theme='dark'][data-diff-palette='pd'],
+:root[data-theme='dark'][data-diff-palette='tritan'] {
+  --diff-added-bg: #0c2d4a;
+  --diff-indent-added-bg: #0c2d4a;
+  --diff-inline-added-bg: #0c2d4a;
+  --diff-inline-added-line: #4493f8;
+}
+:root[data-theme='dark'][data-diff-palette='pd'] {
+  --diff-removed-bg: #3f2410;
+  --diff-indent-removed-bg: #3f2410;
+  --diff-inline-removed-bg: #3f2410;
+  --diff-inline-removed-line: #db6d28;
+}
+
+/* Party Snake's per-letter caption (`components/PartySnake/`, docs/design.md
+ * §16 "Party Snake"): Fredoka 600, self-hosted as a subset of only the
+ * letters the three captions ("Approved" / "Changes requested" / "Commented")
+ * use (`web/public/fonts/fredoka-600-subset.woff2`, generated from the OFL
+ * Fredoka variable font — see `web/public/fonts/OFL-Fredoka.txt` for the
+ * license — via `fonttools varLib.instancer` (wght=600, wdth=100) then
+ * `pyftsubset --text=...`). No Google Fonts `<link>`: this is the only place
+ * the app loads the font from. `font-display: swap` so a slow/offline load
+ * never blocks the animation — the mock's own rounded-sans fallback stack
+ * (`ui-rounded`, `Arial Rounded MT Bold`, `Hiragino Maru Gothic ProN`) reads
+ * close enough in the meantime. */
+@font-face {
+  font-family: 'Fredoka';
+  src: url('/fonts/fredoka-600-subset.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* iOS Safari must not enlarge text by itself when the phone is turned sideways (docs/design.md §92). */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  overflow: hidden;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}

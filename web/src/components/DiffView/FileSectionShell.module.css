@@ -1,0 +1,21 @@
+/* docs/design.md §105: the light stand-in for a far file's section. The height is set inline (header + body estimate),
+ * the section's own look (border, radius, scroll margin) is `.section`'s. */
+.shell {
+  display: block;
+}
+
+/* The header's height: DiffView measures a real header and sets the variable; 40px (FALLBACK_HEADER_HEIGHT_PX) before that. */
+.band {
+  box-sizing: border-box;
+  height: var(--shell-header-height, 40px);
+  line-height: calc(var(--shell-header-height, 40px) - 1px);
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+  border-radius: 5px 5px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
