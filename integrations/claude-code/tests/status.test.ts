@@ -33,6 +33,7 @@ const branch = (total: number, viewed: number, filesTotal = total, filesViewed =
     viewed,
   })
 
+const SESSION = JSON.stringify({ id: 7, kind: { type: 'pull_request', number: 42 }, develop: false })
 const ok = (stdout: string) => done({ exitCode: 0, stdout, stderr: '' })
 
 // Hooks the plugin runs beneath: records the footer modes and the argv of every serp call.
@@ -49,6 +50,8 @@ const setup = (
   const calls: { argv: readonly string[]; init: any }[] = []
   const osCalls: { argv: readonly string[]; init: any }[] = []
   on('session.cwd', () => ({ value: '/repo/wt' }))
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' } }))
   on('ui.invalidate', (_$: any, e: any, next: any) => {
     state.invalidations++
     return next(e)
@@ -61,6 +64,9 @@ const setup = (
       osCalls.push({ argv: e.argv, init: e.init })
       return os(e.argv)
     }
+    // What `/serpiff` runs after `session add`: the URL, then the browser opener. Not counted.
+    if (e.argv[2] === 'url') return ok('http://127.0.0.1:4455/?token=tok-0123456789&only=review\n')
+    if (e.argv[0] !== 'serp') return ok('')
     calls.push({ argv: e.argv, init: e.init })
     return answer(e.argv, calls.length)
   })
@@ -227,10 +233,10 @@ test('turn.complete refreshes and passes the event on', async ($, on) => {
 test('/serpiff refreshes afterwards and keeps its output', async ($, on) => {
   const clock = mock.clock(on)
   const { shown, calls } = setup(on, argv =>
-    argv[2] === 'add' ? ok('http://x/s/1\n') : ok(pr(2, 1)),
+    argv[2] === 'add' ? ok(SESSION) : ok(pr(2, 1)),
   )
   const out = await settled(clock, $.command.run({ command: 'serpiff', args: '' }))
-  expect(out.text).toBe('http://x/s/1')
+  expect(out.text).toBe('Opened the serpiff Review in the browser.')
   expect(calls.map(c => c.argv[2])).toEqual(['add', 'status'])
   expect(await shown($)).toBe('PR #42 · 1/2 (1/2) viewed')
 })
@@ -254,13 +260,13 @@ test('the clock refreshes every 30 s, with one timer even if session.start repea
 test('requests during a run are folded into one more run after it', async ($, on) => {
   const clock = mock.clock(on)
   const { calls } = setup(on, argv =>
-    argv[2] === 'add' ? ok('') : clock.sleep(40_000).then(() => ok(pr(1, 0))),
+    argv[2] === 'add' ? ok(SESSION) : clock.sleep(40_000).then(() => ok(pr(1, 0))),
   )
   const statuses = () => calls.filter(c => c.argv[2] === 'status').length
   await start($)
   await clock.settle()
   expect(statuses()).toBe(1)
-  // While the first run is pending: the 30 s timer, a /serpiff and its 5 s follow-up.
+  // While the first run is pending: the 30 s timer, a /serpiff.
   await clock.advance(30_000)
   await $.command.run({ command: 'serpiff', args: '' })
   await clock.advance(10_000 - 1)
@@ -273,25 +279,23 @@ test('requests during a run are folded into one more run after it', async ($, on
 test('triggers return while serp is still running', async ($, on) => {
   const clock = mock.clock(on)
   const { calls } = setup(on, argv =>
-    argv[2] === 'add' ? ok('') : clock.sleep(60_000).then(() => ok(pr(1, 0))),
+    argv[2] === 'add' ? ok(SESSION) : clock.sleep(60_000).then(() => ok(pr(1, 0))),
   )
   // Each of these resolves with the status run still pending.
   await start($)
   await complete($)
   const out = await $.command.run({ command: 'serpiff', args: '' })
-  expect(out.text).toBe('Opened in serpiff.')
+  expect(out.text).toBe('Opened the serpiff Review in the browser.')
   expect(calls.some(c => c.argv[2] === 'status')).toBe(true)
 })
 
-test('/serpiff asks again 5 seconds later', async ($, on) => {
+test('/serpiff refreshes once, with no second refresh 5 seconds later', async ($, on) => {
   const clock = mock.clock(on)
-  const { calls } = setup(on, argv => (argv[2] === 'add' ? ok('') : ok(pr(2, 1))))
+  const { calls } = setup(on, argv => (argv[2] === 'add' ? ok(SESSION) : ok(pr(2, 1))))
   await settled(clock, $.command.run({ command: 'serpiff', args: '' }))
   expect(calls.map(c => c.argv[2])).toEqual(['add', 'status'])
-  await clock.advance(4_999)
-  expect(calls.length).toBe(2)
-  await clock.advance(1)
-  expect(calls.map(c => c.argv[2])).toEqual(['add', 'status', 'status'])
+  await clock.advance(5_000)
+  expect(calls.map(c => c.argv[2])).toEqual(['add', 'status'])
 })
 
 test('a subagent turn does not refresh', async ($, on) => {

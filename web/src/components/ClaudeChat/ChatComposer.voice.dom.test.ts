@@ -69,7 +69,7 @@ afterEach(() => {
   container.remove();
 });
 
-function render(props: { draftKey?: string; asking?: ReactNode } = {}) {
+function render(props: { draftKey?: string; asking?: ReactNode; history?: () => readonly string[] } = {}) {
   act(() => root.render(createElement(ChatComposer, { ...SELECTS, busy: false, ready: true, onSend: vi.fn(() => true), onInterrupt: vi.fn(), ...props })));
 }
 const textarea = () => container.querySelector('textarea') as HTMLTextAreaElement;
@@ -148,6 +148,21 @@ describe('voice input button', () => {
     // The caret is after the new text, and the box has the focus (the button had it).
     expect(textarea().selectionStart).toBe('abcspoken'.length);
     expect(document.activeElement).toBe(textarea());
+  });
+
+  // docs/design.md §110: an edit ends going back through earlier input, and the draft is dropped.
+  it('ends going back through earlier input: the spoken text goes after the message that was shown, and the draft is gone', async () => {
+    render({ draftKey: 'session:chat', history: () => ['earlier'] });
+    type('draft', 0);
+    await startRecordingNow();
+    key({ key: 'ArrowUp' });
+    expect(textarea().value).toBe('earlier');
+    await click(mic());
+    expect(textarea().value).toBe('earlierspoken');
+    expect(readDraft('session:chat')?.text).toBe('earlierspoken');
+    // Not going back any more: Down is the browser's.
+    expect(key({ key: 'ArrowDown' }).defaultPrevented).toBe(false);
+    expect(textarea().value).toBe('earlierspoken');
   });
 
   it('replaces the selection', async () => {

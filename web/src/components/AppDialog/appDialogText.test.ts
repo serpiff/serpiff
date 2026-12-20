@@ -46,12 +46,12 @@ describe('appDialogText', () => {
     expect(ja({ kind: 'updateFailed', error: 'disk full' })).toEqual({ title: 'serpiffをアップデートできませんでした', body: 'disk full' });
   });
 
-  it('refuses outside an app bundle under the update failure heading', () => {
+  it('refuses outside an installed app under the update failure heading', () => {
     expect(en({ kind: 'updateNotABundle' })).toEqual({
       title: "Couldn't update serpiff",
-      body: "This copy of serpiff isn't running from an app bundle, so it can't replace itself.",
+      body: "This copy of serpiff isn't running from an installed app, so it can't replace itself.",
     });
-    expect(ja({ kind: 'updateNotABundle' }).body).toBe('このserpiffはアプリ（.app）から起動していないため、アップデートで置き換えられません');
+    expect(ja({ kind: 'updateNotABundle' }).body).toBe('このserpiffはインストールしたアプリから起動していないため、アップデートで置き換えられません');
   });
 
   it('says whether Open at Login could not be turned on or off', () => {

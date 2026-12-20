@@ -7,38 +7,8 @@ use serpiff_core::server_file::ServerFile;
 #[cfg(any(unix, windows))]
 use serpiff_i18n::Message;
 
-/// Whether a process with this pid exists (`kill(pid, 0)` on Unix).
-#[cfg(unix)]
-pub fn pid_alive(pid: u32) -> bool {
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    // SAFETY: signal 0 only checks for the process's existence.
-    let r = unsafe { libc::kill(pid as i32, 0) };
-    // EPERM: it exists but belongs to someone else.
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
 /// Whether a process with this pid exists and has not exited.
-#[cfg(windows)]
-pub fn pid_alive(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    const STILL_ACTIVE: u32 = 259;
-    // SAFETY: plain Win32 calls; the handle is closed before returning.
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let mut code = 0u32;
-        let ok = GetExitCodeProcess(handle, &mut code);
-        CloseHandle(handle);
-        ok != 0 && code == STILL_ACTIVE
-    }
-}
+pub use serpiff_lsp::process_tree::pid_alive;
 
 /// Windows: lets the app's process take the foreground. Called BEFORE
 /// `POST /api/open-requests` / `/api/cli-errors` (docs/design.md §30

@@ -8,6 +8,11 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
+/// Whether this OS can keep the machine awake the way serpiff does (`caffeinate`). Windows
+/// cannot (docs/design.md §109 「Windows では出さないもの」): the API says so and the web hides
+/// the button.
+pub const SUPPORTED: bool = !cfg!(windows);
+
 /// What is started to keep the Mac awake: a program and its arguments. Tests give it a stand-in
 /// such as `/bin/sleep 1000`.
 #[derive(Debug, Clone)]

@@ -169,6 +169,10 @@ async fn pairing_issues_a_working_token_and_the_code_is_used_up() {
         remote(&e, "GET", "/api/emojis", Some(&token), None).await.0,
         StatusCode::OK
     );
+    // What the machine can do (docs/design.md §109) is served from outside too.
+    let (status, features) = remote(&e, "GET", "/api/features", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{features}");
+    assert_eq!(features["keep_awake"], json!(!cfg!(windows)));
 
     // The database holds the hash, not the token.
     let devices = e.state.service.store().list_remote_devices().unwrap();
@@ -729,6 +733,7 @@ fn expected_allowlist() -> Vec<(&'static str, &'static [&'static str])> {
         ("/api/emojis", &["GET"]),
         ("/api/settings", &["GET"]),
         ("/api/language", &["GET"]),
+        ("/api/features", &["GET"]),
         ("/api/consent", &["GET"]),
         ("/api/review-requests", &["GET"]),
         ("/api/repos", &["GET"]),

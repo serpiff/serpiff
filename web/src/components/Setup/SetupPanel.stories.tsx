@@ -60,6 +60,38 @@ export const LanguageServerStates: Story = {
   },
   parameters: { queryData: [[keys.lspInstallPlan('go'), INSTALL_PLAN_GO]] },
 };
+const noTool = (command: string): LspInstallPlan => ({ command, tool: null, target_dir: null });
+// The server's own `install_command`s (`LspLanguage::install_command`); `SETUP_OK` has older words and no Perl.
+const TOOL_MISSING_COMMANDS: Record<string, string> = {
+  go: 'go install golang.org/x/tools/gopls@latest',
+  typescript: 'npm i -g typescript',
+  rust: 'rustup component add rust-analyzer',
+  csharp: 'dotnet tool install --global roslyn-language-server --prerelease',
+  python: 'uv tool install ty@latest',
+  perl: 'cargo install --locked perl-lsp',
+};
+const TOOL_MISSING_INFO: SetupInfo = {
+  ...SETUP_OK,
+  languages: {
+    ...SETUP_OK.languages,
+    perl: { ...SETUP_OK.languages.go!, name: 'Perl', server: 'perl-lsp' },
+    ...Object.fromEntries(
+      Object.entries(TOOL_MISSING_COMMANDS).map(([id, install_command]) => [id, { ...(SETUP_OK.languages[id] ?? { ...SETUP_OK.languages.go!, name: 'Perl', server: 'perl-lsp' }), install_command }]),
+    ),
+  },
+};
+/** Issue #1656: the install tool is not on PATH (`go`, `npm`, `rustup`, `dotnet`, `uv`, `cargo`; TypeScript is too old): a `How to install` link and what to install, then what to run. */
+export const InstallToolMissing: Story = {
+  args: {
+    info: ['go', 'rust', 'csharp', 'python', 'perl'].reduce(
+      (info, id) => withLanguage(info, id, 'missing'),
+      withLanguage(TOOL_MISSING_INFO, 'typescript', 'too_old', '4.9.5'),
+    ),
+  },
+  parameters: {
+    queryData: Object.entries(TOOL_MISSING_COMMANDS).map(([id, command]) => [keys.lspInstallPlan(id), noTool(command)]),
+  },
+};
 /** C# `missing` because the .NET 10 runtime is absent: the need, a link to the download page and a line under the row, with no `Install…`. */
 export const DotnetRuntimeMissing: Story = { args: { info: withDotnetRuntimeMissing(SETUP_OK) } };
 /** The global `[lsp]` switch is off: every language reads disabled (hover for which switch did it: `[lsp] enabled = false in config.toml`). */

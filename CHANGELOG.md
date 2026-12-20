@@ -4,6 +4,26 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.7.0] - 2026-12-20
+
+### Added
+
+- Added experimental support for Windows (Windows 11 on x64). Install it with `serpiff_0.7.0_x64-setup.exe` from [Releases](https://github.com/serpiff/serpiff/releases). Administrator rights are not needed. The installer is not code-signed, so on the first run choose "More info" and then "Run anyway" in the SmartScreen warning. Some features are not available on Windows, including staying in the background after the window is closed, opening at login, a second window, keeping the computer awake, and the Orca plugin. Some versions may come without a Windows build
+- In the Claude chat box, pressing `↑` with the caret at the start now brings back what you sent in that conversation, newest first. `↓` goes back toward the newest and finally to your draft
+- When the tool used to install a language server (go, npm, rustup, cargo, dotnet or uv) is not on PATH, its row on the Setup screen now names the missing tool and links to the page on how to install it. The ⚠ list of the diff now shows this guidance when two or more languages are missing too
+
+### Changed
+
+- The Claude Code mod is now distributed from [serpiff/claude-plugin](https://github.com/serpiff/claude-plugin). Install it with `/plugin install serpiff --marketplace serpiff/claude-plugin`. The previous `--marketplace serpiff/serpiff` no longer works
+- Wording on the screen that said "Mac" now says "computer"
+
+### Fixed
+
+- On the Setup screen, pressing "Re-check" after installing a missing tool left the guidance in place instead of changing it to "Install…"
+- When a tool used to install a language server was on PATH but its version check failed, serpiff said it was not found. It now offers "Install…", and shows the reason if the tool does not work
+- A trailing line break left in GitHub error messages could push the closing parenthesis alone onto the next line
+- In Calls for C and C++, with clangd 20, the callees of a declaration could come with line positions that belong to another file
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

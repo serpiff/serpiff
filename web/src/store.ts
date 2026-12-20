@@ -1192,6 +1192,13 @@ interface AppState {
   fixedMode: AppMode | null;
   /** Sets `fixedMode` (`lib/windowRole.ts`, from the app's answer): a window fixed to a mode it is not in goes there. */
   setFixedMode: (mode: AppMode | null) => void;
+  /** Whether the app can open a second window (docs/design.md §89, §109: macOS only), from its answer to `window_role`. `false` until it
+   * has answered and outside the app. The header's `Open … in New Window` button is drawn only while it is `true`. Not persisted. */
+  canOpenNewWindow: boolean;
+  setCanOpenNewWindow: (can: boolean) => void;
+  /** Whether the app has an icon badge to set (the Dock's, macOS only; docs/design.md §34, §109), from the same answer. */
+  canSetDockBadge: boolean;
+  setCanSetDockBadge: (can: boolean) => void;
   /** The worktree (a session) last open in the Develop mode, kept apart from `selectedSessionId`
    * so each mode comes back to what it had (docs/design.md §59 「モードのトグル」). Persisted. */
   developSessionId: number | null;
@@ -3607,6 +3614,10 @@ export const useAppStore = create<AppState>()(
 
       appMode: 'review',
       fixedMode: null,
+      canOpenNewWindow: false,
+      setCanOpenNewWindow: (can) => set((state) => (state.canOpenNewWindow === can ? state : { canOpenNewWindow: can })),
+      canSetDockBadge: false,
+      setCanSetDockBadge: (can) => set((state) => (state.canSetDockBadge === can ? state : { canSetDockBadge: can })),
       setFixedMode: (mode) =>
         set((state) => {
           if (mode === state.fixedMode && (mode === null || state.appMode === mode)) return state;

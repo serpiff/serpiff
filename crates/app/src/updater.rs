@@ -1,6 +1,8 @@
 //! Update checks (docs/design.md §17 「自動更新」): `tauri-plugin-updater` against the
 //! `latest.json` of the public release, a dialog in the page when a newer version exists, and the
-//! `Check for Updates…` menu item (macOS only; the automatic check runs on every platform).
+//! `Check for Updates…` menu item (the macOS App menu, the Help menu of a Windows window). Both
+//! the automatic check and the menu run on macOS (Apple Silicon) and Windows (x64) only, the two
+//! platforms `latest.json` lists (docs/design.md §109).
 //!
 //! Two entry points share [`check`]: the automatic one ([`spawn_auto`]: once after the window
 //! is up, then every 24 hours, release builds only) and the menu. Only one check or download runs
@@ -19,13 +21,22 @@
 //! after a successful install is `AppHandle::request_restart`, which goes through
 //! `RunEvent::ExitRequested` / `Exit`, so `main.rs` stops the embedded server exactly as it does
 //! for Quit before the process is replaced. The installed copy is only ever replaced when this
-//! process runs from an `.app` bundle: the plugin installs over the executable's parent
-//! directory otherwise, which for `cargo run` would be `target/debug`.
+//! process runs from an `.app` bundle (macOS) or from where the NSIS installer put it (Windows,
+//! [`can_replace_self`]): the plugin installs over the executable's parent directory otherwise,
+//! which for `cargo run` would be `target/debug`.
+//!
+//! Windows differs after the download: `Update::install` starts the NSIS installer and ends the
+//! process itself (`std::process::exit(0)`), so there is no `RunEvent::Exit` and no restart call
+//! after it. What the restart path does is therefore done before `install` ends the process: the
+//! What's New mark just before it, and the rest (the chats' marks, the windows' state, stopping the
+//! server, the relaunch mark) in the plugin's `on_before_exit` hook ([`before_installer_exit`]),
+//! which runs once the installer is unpacked and right before it starts, so a failure to unpack
+//! still leaves a working app. The terminals and chats are not kept across the update (§99, §101
+//! are macOS only): they stop with the server, and the §67 marks resume the chats.
 //!
 //! From `Update Now` until the process exits, the page covers itself with the loading overlay
 //! (§17 「更新の間の表示」, §7): the stages go to every open window as the `updater://state`
 //! event ([`Phase`]), and a failure sends `idle` before its dialog. The page only mirrors them.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -246,7 +257,15 @@ pub fn app_bundle_dir(exe: &Path) -> Option<PathBuf> {
     in_bundle.then(|| bundle.to_path_buf())
 }
 
-/// Whether this process may replace itself: on macOS only from inside an `.app`.
+/// Whether the NSIS installer put `exe` where it is: its `uninstall.exe` sits next to it (`$INSTDIR`). An unpacked copy
+/// or a `cargo run` build has none, and the installer would put a second copy elsewhere and end this one.
+pub fn is_nsis_install(exe: &Path) -> bool {
+    exe.parent()
+        .is_some_and(|dir| dir.join("uninstall.exe").is_file())
+}
+
+/// Whether this process may replace itself: on macOS only from inside an `.app`, on Windows only from where the
+/// installer put it ([`is_nsis_install`]).
 ///
 /// The path comes from `tauri::utils::platform::current_exe`, the same call the plugin's
 /// `build()` uses to pick the install directory. It errors for a path through a symlink, and
@@ -254,10 +273,14 @@ pub fn app_bundle_dir(exe: &Path) -> Option<PathBuf> {
 /// Translocation sits on a read-only, separate device; the plugin's swap fails there before it
 /// replaces anything.
 fn can_replace_self() -> bool {
-    if !cfg!(target_os = "macos") {
-        return true;
+    let exe = tauri::utils::platform::current_exe();
+    if cfg!(target_os = "macos") {
+        exe.is_ok_and(|exe| app_bundle_dir(&exe).is_some())
+    } else if cfg!(windows) {
+        exe.is_ok_and(|exe| is_nsis_install(&exe))
+    } else {
+        true
     }
-    tauri::utils::platform::current_exe().is_ok_and(|exe| app_bundle_dir(&exe).is_some())
 }
 
 /// The URL from [`ENDPOINT_ENV`]: `None` when unset or blank (use the configured endpoints).
@@ -362,18 +385,27 @@ fn detach_stdio() {
 fn detach_stdio() {}
 
 /// The debug menu's "Restart and Resume (Debug)": the restart of an update, without one
-/// (docs/design.md §67).
+/// (docs/design.md §67). The debug menu is macOS's.
+#[cfg(target_os = "macos")]
 pub async fn restart_and_resume(app: &AppHandle) {
     mark_chats(app, serpiff_core::store::ChatResumeKind::Update).await;
     detach_stdio();
     app.request_restart();
 }
 
-/// Starts the automatic checks: Apple Silicon macOS release builds started from an `.app`. A
-/// development build must not replace itself with a release, and `latest.json` lists only
-/// `darwin-aarch64`, so any other target would fail with `TargetNotFound` every time.
+/// Whether `latest.json` has this target (docs/design.md §109): Apple Silicon macOS (`darwin-aarch64`) and x64 Windows
+/// (`windows-x86_64`). Any other target would fail with `TargetNotFound` every time.
+const fn has_a_release() -> bool {
+    cfg!(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(windows, target_arch = "x86_64")
+    ))
+}
+
+/// Starts the automatic checks: release builds of a target that has a release ([`has_a_release`]) started from an installed
+/// copy ([`can_replace_self`]). A development build must not replace itself with a release.
 pub fn spawn_auto(app: AppHandle) {
-    if cfg!(debug_assertions) || !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    if cfg!(debug_assertions) || !has_a_release() {
         return;
     }
     if !can_replace_self() {
@@ -488,6 +520,11 @@ pub async fn check(app: &AppHandle, origin: Origin) {
             .await
             .map_err(|e| e.to_string())?;
         emit_phase(app, Phase::Installing);
+        // Windows: `install` ends this process. The mark names the version to show, so it is harmless if the
+        // install then fails (a mark of another version than the running one is dropped at the next start).
+        if cfg!(windows) {
+            write_whats_new_mark(&new_version);
+        }
         // The install may wait for an administrator password (on the main thread's dialog);
         // keep that off the async workers.
         tokio::task::spawn_blocking(move || update.install(bytes))
@@ -502,13 +539,9 @@ pub async fn check(app: &AppHandle, origin: Origin) {
             // and the busy flag stay as they are: nothing else may start meanwhile.
             run.keep_busy = true;
             emit_phase(app, Phase::Relaunching);
-            // The new version shows its changelog once (docs/design.md §17 「更新の後の変更点の
-            // 表示」). Only logged on failure: the update goes on.
-            if let Err(e) =
-                crate::whats_new::write_mark(&serpiff_core::config::dirs().state, &new_version)
-            {
-                tracing::warn!(error = %e, "failed to write the updated-to mark");
-            }
+            // macOS (Windows did this before `install`, which does not return when it works): the restart
+            // goes through `RunEvent::Exit`, which stops the server.
+            write_whats_new_mark(&new_version);
             // Before the restart: `RunEvent::Exit` stops the server, and with it the processes.
             mark_chats(app, serpiff_core::store::ChatResumeKind::Update).await;
             detach_stdio();
@@ -516,11 +549,118 @@ pub async fn check(app: &AppHandle, origin: Origin) {
         }
         Err(message) => {
             tracing::warn!(error = %message, "update failed");
+            // Windows: the server was stopped for the installer, and the page is gone with it. Nothing is left to show
+            // a dialog in or to carry on with.
+            if cfg!(windows) && SERVER_STOPPED_FOR_INSTALLER.load(Ordering::SeqCst) {
+                end_after_failed_installer(app, &message);
+                return;
+            }
             // Before the dialog: the page must be usable under it.
             emit_phase(app, Phase::Idle);
             app_dialogs::notify(app, Kind::UpdateFailed { error: message }).await;
         }
     }
+}
+
+/// The new version shows its changelog once (docs/design.md §17 「更新の後の変更点の表示」). Only logged on failure: the
+/// update goes on.
+fn write_whats_new_mark(new_version: &str) {
+    if let Err(e) = crate::whats_new::write_mark(&serpiff_core::config::dirs().state, new_version) {
+        tracing::warn!(error = %e, "failed to write the updated-to mark");
+    }
+}
+
+/// Set by [`before_installer_exit`] once it has stopped the server.
+static SERVER_STOPPED_FOR_INSTALLER: AtomicBool = AtomicBool::new(false);
+
+/// The relaunch mark's file name inside `<state>`.
+const RELAUNCH_MARK_FILE: &str = "update-relaunch";
+
+/// A mark older than this belongs to an update that never relaunched (the installer failed): it is ignored.
+const RELAUNCH_MARK_MAX_AGE: Duration = Duration::from_secs(10 * 60);
+
+/// Writes the mark that the next start is an update's relaunch, with the `serpiff://` links this process was started with
+/// (one per line): the installer starts the new version with the old process's own arguments (`/ARGS`, tauri-plugin-updater
+/// 2.13.2), so such a link would be opened again.
+pub fn write_relaunch_mark(state_dir: &Path, links: &[String]) -> std::io::Result<()> {
+    std::fs::create_dir_all(state_dir)?;
+    std::fs::write(state_dir.join(RELAUNCH_MARK_FILE), links.join("\n"))
+}
+
+/// Removes the mark, whether or not it is there (the installer did not start).
+pub fn clear_relaunch_mark(state_dir: &Path) {
+    let _ = std::fs::remove_file(state_dir.join(RELAUNCH_MARK_FILE));
+}
+
+/// The links the mark names, and removes the mark either way, so it covers one start only. `None`: no mark, or one older than
+/// [`RELAUNCH_MARK_MAX_AGE`].
+pub fn take_relaunch_mark(state_dir: &Path) -> Option<Vec<String>> {
+    let path = state_dir.join(RELAUNCH_MARK_FILE);
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .is_some_and(|t| t.elapsed().is_ok_and(|age| age <= RELAUNCH_MARK_MAX_AGE));
+    let text = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    let text = text.filter(|_| fresh)?;
+    Some(text.lines().map(str::to_owned).collect())
+}
+
+/// How long the hook waits for the main thread to save the windows' state.
+const SAVE_STATE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Saves the windows' state on the main thread: the plugin holds its cache's lock while it reads the windows, and a read from another
+/// thread waits for the event loop, which may be waiting for the same lock in a window event.
+fn save_window_state_on_main_thread(app: &AppHandle) {
+    use tauri_plugin_window_state::AppHandleExt;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let main_app = app.clone();
+    let queued = app.run_on_main_thread(move || {
+        let result = main_app.save_window_state(crate::window_state_flags());
+        let _ = tx.send(result);
+    });
+    if let Err(e) = queued {
+        tracing::warn!(error = %e, "failed to queue saving the windows' state before the installer");
+        return;
+    }
+    match rx.recv_timeout(SAVE_STATE_TIMEOUT) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "failed to save the windows' state before the installer")
+        }
+        Err(_) => tracing::warn!("saving the windows' state before the installer timed out"),
+    }
+}
+
+/// Windows (docs/design.md §109): what the plugin runs right before it starts the NSIS installer and ends the process with
+/// `process::exit(0)`, which skips `RunEvent::Exit`. The chats' `update` marks (§67; the stop below then does not replace them with
+/// `quit` ones); the windows' state, which `RunEvent::Exit` would save; the relaunch mark with this launch's links (see [`write_relaunch_mark`]); the server's
+/// stop, with the chats' and terminals' processes (not kept: §99 and §101 are macOS only); and the plugin's own cleanup, which
+/// this hook replaces. Runs on a blocking thread, so it may wait.
+fn before_installer_exit(app: &AppHandle) {
+    tauri::async_runtime::block_on(mark_chats(app, serpiff_core::store::ChatResumeKind::Update));
+    save_window_state_on_main_thread(app);
+    #[cfg(not(target_os = "macos"))]
+    let links = crate::links_in_args(std::env::args_os());
+    #[cfg(target_os = "macos")]
+    let links: Vec<String> = Vec::new();
+    if let Err(e) = write_relaunch_mark(&serpiff_core::config::dirs().state, &links) {
+        tracing::warn!(error = %e, "failed to write the relaunch mark");
+    }
+    SERVER_STOPPED_FOR_INSTALLER.store(true, Ordering::SeqCst);
+    crate::stop_server_for_update(app);
+    app.cleanup_before_exit();
+}
+
+/// Windows: the installer did not start (or failed to be handed over) after the server was stopped. The app cannot go on
+/// without its server and its page, so this says so in a native dialog and exits; the next start resumes the chats by
+/// their `update` marks.
+fn end_after_failed_installer(app: &AppHandle, error: &str) {
+    // This process goes on to end with no relaunch, so the mark must not drop a link of the next, ordinary start.
+    clear_relaunch_mark(&serpiff_core::config::dirs().state);
+    let log_path = serpiff_core::config::dirs().state.join("app.log");
+    crate::show_fatal_error_dialog(app, &log_path, Message::DialogFatalServerStopped, error);
+    app.exit(1);
 }
 
 /// Whether any window is visible (docs/design.md §17 「自動更新」, §89).
@@ -531,6 +671,9 @@ fn any_window_visible(app: &AppHandle) -> bool {
 /// `Ok(None)`: up to date. `Err`: a message fit for the dialog.
 async fn find_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
     let mut builder = app.updater_builder();
+    // Windows only (the plugin ignores it elsewhere): replaces the plugin's own hook, which `before_installer_exit` calls.
+    let hook_app = app.clone();
+    builder = builder.on_before_exit(move || before_installer_exit(&hook_app));
     if let Some(url) = endpoint_override(std::env::var(ENDPOINT_ENV).ok().as_deref())? {
         tracing::info!(%url, "checking the endpoint from {ENDPOINT_ENV}");
         builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
@@ -581,18 +724,49 @@ impl Drop for Run {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn set_menu(app: &AppHandle, state: MenuState) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || crate::menu::set_updater_item(&handle, state));
 }
 
-#[cfg(not(target_os = "macos"))]
-fn set_menu(_app: &AppHandle, _state: MenuState) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_relaunch_mark_covers_one_start_and_names_its_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        assert_eq!(take_relaunch_mark(dir.path()), None);
+        let links = vec![
+            "serpiff://open?a=1".to_owned(),
+            "serpiff://open?b=2".to_owned(),
+        ];
+        write_relaunch_mark(&state, &links).unwrap();
+        assert_eq!(take_relaunch_mark(&state), Some(links));
+        assert_eq!(take_relaunch_mark(&state), None);
+        write_relaunch_mark(&state, &[]).unwrap();
+        assert_eq!(take_relaunch_mark(&state), Some(Vec::new()));
+    }
+
+    #[test]
+    fn a_stale_or_cleared_relaunch_mark_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        write_relaunch_mark(dir.path(), &["serpiff://x".to_owned()]).unwrap();
+        clear_relaunch_mark(dir.path());
+        assert_eq!(take_relaunch_mark(dir.path()), None);
+        write_relaunch_mark(dir.path(), &["serpiff://x".to_owned()]).unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(RELAUNCH_MARK_FILE))
+            .unwrap();
+        file.set_modified(
+            std::time::SystemTime::now() - RELAUNCH_MARK_MAX_AGE - Duration::from_secs(60),
+        )
+        .unwrap();
+        assert_eq!(take_relaunch_mark(dir.path()), None);
+        assert!(!dir.path().join(RELAUNCH_MARK_FILE).exists());
+    }
 
     #[test]
     fn an_automatic_check_waits_for_a_visible_window() {

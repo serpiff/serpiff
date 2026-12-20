@@ -306,18 +306,21 @@ mod tests {
             Err(ChatDeleteNote::FolderNotManaged)
         );
         assert!(plain.is_dir());
-        // The mark must be a file, not a link to one.
-        let faked = make("3", false);
-        fs::write(root.join("mark"), "").unwrap();
-        std::os::unix::fs::symlink(root.join("mark"), faked.join(CHAT_MARK)).unwrap();
-        assert_eq!(
-            remove_folder(root, "3"),
-            Err(ChatDeleteNote::FolderNotManaged)
-        );
-        let target = make("target", true);
-        std::os::unix::fs::symlink(&target, root.join("4")).unwrap();
-        assert_eq!(remove_folder(root, "4"), Err(ChatDeleteNote::FolderLink));
-        assert!(target.join("work.txt").is_file());
+        #[cfg(unix)]
+        {
+            // The mark must be a file, not a link to one.
+            let faked = make("3", false);
+            fs::write(root.join("mark"), "").unwrap();
+            std::os::unix::fs::symlink(root.join("mark"), faked.join(CHAT_MARK)).unwrap();
+            assert_eq!(
+                remove_folder(root, "3"),
+                Err(ChatDeleteNote::FolderNotManaged)
+            );
+            let target = make("target", true);
+            std::os::unix::fs::symlink(&target, root.join("4")).unwrap();
+            assert_eq!(remove_folder(root, "4"), Err(ChatDeleteNote::FolderLink));
+            assert!(target.join("work.txt").is_file());
+        }
         assert_eq!(remove_folder(root, "5"), Err(ChatDeleteNote::FolderMissing));
         // A name that is not directly in the root is not looked at.
         for name in ["", ".", "..", "a/b", "../1"] {

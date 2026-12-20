@@ -92,6 +92,18 @@ pub struct WorktreeEntry {
     pub bare: bool,
 }
 
+/// git prints paths with `/` on Windows (`C:/Users/x`); give them the OS's separators, so
+/// they compare equal, as strings, to the paths made with `Path::join`.
+fn native_separators(path: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        // A string replace, not `components()`: that keeps the `//server/share` of a UNC
+        // path as it was written.
+        PathBuf::from(path.to_string_lossy().replace('/', "\\"))
+    } else {
+        path
+    }
+}
+
 /// Parses `git worktree list --porcelain -z` output. With `-z` every
 /// attribute is NUL-terminated and a worktree ends with an extra empty
 /// field (so paths with newlines survive). Unknown attributes are ignored;
@@ -118,7 +130,7 @@ fn parse_worktree_list(out: &[u8]) -> Vec<WorktreeEntry> {
                 continue;
             }
             current = Some(WorktreeEntry {
-                path: PathBuf::from(value.unwrap_or_default()),
+                path: native_separators(PathBuf::from(value.unwrap_or_default())),
                 head: None,
                 branch: None,
                 locked: false,
@@ -1786,9 +1798,11 @@ fn checkout_dir_from_gitdir(admin_dir: &Path, contents: &str) -> Option<PathBuf>
     } else {
         // git writes the relative path between two realpaths, so resolve
         // against the admin directory's realpath too (e.g. macOS `/private`).
-        let admin_real = admin_dir
-            .canonicalize()
-            .unwrap_or_else(|_| admin_dir.to_path_buf());
+        // `crate::resolve::canon` (not `Path::canonicalize` directly) so the
+        // result stays a plain drive path on Windows — `canonicalize` alone
+        // would prefix it with `\\?\`, which then leaks into the checkout
+        // dir this function returns (docs/design.md §109 "Windows").
+        let admin_real = crate::resolve::canon(admin_dir);
         let mut resolved = PathBuf::new();
         for component in admin_real.join(written).components() {
             match component {
@@ -2596,6 +2610,26 @@ fn parse_check_attr_generated(buf: &[u8], paths: &[&str]) -> Result<Vec<Option<b
 
 #[cfg(test)]
 mod tests {
+    /// `to` as seen from `from` (both absolute and canonical) — climbs to
+    /// their common ancestor component by component and back down, the way
+    /// git itself writes a relative `gitdir` file. Used only to fabricate a
+    /// realistic one in tests; real path-surgery code (not this) must stay
+    /// aware that a Windows drive letter is a path PREFIX, never a plain
+    /// component (see `checkout_dir_from_gitdir`'s own doc).
+    fn relative_path_for_test(from: &std::path::Path, to: &std::path::Path) -> std::path::PathBuf {
+        let from: Vec<_> = from.components().collect();
+        let to: Vec<_> = to.components().collect();
+        let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+        let mut result = std::path::PathBuf::new();
+        for _ in common..from.len() {
+            result.push("..");
+        }
+        for component in &to[common..] {
+            result.push(component.as_os_str());
+        }
+        result
+    }
+
     #[test]
     fn parse_ls_tree_z_lists_paths_marks_submodules_and_cuts_at_the_limit() {
         let out =
@@ -2775,9 +2809,10 @@ mod tests {
     }
 
     use super::*;
+    #[cfg(unix)]
+    use crate::test_util::commit_blobs_with_modes;
     use crate::test_util::{
-        commit_all, commit_all_at, commit_blobs, commit_blobs_with_modes, init_repo,
-        is_case_insensitive_fs, run, write_file,
+        commit_all, commit_all_at, commit_blobs, init_repo, is_case_insensitive_fs, run, write_file,
     };
     use tempfile::TempDir;
 
@@ -3390,8 +3425,10 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         commit_blobs(
             dir.path(),
             &[
+                // The contents differ in length: git decides by size and time stamp whether a
+                // checked-out file is changed, and the two names share one file on disk.
                 ("Foo.txt", "upper\n"),
-                ("foo.txt", "lower\n"),
+                ("foo.txt", "lower-case\n"),
                 ("other.txt", "other\n"),
             ],
             "collide",
@@ -3564,7 +3601,7 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         repo.worktree_restore_missing(&wt, &paths).expect("restore");
         // The index's content is back (whichever name was written last).
         let text = std::fs::read_to_string(wt.join("Foo.txt")).unwrap();
-        assert!(text == "upper\n" || text == "lower\n", "got {text:?}");
+        assert!(text == "upper\n" || text == "lower-case\n", "got {text:?}");
         let changes = repo.worktree_changes(&wt).expect("changes");
         assert!(!changes.dirty && !changes.excused.is_empty());
     }
@@ -3628,7 +3665,7 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         }
         commit_blobs(
             dir.path(),
-            &[("Dir/x", "upper\n"), ("dir/x", "lower\n")],
+            &[("Dir/x", "upper\n"), ("dir/x", "lower-case\n")],
             "collide dirs",
         );
         let head = repo.rev_parse("HEAD").expect("rev-parse");
@@ -3652,7 +3689,7 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
             dir.path(),
             &[
                 ("Foo.txt", "upper\n", "100755"),
-                ("foo.txt", "lower\n", "100644"),
+                ("foo.txt", "lower-case\n", "100644"),
             ],
             "collide with modes",
         );
@@ -4192,6 +4229,8 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
 
     // -- review fix b1 (--literal-pathspecs) --------------------------------
 
+    // A file name starting with `:` cannot exist on Windows.
+    #[cfg(unix)]
     #[test]
     fn ls_tree_dirs_treats_a_colon_prefixed_directory_literally_not_as_pathspec_magic() {
         let (dir, repo) = init_repo();
@@ -4319,7 +4358,8 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         // verbatim) — `wt1` won't exist on disk any more by the time it's
         // passed to `remove_worktree_registration` below, so it has to be
         // canonical BEFORE that, while the parent directory still is.
-        let worktree_root = worktree_dir.path().canonicalize().expect("canonicalize");
+        let worktree_root =
+            crate::storybook::canonicalize_for_worktree_compare(worktree_dir.path());
         let wt1 = worktree_root.join("wt1");
         let wt2 = worktree_root.join("wt2");
         repo.worktree_add_detached(&wt1, &sha).expect("add wt1");
@@ -4381,13 +4421,18 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
             .expect("second admin dir");
         let admin_real = far_admin.canonicalize().expect("canonicalize");
         let far_real = far.canonicalize().expect("canonicalize");
-        let up = "../".repeat(admin_real.components().count() - 1);
+        // Climb from `admin_real` up to the shared ancestor and back down to
+        // `far_real/.git`, component by component — not by climbing to `/`
+        // and splicing `far_real`'s own display string back in: on Windows
+        // that string starts with a drive letter (`C:\...`), and a drive
+        // letter is only ever a path PREFIX, never a path component you can
+        // embed in the middle of a relative path (confirmed empirically:
+        // doing so earlier silently dropped the root separator — "C:Users\\..."
+        // instead of "C:\\Users\\...").
+        let gitdir_path = relative_path_for_test(&admin_real, &far_real.join(".git"));
         std::fs::write(
             far_admin.join("gitdir"),
-            format!(
-                "{up}{}/.git\n",
-                far_real.display().to_string().trim_start_matches('/')
-            ),
+            format!("{}\n", gitdir_path.display()),
         )
         .expect("rewrite far");
         let regs = repo.worktree_registrations_strict().expect("strict");
@@ -4422,16 +4467,13 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         let tmp_root_dir = TempDir::new().expect("tempdir");
         // Canonicalized up front — see the previous test's own comment for
         // why.
-        let tmp_root = tmp_root_dir.path().canonicalize().expect("canonicalize");
+        let tmp_root = crate::storybook::canonicalize_for_worktree_compare(tmp_root_dir.path());
         let under_tmp = tmp_root.join("wt-under-tmp");
         repo.worktree_add_detached(&under_tmp, &sha)
             .expect("add under tmp");
 
         let elsewhere = TempDir::new().expect("tempdir");
-        let outside_tmp = elsewhere
-            .path()
-            .canonicalize()
-            .expect("canonicalize")
+        let outside_tmp = crate::storybook::canonicalize_for_worktree_compare(elsewhere.path())
             .join("wt-outside-tmp");
         repo.worktree_add_detached(&outside_tmp, &sha)
             .expect("add outside tmp");

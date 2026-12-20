@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SETUP_OK } from '../../../.storybook/fixtures';
 import { apiGet } from '../../api/client';
+import { keys } from '../../api/queries';
 import type { LspInstallUiState } from '../../lib/lspInstall';
 import type { LspSetupNoticeLanguage } from '../../lib/lspSetupNotice';
 import { useAppStore } from '../../store';
@@ -417,5 +418,128 @@ describe('LspSetupPopover for a missing .NET runtime', () => {
     await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
     expect(vi.mocked(apiGet).mock.calls.map((c) => c[0])).toContain('/api/lsp/csharp/install-plan');
     expect(buttons('Install…')).toHaveLength(1);
+  });
+});
+
+describe('the missing tool in the popover (Issue #1656)', () => {
+  const PYTHON = { ...lang('python', 'Python', 'ty'), installCommand: 'uv tool install ty@latest' };
+  const GO_CMD = { ...GO, installCommand: 'go install golang.org/x/tools/gopls@latest' };
+  const INTRO = 'Install it, then check again:';
+  const noToolFor = (ids: string[]) =>
+    vi.mocked(apiGet).mockImplementation((async (path: string) => {
+      if (path === '/api/setup') return SETUP_OK;
+      const id = path.split('/')[3];
+      return { command: 'cmd', tool: ids.includes(id) ? null : { name: 'go', path: null, version: null }, target_dir: null };
+    }) as typeof apiGet);
+  const settleAll = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+  const text = () => dialog().textContent!;
+  const UV_LINE = "serpiff couldn't find `uv` on PATH, so it can't install ty for you. Install uv (https://docs.astral.sh/uv/getting-started/installation/), then run:";
+  const GO_LINE = "serpiff couldn't find `go` on PATH, so it can't install gopls for you. Install Go, then run:";
+
+  afterEach(() => {
+    vi.mocked(apiGet).mockImplementation((async (path: string) => {
+      if (path === '/api/setup') return SETUP_OK;
+      return { command: 'cmd', tool: { name: 'go', path: null, version: null }, target_dir: null };
+    }) as typeof apiGet);
+  });
+
+  it('says it for one language without repeating Install it, then check again: after it', async () => {
+    noToolFor(['python']);
+    open([PYTHON]);
+    await settleAll();
+    expect(text()).toContain(UV_LINE);
+    expect(text()).not.toContain(INTRO);
+  });
+
+  it('keeps the intro and the plain description when a tool is there', async () => {
+    noToolFor([]);
+    open([PYTHON]);
+    await settleAll();
+    expect(text()).not.toContain('on PATH');
+    expect(text()).toContain(INTRO);
+    expect(buttons('Install…')).toHaveLength(1);
+  });
+
+  it('offers Install… and no PATH sentence for a tool on PATH whose version could not be read (Issue #1662)', async () => {
+    vi.mocked(apiGet).mockImplementation((async (path: string) => {
+      if (path === '/api/setup') return SETUP_OK;
+      return { command: 'cmd', tool: { name: 'uv', path: '/usr/local/bin/uv', version: null }, target_dir: null };
+    }) as typeof apiGet);
+    open([PYTHON]);
+    await settleAll();
+    expect(text()).not.toContain('on PATH');
+    expect(text()).toContain(INTRO);
+    expect(buttons('Install…')).toHaveLength(1);
+  });
+
+  it('keeps the intro and no tool sentence while the plan has not answered yet', async () => {
+    vi.mocked(apiGet).mockImplementation((async (path: string) => {
+      if (path === '/api/setup') return SETUP_OK;
+      return new Promise(() => {});
+    }) as typeof apiGet);
+    open([PYTHON]);
+    await settleAll();
+    expect(text()).not.toContain('on PATH');
+    expect(text()).toContain(INTRO);
+    expect(buttons('Check again')).toHaveLength(1);
+  });
+
+  it('keeps the intro and no tool sentence when the plan could not be fetched; two languages keep their status lines', async () => {
+    vi.mocked(apiGet).mockImplementation((async (path: string) => {
+      if (path === '/api/setup') return SETUP_OK;
+      throw new Error('down');
+    }) as typeof apiGet);
+    open([PYTHON]);
+    await settleAll();
+    expect(text()).not.toContain('on PATH');
+    expect(text()).toContain(INTRO);
+    act(() => root!.unmount());
+    container!.remove();
+    open([GO_CMD, PYTHON]);
+    await settleAll();
+    expect(text()).not.toContain('on PATH');
+    expect(text()).toContain('gopls not installed');
+    expect(text()).toContain('ty not installed');
+    expect(text()).not.toContain(INTRO);
+  });
+
+  it('turns Check again into the same Install… button, focus kept, when the plan finds its tool', async () => {
+    noToolFor(['python']);
+    open([PYTHON]);
+    await settleAll();
+    const button = buttons('Check again')[0];
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    noToolFor([]);
+    await act(async () => {
+      button.click();
+      await qc.invalidateQueries({ queryKey: keys.lspInstallPlan('python') });
+    });
+    await settleAll();
+    expect(buttons('Check again')).toHaveLength(0);
+    expect(buttons('Install…')[0]).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(text()).not.toContain('Run');
+    expect(useAppStore.getState().lspInstall['python']).toBeUndefined();
+  });
+
+  it('says it for two or more languages in place of the status line, under each heading', async () => {
+    noToolFor(['python', 'go']);
+    open([GO_CMD, PYTHON]);
+    await settleAll();
+    expect(text()).toContain(GO_LINE);
+    expect(text()).toContain(UV_LINE);
+    expect(text()).not.toContain('not installed');
+    expect(text()).not.toContain(INTRO);
+  });
+
+  it('shows the status line only for the language whose tool is there', async () => {
+    noToolFor(['python']);
+    open([GO_CMD, PYTHON]);
+    await settleAll();
+    expect(text()).toContain(UV_LINE);
+    expect(text()).not.toContain('`go`');
+    expect(text()).toContain('gopls not installed');
   });
 });

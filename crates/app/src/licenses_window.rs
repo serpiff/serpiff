@@ -105,7 +105,6 @@ fn is_page(url: &tauri::Url, addr: SocketAddr, page: Page) -> bool {
 /// Closes the page window that is the focused one, and says whether it did.
 /// `Close Window` and `Close Session` act on the focused app window, so with such a window in
 /// front the menu calls this first and stops when it returns `true`.
-#[cfg(target_os = "macos")]
 pub fn close_if_focused(app: &AppHandle) -> bool {
     for page in Page::ALL {
         let Some(window) = app.get_webview_window(page.label()) else {
@@ -212,8 +211,16 @@ pub fn open(app: &AppHandle, page: Page) {
     })
     .build();
     match built {
-        // Same zoom as `main` (docs/design.md §57 「保存」).
-        Ok(window) => crate::zoom::apply(&window, crate::zoom::current(app)),
+        Ok(window) => {
+            // The Windows menu bar belongs to the app windows: Tauri puts the app's menu on every window, and these two have
+            // no use for File / Session / View (docs/design.md §109). A no-op on macOS, where the menu is the application's.
+            #[cfg(not(target_os = "macos"))]
+            if let Err(e) = window.remove_menu() {
+                tracing::warn!(error = %e, "failed to take the menu bar off the {} window", page.log_name());
+            }
+            // Same zoom as `main` (docs/design.md §57 「保存」).
+            crate::zoom::apply(&window, crate::zoom::current(app));
+        }
         Err(e) => tracing::warn!(error = %e, "failed to open the {} window", page.log_name()),
     }
 }

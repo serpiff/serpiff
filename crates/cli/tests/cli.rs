@@ -91,6 +91,7 @@ impl Harness {
 
     /// A server that runs `claude` as the fake script `claude_script` (the Claude chat starts
     /// `suggestions.command`), with a startup token as the chat needs one (docs/design.md §65).
+    #[cfg(unix)]
     fn start_claude(claude_script: &Path) -> Harness {
         Harness::start_full(
             ServerKind::Serve,
@@ -236,7 +237,7 @@ fn clone_with_feature() -> (TempDir, PathBuf) {
     write_file(dir.path(), "a.txt", "changed\n");
     commit_all(dir.path(), "work");
     run(dir.path(), &["checkout", "-q", "main"]);
-    let path = std::fs::canonicalize(dir.path()).unwrap();
+    let path = plain_canon(dir.path());
     (dir, path)
 }
 
@@ -611,7 +612,7 @@ fn branch_session_uses_the_existing_worktree_unless_managed() {
         &clone,
         &["worktree", "add", "-q", wt.to_str().unwrap(), "feature"],
     );
-    let wt = std::fs::canonicalize(&wt).unwrap();
+    let wt = plain_canon(&wt);
     assert_eq!(h.serp(&clone, &["repo", "add"]).status.code(), Some(0));
 
     // --worktree :managed wins over the existing worktree.
@@ -648,7 +649,7 @@ fn branch_session_uses_the_existing_worktree_unless_managed() {
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(json["worktree_mode"], "external", "{json}");
     assert_eq!(
-        std::fs::canonicalize(json["worktree_path"].as_str().unwrap()).unwrap(),
+        plain_canon(Path::new(json["worktree_path"].as_str().unwrap())),
         wt,
         "{json}"
     );
@@ -690,7 +691,7 @@ fn branch_session_uses_the_existing_worktree_unless_managed() {
     );
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
-        std::fs::canonicalize(json["worktree_path"].as_str().unwrap()).unwrap(),
+        plain_canon(Path::new(json["worktree_path"].as_str().unwrap())),
         clone,
         "{json}"
     );
@@ -732,7 +733,7 @@ type Candidate = (String, Option<String>);
 /// Keeps git from looking above `cwd`'s parent, so a temp directory inside
 /// some work tree does not look like a repository.
 fn git_ceiling(cwd: &Path) -> PathBuf {
-    let cwd = std::fs::canonicalize(cwd).unwrap();
+    let cwd = plain_canon(cwd);
     cwd.parent().map(Path::to_path_buf).unwrap_or(cwd)
 }
 
@@ -1214,6 +1215,11 @@ fn taken_cli_errors_with(h: &Harness, token: Option<&str>) -> Vec<serde_json::Va
     body["errors"].as_array().unwrap().clone()
 }
 
+/// `path` with the separators of this OS: `serp` prints the paths it makes with `Path::join`.
+fn native(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
 /// `canonicalize` without the `\\?\` prefix Windows adds, for passing on.
 fn plain_canon(path: &Path) -> PathBuf {
     let p = std::fs::canonicalize(path).unwrap();
@@ -1265,7 +1271,7 @@ fn a_path_target_registers_the_clone_and_finds_its_worktree_session() {
     assert_eq!(json["worktree_mode"], "external", "{json}");
     assert_eq!(json["kind"]["name"], "feature", "{json}");
     assert_eq!(
-        std::fs::canonicalize(json["worktree_path"].as_str().unwrap()).unwrap(),
+        plain_canon(Path::new(json["worktree_path"].as_str().unwrap())),
         wt
     );
     let id = json["id"].as_i64().unwrap();
@@ -1821,7 +1827,7 @@ fn add_open_json_sends_the_resolved_target_and_prints_the_session() {
     let json = json_out(&out);
     assert_eq!(json["worktree_mode"], "external", "{json}");
     assert_eq!(
-        std::fs::canonicalize(json["worktree_path"].as_str().unwrap()).unwrap(),
+        plain_canon(Path::new(json["worktree_path"].as_str().unwrap())),
         plain_canon(&rel)
     );
     assert_eq!(stderr(&out), "");
@@ -2143,7 +2149,7 @@ fn linked_worktree(clone: &Path, parent: &Path, name: &str, branch: &str, new: b
     } else {
         run(clone, &["worktree", "add", "-q", path_str, branch]);
     }
-    std::fs::canonicalize(path).unwrap()
+    plain_canon(&path)
 }
 
 fn clone_dir_name(clone: &Path) -> String {
@@ -2185,7 +2191,9 @@ fn worktree_add_list_and_remove() {
     let dest = h.home.path().join("develop/r/noi-fix-login");
     assert!(
         created.starts_with("Created worktree noi-fix-login (noi/fix-login): ")
-            && created.trim_end().ends_with("develop/r/noi-fix-login"),
+            && created
+                .trim_end()
+                .ends_with(&native("develop/r/noi-fix-login")),
         "{created}"
     );
     assert!(dest.join("a.txt").exists());
@@ -2231,7 +2239,7 @@ fn worktree_add_list_and_remove() {
     );
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        stderr(&out).contains("develop/r/noi-fix-login already exists"),
+        stderr(&out).contains(&native("develop/r/noi-fix-login already exists")),
         "{}",
         stderr(&out)
     );
@@ -2570,7 +2578,7 @@ fn worktree_open_asks_the_app_for_the_develop_mode() {
     let parent = TempDir::new().unwrap();
     let clone = parent.path().join("proj");
     std::fs::rename(&tmp_clone, &clone).unwrap();
-    let clone = std::fs::canonicalize(clone).unwrap();
+    let clone = plain_canon(&clone);
     run(&clone, &["update-ref", "refs/remotes/origin/main", "main"]);
     assert_eq!(h.serp(&clone, &["repo", "add"]).status.code(), Some(0));
     let clone_name = clone_dir_name(&clone);
@@ -2652,7 +2660,7 @@ fn worktree_failures_are_shown_in_the_app_for_open() {
         errors[0]["message"]
             .as_str()
             .unwrap()
-            .contains("develop/r/feature already exists")
+            .contains(&native("develop/r/feature already exists"))
     );
 
     // So does a target that is not in the list; without `--open` nothing is sent.
@@ -2727,6 +2735,7 @@ fn worktree_completion_offers_names_repos_and_origin_branches() {
 
 /// A fake `claude` in `dir`: like the real one it says `init` only after the first message, and
 /// records that message in `<dir>/stdin`.
+#[cfg(unix)]
 fn fake_claude(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join("claude");
@@ -2744,6 +2753,7 @@ while IFS= read -r line; do :; done
 }
 
 /// A fake `claude` that ends after the first message with nothing but a reason.
+#[cfg(unix)]
 fn failing_claude(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join("claude");
@@ -2780,10 +2790,12 @@ fn serp_with_stdin(home: &Path, cwd: &Path, args: &[&str], input: &str) -> Outpu
     child.wait_with_output().unwrap()
 }
 
+#[cfg(unix)]
 fn recorded_prompts(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("stdin")).unwrap_or_default()
 }
 
+#[cfg(unix)]
 #[test]
 fn worktree_add_with_a_prompt_file_starts_claude() {
     let scripts = TempDir::new().unwrap();
@@ -2991,6 +3003,7 @@ fn an_unreadable_empty_or_too_large_prompt_creates_nothing() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_start_keeps_the_worktree_and_says_how_to_try_again() {
     let scripts = TempDir::new().unwrap();
@@ -3097,6 +3110,7 @@ fn a_server_without_a_startup_token_cannot_start_claude() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn worktree_chat_starts_claude_in_a_worktree_and_in_the_default_branch_row() {
     let scripts = TempDir::new().unwrap();
@@ -3284,6 +3298,7 @@ fn a_mistyped_prompt_file_does_not_need_serpiff_to_run() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn add_path_with_a_prompt_starts_claude_and_chat_json_failure_prints_nothing() {
     let scripts = TempDir::new().unwrap();
@@ -3344,6 +3359,7 @@ fn add_path_with_a_prompt_starts_claude_and_chat_json_failure_prints_nothing() {
     assert!(stderr(&out).contains("could not start Claude"));
 }
 
+#[cfg(unix)]
 #[test]
 fn add_open_with_a_failed_start_still_opens_and_reports_the_failure() {
     let scripts = TempDir::new().unwrap();
@@ -3395,6 +3411,7 @@ fn add_open_with_a_failed_start_still_opens_and_reports_the_failure() {
 // ---- SERPIFF_BOT_ID (docs/design.md §80) ----
 
 /// `serp` as run from a bot's `claude`: with `SERPIFF_BOT_ID` set to `bot_id`.
+#[cfg(unix)]
 fn serp_as_bot(h: &Harness, cwd: &Path, args: &[&str], bot_id: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_serp"))
         .args(args)
@@ -3410,6 +3427,7 @@ fn serp_as_bot(h: &Harness, cwd: &Path, args: &[&str], bot_id: &str) -> Output {
 /// the row names is one that cannot exist: the harness does not move the bots' root, so the
 /// server's report run (`WorkerReporter`) would look for it under the real `~/serpiff/bots`, and a
 /// folder there would be rewritten and run in. With none, the run only waits and retries.
+#[cfg(unix)]
 fn make_bot(h: &Harness, name: &str) -> i64 {
     let folder = format!(
         "cli-test-no-such-folder-{}-{}",
@@ -3426,12 +3444,14 @@ fn make_bot(h: &Harness, name: &str) -> i64 {
     }
 }
 
+#[cfg(unix)]
 fn bot_prompt_file(dir: &Path) -> String {
     let prompt = dir.join("bot-prompt.md");
     std::fs::write(&prompt, "do the work\n").unwrap();
     prompt.to_str().unwrap().to_string()
 }
 
+#[cfg(unix)]
 #[test]
 fn a_bot_that_is_gone_is_told_in_notes_and_a_real_one_is_named_in_the_first_message() {
     let scripts = TempDir::new().unwrap();
@@ -3512,6 +3532,7 @@ fn a_bot_that_is_gone_is_told_in_notes_and_a_real_one_is_named_in_the_first_mess
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_value_that_is_no_bot_id_is_said_once_and_the_conversation_starts_without_it() {
     let scripts = TempDir::new().unwrap();

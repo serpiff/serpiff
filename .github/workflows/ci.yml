@@ -5,10 +5,15 @@
 # and the export moves it to .github/workflows/ci.yml.
 #
 # Required checks (set in the ruleset of main; the names are the `name:` of the jobs):
-#   - `macos`, `chrome-tag`, `release-check`: the only jobs, all required.
-#   - There is no job for Linux or Windows: they are out of scope for now
-#     (2026-12-20). Put the jobs back when they are in scope again, as not
-#     required until they have been seen passing.
+#   - `macos`, `chrome-tag`, `release-check`: required.
+#   - `windows`: NOT required yet (docs/design.md §109). release.yml's build-windows
+#     builds the Windows installer for real; this job only runs `cargo clippy` and
+#     `cargo test` on windows-latest, to catch a broken Windows build in the pull
+#     request instead of after the merge. Raise it to required once it has been seen
+#     passing a few times (the private repository had no CI, so nothing has run on
+#     Windows here before).
+#   - There is no job for Linux: out of scope for now (2026-12-20). Put it back
+#     when it is in scope again, not required until it has been seen passing.
 #
 # - `pull_request_target` is not used and no secret is read: a pull request from a
 #   fork runs the code of the fork, so it must not be handed a secret or a
@@ -157,6 +162,35 @@ jobs:
             exit 1
           fi
           echo "Assets.car present, CFBundleIconName=$name"
+
+  # cargo clippy and cargo test only: release.yml's build-windows does the real build
+  # (NSIS installer) and is not duplicated here. Not required yet (see the top).
+  windows:
+    name: windows
+    runs-on: windows-latest
+    # The private Windows CI (#1634) took 75 to 90 minutes a run without a cache.
+    timeout-minutes: 120
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+        with:
+          components: clippy
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-windows-x64
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast
 
   # integrations/chrome/manifest.json "version" gives the tag chrome/v<version>. If that
   # tag exists already and holds something other than today's integrations/chrome, the

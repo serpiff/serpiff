@@ -10,7 +10,7 @@ A tool for efficiently reviewing GitHub pull requests locally. It lets you read 
 - Download and how to use: <https://serpiff.com/en/>
 - Release files: [Releases](https://github.com/serpiff/serpiff/releases/latest)
 
-This repository holds the source code of serpiff for each released version. Development happens in a separate repository, so the history here is one commit per version. The downloads (Releases), the Claude Code mod (`integrations/claude-code/`) and the Chrome extension (`integrations/chrome/`) are also published from here.
+This repository holds the source code of serpiff for each released version. Development happens in a separate repository, so the history here is one commit per version. The downloads (Releases) and the Chrome extension (`integrations/chrome/`) are also published from here. The source of the Claude Code mod is in `integrations/claude-code/`, and the mod itself is published from [serpiff/claude-plugin](https://github.com/serpiff/claude-plugin).
 
 ## Install
 
@@ -159,13 +159,13 @@ C and C++ also need a `compile_commands.json` (from CMake, Meson, Bear and so on
 
 ## Claude Code mod
 
-Run `/serpiff` in a Claude Code terminal session to open a worktree or a pull request in serpiff. The prompt footer shows how far the review of the session's worktree has come, as the number of Viewed items. The progress display needs serpiff 0.1.3 or later. Install the mod by running the following command in Claude Code.
+Run `/serpiff` in a Claude Code session to open the serpiff Review of a worktree or a pull request in your browser. `/serpiff` needs serpiff 0.5.6 or later. The prompt footer shows how far the review of the session's worktree has come, as the number of Viewed items. The progress display needs serpiff 0.1.3 or later. Install the mod by running the following command in Claude Code.
 
 ```
-/plugin install serpiff --marketplace serpiff/serpiff
+/plugin install serpiff --marketplace serpiff/claude-plugin
 ```
 
-When asked whether to add the marketplace, answer `y`, then choose a scope. For more, see [`integrations/claude-code/README.md`](https://github.com/serpiff/serpiff/blob/main/integrations/claude-code/README.md).
+When asked whether to add the marketplace, answer `y`, then choose a scope. For more, see [the README of serpiff/claude-plugin](https://github.com/serpiff/claude-plugin/blob/main/README.md).
 
 ## Chrome extension
 

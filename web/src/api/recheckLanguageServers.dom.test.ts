@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAppStore } from '../store';
 import type { SetupInfo } from './types';
-import { keys, useRecheckLanguageServers, useSetup } from './queries';
+import { keys, useLspInstallPlan, useRecheckLanguageServers, useSetup } from './queries';
+import type { LspInstallPlan } from './types';
 
 const apiGet = vi.fn<(path: string) => Promise<unknown>>();
 const apiPost = vi.fn<(path: string) => Promise<void>>();
@@ -37,6 +38,8 @@ const hook: { recheck: ((() => Promise<boolean>) | null) } = { recheck: null };
 // `queryFn` like in the app.
 function Harness() {
   useSetup();
+  // Like the Setup row of a language whose install plan is on screen (Issue #1656).
+  useLspInstallPlan('go', true);
   const recheck = useRecheckLanguageServers();
   useEffect(() => {
     hook.recheck = recheck;
@@ -204,5 +207,81 @@ describe('useRecheckLanguageServers', () => {
     expect(predicate({ queryKey: keys.lspStatus(1) })).toBe(true);
     expect(predicate({ queryKey: ['commit', 1, 'abc', 'lsp', 'status'] })).toBe(true);
     expect(predicate({ queryKey: keys.setup() })).toBe(false);
+  });
+
+  describe('the install plan of a language still not installed (Issue #1656)', () => {
+    const NO_TOOL: LspInstallPlan = { command: 'go install golang.org/x/tools/gopls@latest', tool: null, target_dir: null };
+    const WITH_TOOL: LspInstallPlan = { ...NO_TOOL, tool: { name: 'go', path: '/usr/local/go/bin/go', version: 'go1.24.2' } };
+    const plan = () => qc.getQueryData<LspInstallPlan>(keys.lspInstallPlan('go'));
+
+    /** `setup` answers `setupAfter`; the plan answers what `planAnswers` gives next. */
+    async function mountPlans(setupBefore: SetupInfo, setupAfter: SetupInfo, planAnswers: (() => Promise<LspInstallPlan>)[]) {
+      apiGet.mockReset();
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/lsp/go/install-plan') return planAnswers.shift()!();
+        return setupBefore;
+      });
+      qc = new QueryClient();
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      await act(async () => root!.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness))));
+      expect(plan()).toEqual(NO_TOOL);
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/lsp/go/install-plan') return planAnswers.shift()!();
+        return setupAfter;
+      });
+    }
+
+    it('refetches it, and only then resolves, when nothing is ok yet', async () => {
+      const later = deferred<LspInstallPlan>();
+      await mountPlans(setupWith({ go: 'missing' }), setupWith({ go: 'missing' }), [async () => NO_TOOL, () => later.promise]);
+      let done = false;
+      let run!: Promise<boolean>;
+      await act(async () => {
+        run = hook.recheck!().then((r) => {
+          done = true;
+          return r;
+        });
+      });
+      expect(done).toBe(false);
+      // The record is not held for the plans, only for the retries and `lsp/status` (none to wait for here).
+      expect(checking()).toEqual({});
+      expect(apiPost).not.toHaveBeenCalled();
+      await act(async () => later.resolve(WITH_TOOL));
+      expect(await act(async () => run)).toBe(true);
+      expect(plan()).toEqual(WITH_TOOL);
+      expect(checking()).toEqual({});
+    });
+
+    it('does not hold the retries of the ok languages back', async () => {
+      const later = deferred<LspInstallPlan>();
+      await mountPlans(setupWith({ go: 'too_old', rust: 'ok' }), setupWith({ go: 'too_old', rust: 'ok' }), [async () => NO_TOOL, () => later.promise]);
+      let run!: Promise<boolean>;
+      await act(async () => {
+        run = hook.recheck!();
+      });
+      expect(apiPost).toHaveBeenCalledWith('/api/lsp/rust/retry');
+      // Nor the record of the languages being re-checked: it is for `lsp/status`, done by now.
+      expect(checking()).toEqual({});
+      await act(async () => later.resolve(WITH_TOOL));
+      await act(async () => run);
+      expect(plan()).toEqual(WITH_TOOL);
+    });
+
+    it('leaves the plan alone for an ok language, and resolves true when the plan cannot be fetched', async () => {
+      await mountPlans(setupWith({ go: 'missing' }), setupWith({ go: 'missing' }), [async () => NO_TOOL, () => Promise.reject(new Error('down'))]);
+      let result: boolean | undefined;
+      await act(async () => {
+        result = await hook.recheck!();
+      });
+      expect(result).toBe(true);
+      expect(checking()).toEqual({});
+
+      const invalidate = vi.spyOn(qc, 'invalidateQueries');
+      apiGet.mockImplementation(async () => setupWith({ go: 'ok' }));
+      await act(async () => hook.recheck!());
+      expect(invalidate.mock.calls.filter(([f]) => (f as { queryKey?: unknown }).queryKey !== undefined && (f as { queryKey: unknown[] }).queryKey[0] === 'lspInstallPlan')).toEqual([]);
+    });
   });
 });

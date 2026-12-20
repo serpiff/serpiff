@@ -916,6 +916,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_at_the_old_temporary_name_is_not_written_through() {
         let dir = tempfile::tempdir().unwrap();
@@ -968,6 +969,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_at_claude_md_is_replaced_not_followed() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,4 +1,4 @@
-import { useKeepAwake, useSetKeepAwake } from '../../api/queries';
+import { useFeatures, useKeepAwake, useSetKeepAwake } from '../../api/queries';
 import { useT } from '../../i18n';
 import { CoffeeIcon } from '../Icons/CoffeeIcon';
 import { IconButton } from '../IconButton/IconButton';
@@ -11,9 +11,12 @@ import styles from './KeepAwakeToggle.module.css';
  */
 export function KeepAwakeToggle() {
   const t = useT();
-  const query = useKeepAwake();
+  // The server says where it cannot be done (Windows, docs/design.md §109): no button, and no read, until it has said it can.
+  const supported = useFeatures().data?.keep_awake === true;
+  const query = useKeepAwake(supported);
   const set = useSetKeepAwake();
   const on = query.data?.on ?? false;
+  if (!supported) return null;
   // The error is only for a failed "on": a failed "off" read back as off did what was asked (a lost answer).
   const title = set.isError && set.variables === true && !on ? t('keepAwake.error') : on ? t('keepAwake.on') : t('keepAwake.off');
   return (

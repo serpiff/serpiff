@@ -887,6 +887,18 @@ export function StaleSessionGuard() {
 }
 
 /**
+ * Shows `count` on the app's icon badge (docs/design.md §34 「アプリのアイコンのバッジ」) when it changes. The app says whether it has one
+ * (`canSetDockBadge`: macOS only, §109), and nothing is called where it has none. Renders nothing; inert in a browser.
+ */
+export function DockBadgeBridge({ count }: { count: number }) {
+  const canSetDockBadge = useAppStore((s) => s.canSetDockBadge);
+  useEffect(() => {
+    if (canSetDockBadge) setDockBadge(count);
+  }, [count, canSetDockBadge]);
+  return null;
+}
+
+/**
  * Wires the app's `Session > Close Session` menu item (docs/design.md §17
  * 「メニュー」): the item is enabled only while a session is open, and
  * selecting it closes that session. Renders nothing; inert in a browser.
@@ -996,12 +1008,6 @@ export function App() {
     ) : undefined;
   // Issue #532: closing the dialog (any way) marks what it showed as seen.
   useMarkReviewRequestsSeenOnClose(reviewRequestsOpen);
-  // Only when the count changes (§34 「アプリのアイコンのバッジ」); a no-op
-  // outside the app. The badge is the new rows (the chip's red dot), not the
-  // chip's count (Issue #532).
-  useEffect(() => {
-    setDockBadge(reviewNew);
-  }, [reviewNew]);
 
   return (
     // docs/design.md §20 "検索": the one `useSearch` call
@@ -1017,6 +1023,7 @@ export function App() {
         <GlobalShortcuts />
         <StaleSessionGuard />
         <CloseSessionMenuBridge />
+        <DockBadgeBridge count={reviewNew} />
         <OpenBridge />
         {/* The header bar: the window's full width, above everything else (§13「並べる・重ねる」). It
             is covered (dimmed, out of Tab) with the diff under a dialog that covers it (`DiffView`'s own root is too). */}

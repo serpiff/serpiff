@@ -5,6 +5,7 @@ import type { DeclRef, LspDefinitionResponse, LspState } from '../api/types';
 import { clickSiteToast, definitionErrorToast, isClickedWord, definitionStep, outsideRepoToast, pendingGaveUpToast, pendingStartToast } from './peekOutcome';
 import type { LspTargetKind } from './peekOutcome';
 import { translator } from '../i18n';
+import { modKeyName } from './platform';
 
 const tEn = translator('en');
 
@@ -127,20 +128,20 @@ describe('definitionStep (docs/design.md §8 「出ない理由を見せる」, 
     it('gives up after the timeout with the still-starting toast', () => {
       expect(definitionStep({ ...base, language: 'csharp', error: api(503, { state: 'starting' }), sawNotReady: true, expired: true })).toEqual({
         kind: 'drop',
-        toast: { text: 'C# language server is still starting — Ctrl+Click again later', tone: 'info' },
+        toast: { text: `C# language server is still starting — ${modKeyName}+Click again later`, tone: 'info' },
       });
     });
 
     it('gives up with the setup script wording while it is what the click waited for', () => {
       expect(definitionStep({ ...base, error: api(503, { state: 'starting', preparing: 'setup' }), sawNotReady: true, expired: true })).toEqual({
         kind: 'drop',
-        toast: { text: 'Setup script is still running — Ctrl+Click again later', tone: 'info' },
+        toast: { text: `Setup script is still running — ${modKeyName}+Click again later`, tone: 'info' },
       });
     });
 
     it('names the setup script in a late give-up too, when the answer comes after the timeout (y2)', () => {
       const step = definitionStep({ ...base, error: api(500, { message: 'boom' }), sawNotReady: 'setup', expired: true });
-      expect(step).toEqual({ kind: 'drop', toast: { text: 'Setup script is still running — Ctrl+Click again later', tone: 'info' } });
+      expect(step).toEqual({ kind: 'drop', toast: { text: `Setup script is still running — ${modKeyName}+Click again later`, tone: 'info' } });
     });
 
     it('drops silently when a newer click replaced this one', () => {
@@ -162,7 +163,7 @@ describe('definitionStep (docs/design.md §8 「出ない理由を見せる」, 
   });
 
   it('gives up out loud when the answer (a target or another error) arrives after the timeout it waited out', () => {
-    const gaveUp = { kind: 'drop', toast: { text: 'Swift language server is still starting — Ctrl+Click again later', tone: 'info' } };
+    const gaveUp = { kind: 'drop', toast: { text: `Swift language server is still starting — ${modKeyName}+Click again later`, tone: 'info' } };
     expect(definitionStep({ ...base, data: data(decl()), sawNotReady: true, expired: true })).toEqual(gaveUp);
     expect(definitionStep({ ...base, data: data(), sawNotReady: true, expired: true })).toEqual(gaveUp);
     expect(definitionStep({ ...base, error: api(504), sawNotReady: true, expired: true })).toEqual(gaveUp);
@@ -173,7 +174,7 @@ describe('definitionStep (docs/design.md §8 「出ない理由を見せる」, 
     expect(definitionStep({ ...base, error: off })).toMatchObject({ kind: 'wait' });
     expect(definitionStep({ ...base, error: off, sawNotReady: true, expired: true })).toEqual({
       kind: 'drop',
-      toast: { text: 'Swift language server is still starting — Ctrl+Click again later', tone: 'info' },
+      toast: { text: `Swift language server is still starting — ${modKeyName}+Click again later`, tone: 'info' },
     });
   });
 
@@ -196,7 +197,7 @@ describe('definitionStep (docs/design.md §8 「出ない理由を見せる」, 
   it('gives up with the same toast when the first not-ready answer already arrives past the timeout', () => {
     expect(definitionStep({ ...base, error: api(503, { state: 'starting' }), sawNotReady: false, expired: true })).toEqual({
       kind: 'drop',
-      toast: { text: 'Swift language server is still starting — Ctrl+Click again later', tone: 'info' },
+      toast: { text: `Swift language server is still starting — ${modKeyName}+Click again later`, tone: 'info' },
     });
   });
 
@@ -234,7 +235,7 @@ describe('toasts', () => {
 
   it('words the pending-click toasts', () => {
     expect(pendingStartToast('go', false, tEn).text).toBe("Go language server starting… — the peek opens when it's ready");
-    expect(pendingGaveUpToast('go', tEn).text).toBe('Go language server is still starting — Ctrl+Click again later');
+    expect(pendingGaveUpToast('go', tEn).text).toBe(`Go language server is still starting — ${modKeyName}+Click again later`);
   });
 
   it('uses the reason for failed / untrusted / not served / server error, in info', () => {

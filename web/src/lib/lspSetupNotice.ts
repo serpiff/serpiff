@@ -345,41 +345,59 @@ export function lspRecheckResultLine(lang: LspSetupNoticeLanguage, t: T): string
   return null;
 }
 
+/** Where to read how to install each install tool (Issue #1656): the Setup row's `How to install` link. */
+const INSTALL_TOOL_PAGES: Readonly<Record<string, string>> = {
+  go: 'https://go.dev/doc/install',
+  npm: 'https://nodejs.org/en/download',
+  rustup: 'https://rustup.rs',
+  cargo: 'https://rustup.rs',
+  dotnet: DOTNET_DOWNLOAD_URL,
+  uv: 'https://docs.astral.sh/uv/getting-started/installation/',
+};
+
+/** The tools whose notice wording also spells the page's URL out (plain text, like every URL there, §18). */
+const NOTICE_NAMES_URL: ReadonlySet<string> = new Set(['dotnet', 'uv', 'cargo']);
+
 /** What installing `toolName` itself (`go`/`npm`/`rustup`/`dotnet`/`uv`/`cargo`) actually gets a
- * reader — the umbrella name {@link noToolDescription}'s guidance tells
- * them to go install, since "install go"/"install npm"/"install rustup"
- * alone isn't how any of the three is normally described: `go` ships as
- * part of "Go", `npm` as part of "Node.js", and `rustup` — unlike the other
- * two — IS the thing to install (rustup.rs), so it's named directly rather
- * than translated to some other umbrella. Falls back to `toolName` itself
- * for anything `LspLanguage::install_tool` might add later that isn't one
- * of these three, rather than guessing. */
-export function installTargetName(toolName: string, t: T): string {
+ * reader (Issue #1656: the Setup row's wording and link too), without any URL: `go` ships as part of "Go",
+ * `npm` as part of "Node.js", and `rustup` IS the thing to install, so it is named directly.
+ * `url` is the page that says how, `null` for anything `LspLanguage::install_tool` might add later:
+ * its name is then `toolName` itself rather than a guess. */
+export function installTarget(toolName: string, t: T): { name: string; url: string | null } {
+  const url = INSTALL_TOOL_PAGES[toolName] ?? null;
   switch (toolName) {
     case 'go':
-      return 'Go';
+      return { name: 'Go', url };
     case 'npm':
-      return 'Node.js';
+      return { name: 'Node.js', url };
     case 'rustup':
-      return 'rustup';
-    // Issue #335: Roslyn needs the SDK (restore and project loading), not
-    // just a runtime; the page is plain text like every URL here (§18).
+      return { name: 'rustup', url };
+    // Issue #335: Roslyn needs the SDK (restore and project loading), not just a runtime.
     case 'dotnet':
-      return t('lsp.setup.targetDotnet');
-    // Issue #333: ty is installed with `uv tool install`; uv is a single
-    // binary and needs no Python, so the page is all there is to name.
+      return { name: t('lsp.setup.targetDotnet'), url };
+    // Issue #333: ty is installed with `uv tool install`; uv is a single binary and needs no Python.
     case 'uv':
-      return t('lsp.setup.targetUv');
-    // Issue #423: perl-lsp is built with `cargo install`; cargo comes with
-    // Rust, installed through rustup (https://rustup.rs).
+      return { name: t('lsp.setup.targetUv'), url };
+    // Issue #423: perl-lsp is built with `cargo install`; cargo comes with Rust, installed through rustup.
     case 'cargo':
-      return t('lsp.setup.targetCargo');
+      return { name: t('lsp.setup.targetCargo'), url };
     default:
-      return toolName;
+      return { name: toolName, url };
   }
 }
 
-/** The single-language description shown when `install-plan` has resolved
+/** {@link installTarget}'s name, with the page's URL after it for the tools whose notice wording spells it out. */
+export function installTargetName(toolName: string, t: T): string {
+  const { name, url } = installTarget(toolName, t);
+  return url !== null && NOTICE_NAMES_URL.has(toolName) ? `${name}${t('lsp.setup.targetUrl', { url })}` : name;
+}
+
+/** The tool an `install_command` runs: its first word (`go`, `npm`, `uv tool install ty@latest` -> `uv`). */
+export function installCommandTool(installCommand: string): string {
+  return installCommand.split(' ')[0] ?? installCommand;
+}
+
+/** The description shown (for one language, or in place of the status line under each heading with two or more) when `install-plan` has resolved
  * and confirmed there's no tool (`go`/`npm`) to run the install with —
  * replaces `lspLanguageDescription`'s stage 1 wording with one naming the
  * missing TOOL, not the language server itself (docs/design.md §8 stage
@@ -404,6 +422,6 @@ export function noToolDescription(
 ): string | undefined {
   if (!canInstallFromNotice(lang)) return undefined;
   if (!plan || plan.tool !== null) return undefined;
-  const toolName = lang.installCommand.split(' ')[0] ?? lang.installCommand;
+  const toolName = installCommandTool(lang.installCommand);
   return t('lsp.setup.noTool', { tool: toolName, server: lang.server, target: installTargetName(toolName, t) });
 }

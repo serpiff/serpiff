@@ -12,7 +12,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "app:dev": "cross-env TAURI_APP_PATH=../crates/app tauri dev --config ../crates/app/tauri.dev.conf.json",
-    "app:build": "node scripts/prepare-rust-licenses.mjs && node scripts/prepare-serp-sidecar.mjs && PATH=\"$PWD/scripts/actool-shim:$PATH\" cross-env TAURI_APP_PATH=../crates/app SERPIFF_RUST_LICENSES=../target/third-party/rust-licenses.json tauri build --config ../crates/app/tauri.bundle.conf.json",
+    "app:build": "node scripts/app-build.mjs",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
   },

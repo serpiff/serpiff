@@ -30,6 +30,7 @@ async function mount() {
   qc.setQueryData(keys.sessions(), SESSIONS_QUIET);
   qc.setQueryData(keys.files(SESSION_ID), FILES);
   qc.setQueryData(keys.settings(), SETTINGS);
+  qc.setQueryData(keys.features(), { keep_awake: true });
   const footer = createElement(DiffFooter, {
     sessionId: SESSION_ID,
     info: SESSION_INFO,

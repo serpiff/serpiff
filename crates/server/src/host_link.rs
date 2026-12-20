@@ -14,7 +14,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use crate::pty_host::{self, ClientEnd, HostClient, PtyHost, ShellSpec};

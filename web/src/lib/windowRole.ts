@@ -16,6 +16,8 @@ interface WindowRole {
   label?: unknown;
   fixed_mode?: unknown;
   fresh?: unknown;
+  can_open_new_window?: unknown;
+  can_set_dock_badge?: unknown;
   pending?: unknown;
 }
 
@@ -95,6 +97,15 @@ export function resetFreshForTest(): void {
   freshSettled = false;
 }
 
+/** What the app says about a second window (§109); anything but `true` is "cannot", so an older app does not show the button. */
+function roleCanOpenNewWindow(role: unknown): boolean {
+  return (role as WindowRole | null)?.can_open_new_window === true;
+}
+
+function roleCanSetDockBadge(role: unknown): boolean {
+  return (role as WindowRole | null)?.can_set_dock_badge === true;
+}
+
 function roleMode(role: unknown): AppMode | null {
   const mode = (role as WindowRole | null)?.fixed_mode;
   return mode === 'review' || mode === 'develop' ? mode : null;
@@ -164,6 +175,8 @@ export function startWindowRole(qc: QueryClient): () => void {
     };
     await listen('serpiff:windows-changed', (payload) => {
       heard = true;
+      useAppStore.getState().setCanOpenNewWindow(roleCanOpenNewWindow(payload));
+      useAppStore.getState().setCanSetDockBadge(roleCanSetDockBadge(payload));
       useAppStore.getState().setFixedMode(roleMode(payload));
       // Out of a fixed state (the other window closed): the mode this window is in was not reported meanwhile.
       reportIfNeeded();
@@ -175,7 +188,11 @@ export function startWindowRole(qc: QueryClient): () => void {
       const role = await invoke<WindowRole>('window_role', { mode: useAppStore.getState().appMode });
       // `fresh` is taken from the answer whatever was heard: the app tells it once (`take_role`). `fixed_mode` of an older
       // answer than an event is dropped.
-      if (!heard) useAppStore.getState().setFixedMode(roleMode(role));
+      if (!heard) {
+        useAppStore.getState().setCanOpenNewWindow(roleCanOpenNewWindow(role));
+        useAppStore.getState().setCanSetDockBadge(roleCanSetDockBadge(role));
+        useAppStore.getState().setFixedMode(roleMode(role));
+      }
       if (!freshSettled) fresh = (role as WindowRole | null)?.fresh === true;
       // What the other window handed over before this page listened (the app kept it for this answer).
       const pending = (role as WindowRole | null)?.pending;

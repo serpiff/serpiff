@@ -21,8 +21,8 @@ use crate::git::Sha;
 use crate::github::rest_state::{record_rate_limit, record_rate_limited};
 use crate::github::{
     DEFAULT_API_BASE, DEFAULT_GRAPHQL_URL, GraphqlResponse, LFS_DOWNLOAD_TIMEOUT,
-    MAX_GITHUB_ERROR_MESSAGE_LEN, github_error_message, graphql_at, http_client,
-    read_bounded_error_body, strip_url, truncate,
+    bounded_error_message, github_error_message, graphql_at, http_client, read_bounded_error_body,
+    strip_url,
 };
 
 /// The most annotations one `GET .../checks/annotations` returns; past it the
@@ -1542,7 +1542,7 @@ async fn github_error(api_base: &str, response: &mut reqwest::Response) -> Error
     let message = if message.trim().is_empty() {
         format!("GitHub returned HTTP {status}")
     } else {
-        truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN)
+        bounded_error_message(message)
     };
     Error::Github { status, message }
 }

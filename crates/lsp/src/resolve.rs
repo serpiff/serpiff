@@ -329,18 +329,13 @@ fn resolve_typescript_native_exe(shim_dir: &Path, command: &str) -> Option<PathB
         // guess), canonicalize fails and the path is used as given —
         // `is_file()` below then simply finds nothing, same as today.
         //
-        // On Windows, `canonicalize` returns the `\\?\C:\...` "verbatim"
-        // form; `strip_verbatim_prefix` undoes that (same reasoning, and
-        // same helper, as `crate::server`'s own canonicalized-root
-        // handling) so the returned path stays in the plain form the rest
-        // of this crate (and its callers) expect — a verbatim path would
-        // still work if spawned, but would look like a different path to
+        // On Windows, `dunce::canonicalize` gives the plain `C:\...` form rather
+        // than the `\\?\C:\...` "verbatim" one, so the returned path stays in the
+        // form the rest of this crate (and its callers) expect — a verbatim path
+        // would still work if spawned, but would look like a different path to
         // any later string comparison against a plain one.
-        let typescript_pkg_dir = typescript_pkg_dir
-            .canonicalize()
-            .unwrap_or(typescript_pkg_dir);
-        #[cfg(windows)]
-        let typescript_pkg_dir = crate::convert::strip_verbatim_prefix(&typescript_pkg_dir);
+        let typescript_pkg_dir =
+            dunce::canonicalize(&typescript_pkg_dir).unwrap_or(typescript_pkg_dir);
         let nested = typescript_pkg_dir
             .join("node_modules")
             .join("@typescript")
@@ -486,10 +481,7 @@ mod tests {
     /// the full path; canonicalizing the whole thing here gives the same
     /// result since none of these tests put a symlink below that point.
     fn canonical(path: &Path) -> PathBuf {
-        let path = path.canonicalize().expect("canonicalize");
-        #[cfg(windows)]
-        let path = crate::convert::strip_verbatim_prefix(&path);
-        path
+        dunce::canonicalize(path).expect("canonicalize")
     }
 
     #[test]

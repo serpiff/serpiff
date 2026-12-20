@@ -5378,6 +5378,7 @@ async fn fetch_commands(
 ) {
     let Ok(Direct {
         mut child,
+        tree,
         mut stdin,
         stdout,
         mut stderr,
@@ -5385,7 +5386,6 @@ async fn fetch_commands(
     else {
         return;
     };
-    let pid = child.id().unwrap_or(0);
     // Read to the end, so that it never blocks on a full pipe.
     let mut drain = tokio::spawn(async move {
         let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
@@ -5426,12 +5426,12 @@ async fn fetch_commands(
             _ = cancel.cancelled() => false,
         };
     if !ended {
-        kill_group(pid);
+        tree.kill();
         let _ = child.start_kill();
         let _ = child.wait().await;
     }
     // Whatever it started and left running goes too.
-    kill_group(pid);
+    tree.kill();
     if tokio::time::timeout(DRAIN_TIMEOUT, &mut drain)
         .await
         .is_err()
@@ -5490,6 +5490,7 @@ impl Drop for KillUnlessRun {
 /// by the server itself, not through the host.
 struct Direct {
     child: tokio::process::Child,
+    tree: crate::proc_tree::Tree,
     stdin: tokio::process::ChildStdin,
     stdout: tokio::process::ChildStdout,
     stderr: tokio::process::ChildStderr,
@@ -5638,11 +5639,12 @@ impl ClaudeChatHub {
             ChatOwner::Session(_) | ChatOwner::Standalone(_) => None,
         };
         let extra = chat.extra_env.lock().unwrap().clone();
+        let (program, args) = crate::proc_tree::claude_command(command, args);
         let spec = PipeSpec {
             chat: chat.id,
             kind,
-            program: command.to_string(),
-            args: args.to_vec(),
+            program,
+            args,
             cwd: chat.cwd.clone(),
             env: claude_env(std::env::vars_os(), bot, &extra),
         };
@@ -5677,7 +5679,8 @@ fn spawn_direct(command: &str, args: &[String], cwd: &Path) -> Result<Direct, St
     if let Some(reason) = bad_cwd(cwd) {
         return Err(reason);
     }
-    let mut cmd = serpiff_lsp::process::tokio_command(command);
+    let (program, args) = crate::proc_tree::claude_command(command, args);
+    let mut cmd = serpiff_lsp::process::tokio_command(program);
     cmd.args(args)
         .current_dir(cwd)
         .env("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")
@@ -5689,12 +5692,15 @@ fn spawn_direct(command: &str, args: &[String], cwd: &Path) -> Result<Direct, St
     if let Some(value) = artifact_env(std::env::var_os("CLAUDE_CODE_ARTIFACT")) {
         cmd.env("CLAUDE_CODE_ARTIFACT", value);
     }
-    // Its own process group, so a kill takes the tools it started with it.
-    #[cfg(unix)]
-    cmd.process_group(0);
-    let mut child = cmd.spawn().map_err(|e| {
+    // Its own process group (Windows: a Job Object), so a kill takes the tools it started with it.
+    let program = cmd.as_std().get_program().to_owned();
+    let (mut child, tree) = crate::proc_tree::Tree::spawn(&mut cmd).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             not_found_reason(command)
+        } else if let Some(why) =
+            serpiff_lsp::explain_batch_spawn_error(std::path::Path::new(&program), &e)
+        {
+            one_line(&why)
         } else {
             one_line(&format!("failed to start `{command}`: {e}"))
         }
@@ -5704,6 +5710,7 @@ fn spawn_direct(command: &str, args: &[String], cwd: &Path) -> Result<Direct, St
     let stderr = child.stderr.take().expect("stderr was piped");
     Ok(Direct {
         child,
+        tree,
         stdin,
         stdout,
         stderr,
@@ -6326,33 +6333,8 @@ async fn reap(proc: Proc, grace: Duration) {
     }
 }
 
-/// Kills the process group of `pid` (the process started with its own).
-pub(crate) fn kill_group(pid: u32) {
-    #[cfg(unix)]
-    if pid > 1 {
-        // SAFETY: a plain signal to a process group this hub created.
-        unsafe {
-            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = pid;
-}
-
-/// Whether a process with this pid exists (`kill(pid, 0)`).
-pub fn pid_alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 only checks that the process exists.
-        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
+pub(crate) use crate::proc_tree::kill_group;
+pub use crate::proc_tree::pid_alive;
 
 #[cfg(test)]
 mod artifact_env_tests {

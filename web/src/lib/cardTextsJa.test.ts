@@ -14,6 +14,7 @@ import { failureText } from './failureText';
 import { definitionErrorToast, definitionStep, pendingGaveUpToast, pendingStartToast } from './peekOutcome';
 import { askDisabledReason, questionCodeMessage, questionErrorMessage, questionRangeProblem, SessionNotLoadedError } from './questions';
 import { suggestionCodeMessage, suggestionErrorMessage } from './suggestions';
+import { modKeyName } from './platform';
 
 const ja = translator('ja');
 const tEn = translator('en');
@@ -83,8 +84,8 @@ describe('failureText', () => {
 describe('peek texts', () => {
   it('words the toasts', () => {
     expect(pendingStartToast('go', false, ja).text).toBe('Goの言語サーバーを起動しています…（準備ができたらピークが開きます）');
-    expect(pendingGaveUpToast('go', ja).text).toBe('Goの言語サーバーをまだ起動しています。あとでもう一度Ctrl+クリックしてください');
-    expect(pendingGaveUpToast('go', ja, 'setup').text).toBe('セットアップスクリプトをまだ実行しています。あとでもう一度Ctrl+クリックしてください');
+    expect(pendingGaveUpToast('go', ja).text).toBe(`Goの言語サーバーをまだ起動しています。あとでもう一度${modKeyName}+クリックしてください`);
+    expect(pendingGaveUpToast('go', ja, 'setup').text).toBe(`セットアップスクリプトをまだ実行しています。あとでもう一度${modKeyName}+クリックしてください`);
     expect(definitionErrorToast(new Error('network down'), 'go', ja, 'definition').text).toBe('定義を解決できませんでした（network down）');
   });
 

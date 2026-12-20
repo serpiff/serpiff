@@ -14,6 +14,7 @@ import {
 } from '../../lib/bots';
 import { useAppStore } from '../../store';
 import { isConversationSubmitKeydown } from '../../lib/conversation';
+import { modKeyName } from '../../lib/platform';
 import { Button } from '../Button/Button';
 import { ButtonRow } from '../Button/ButtonRow';
 import { Dialog } from '../Dialog/Dialog';
@@ -158,7 +159,7 @@ export function NewBotDialog({ onCreated, onClose }: Props) {
           />
           <div className={styles.hintRow}>
             <span id="bot-purpose-hint" className={formStyles.hint}>
-              {t('bots.new.purposeHint')}
+              {t('bots.new.purposeHint', { key: modKeyName })}
             </span>
             <span id="bot-purpose-count" className={purposeOver ? styles.countOver : styles.count}>
               {showCount ? `${purposeLength}/${BOT_PURPOSE_MAX}` : ''}

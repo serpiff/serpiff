@@ -279,6 +279,7 @@ describe('DevelopScreen on the Mac\'s own page', () => {
       if (path === '/api/develop/status') return [];
       if (path === '/api/bots') return [];
       if (path === '/api/claude/usage') return { windows: [], received_at: null };
+      if (path === '/api/features') return { keep_awake: true };
       if (path === '/api/keep-awake') return { on: false };
       throw new Error(`unexpected GET ${path}`);
     });

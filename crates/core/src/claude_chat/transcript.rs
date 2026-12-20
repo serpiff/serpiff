@@ -148,7 +148,8 @@ fn transcript_dirs(home: &Path, worktree: &Path) -> Vec<PathBuf> {
 }
 
 fn canon(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    // Without Windows' `\\?\` prefix, so it compares with a cwd Claude Code recorded.
+    crate::resolve::canon(path)
 }
 
 /// Why a transcript directory was kept when its chat was deleted (docs/design.md §104).
@@ -1271,17 +1272,20 @@ mod tests {
     #[test]
     fn a_project_directory_that_is_a_link_or_has_a_cut_name_is_kept() {
         let home = TempDir::new().unwrap();
-        let cwd = TempDir::new().unwrap();
-        let cwd = canon(cwd.path());
-        let elsewhere = TempDir::new().unwrap();
-        let dir = transcript_dir(home.path(), &cwd);
-        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(elsewhere.path(), &dir).unwrap();
-        assert_eq!(
-            remove_project_dir(home.path(), &cwd),
-            Err(TranscriptKept::Link)
-        );
-        assert!(dir.is_symlink());
+        // A link needs a privilege on Windows: without it that part is skipped.
+        if crate::test_util::links_work() {
+            let cwd = TempDir::new().unwrap();
+            let cwd = canon(cwd.path());
+            let elsewhere = TempDir::new().unwrap();
+            let dir = transcript_dir(home.path(), &cwd);
+            std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+            crate::test_util::symlink(elsewhere.path(), &dir);
+            assert_eq!(
+                remove_project_dir(home.path(), &cwd),
+                Err(TranscriptKept::Link)
+            );
+            assert!(dir.is_symlink());
+        }
         // A path of 201 units is a cut name, and 200 is not.
         let long = PathBuf::from(format!("/{}", "a".repeat(200)));
         assert_eq!(

@@ -56,20 +56,27 @@ cargo build --release
 
 `make app-build` でデスクトップアプリを作る（手元の確認用）。**配布する `.dmg` は、公開先の serpiff/serpiff の
 `.github/workflows/release.yml`（GitHub Actions）で作る**。ビルドした OS の配布物ができる（`bundle.targets`
-は `"all"`）。クロスコンパイルはしないので、macOS 上でビルドする。Windows は開発の対象外。
+は `crates/app/tauri.macos.conf.json`（`app` / `dmg`）と `tauri.windows.conf.json`（`nsis`）が OS ごとに決める）。
+クロスコンパイルはしない。開発は macOS で行う。Windows は試験的な扱いで、`build-windows`（`release.yml`）が版ごとに
+setup.exe を作り、`sign` がアップデーターの署名（`.sig`）を付けるので、自動の更新も届く（design.md §109）。
+public の CI（`ci.yml`）にも非必須の `windows` ジョブが
+あるが（`cargo clippy` と `cargo test`）、必須にはまだ上げていない。`build-windows` が失敗・欠けた版は Windows の分を
+欠く。下書きのうちなら、手元の Windows の機械でビルドして手でリリースに追加できる（公開した後は足せないので次の版で。
+`.claude/docs/release.md`「Windows 版を上げる（任意）」。この版は自動の更新が届かない）。手元の Windows で `make check` が通ることは求めない。
 
 | OS | 必要なもの | 出力 |
 |---|---|---|
 | macOS | Xcode Command Line Tools（`xcode-select --install`）、rustup、Node | `target/release/bundle/macos/serpiff.app`、`target/release/bundle/dmg/serpiff_<版>_<arch>.dmg` |
+| Windows | rustup（MSVC）、Node（実機で試すときだけ） | `target/release/bundle/nsis/serpiff_<版>_x64-setup.exe` |
 
-CLI の `serp`（`crates/cli`）も同梱される（`serpiff.app/Contents/MacOS/serp`）。
+CLI の `serp`（`crates/cli`）も同梱される（`serpiff.app/Contents/MacOS/serp`。Windows は実行ファイルの隣の `serp.exe`）。
 `make app-build` が `serp` をリリースビルドして `crates/app/binaries/serp-<triple>`（git 管理外）に置き、
 `crates/app/tauri.bundle.conf.json` の `externalBin` を重ねて `tauri build` する。`tauri.conf.json` に `externalBin` を
 書かないのは、`cargo build -p serpiff-app` / `npm run app:dev` / `cargo clippy` でファイルが無くても通すため。
 
 `.app` の実行ファイルは `serpiff`、サーバーの CLI は `serpiffd`（`target/<profile>/` にこの 2 つが並ぶ。設計書 §17「実行ファイルの名前」）。
 
-**Apple の公証を受けていない**ので、初回起動は macOS に止められる。抜け方は [usage.md](usage.md) 参照。
+**Apple の公証を受けていない**ので、初回起動は macOS に止められる。Windows はコードの署名をしていないので SmartScreen が出る。抜け方は [usage.md](usage.md) 参照。
 
 ## 関連ドキュメント
 

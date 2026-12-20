@@ -27,7 +27,9 @@ import { openRequestedSession } from './lib/sessionMode';
 import { captureSessionFromUrl } from './lib/sessionParam';
 import { capturePrFromUrl } from './lib/webPush';
 import { APP_PREFS_CHANGED_EVENT, isApp, listenOwnEvent, loadAppPrefs, preloadInvoke, saveAppPrefs, saveLocalStorage } from './lib/tauri';
+import { featuresQuery } from './api/queries';
 import { startingWindowMode, startWindowRole } from './lib/windowRole';
+import { startZoomKeys } from './lib/zoomKeys';
 import { startAppPrefsSync, startStoreStorageSync, useAppStore } from './store';
 // For its side effect only, and deliberately the very first thing this
 // file does (docs/design.md §7 "テーマ"): sets `<html data-theme>` from the
@@ -116,6 +118,12 @@ const queryClient = new QueryClient({
 
 // The app's windows (§89): this window's role, its mode reported to the app, what the other window hands over. Not in a browser.
 startWindowRole(queryClient);
+// The zoom-in keys the Windows menu cannot match (§109); nothing in a browser or on macOS.
+startZoomKeys();
+
+// What the server's machine can do (docs/design.md §109): read ahead, so the buttons that depend on it are not late. A failure (the agreement
+// is not accepted yet, a restart) is read again when a footer that needs it mounts.
+void queryClient.prefetchQuery(featuresQuery);
 
 // Review, but a Develop branch session opens in Develop (docs/design.md §59, Issue #1168): decided by `GET /api/sessions/{id}`
 // with `Opening…` in the header meanwhile (the window stays usable, §7「セッションを開く間の表示」); when the read fails or takes too long the caches decide, and with none it opens in Review.

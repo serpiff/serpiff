@@ -827,9 +827,11 @@ async fn a_pr_naming_an_unregistered_repo_fails_like_serp_did() {
         take_errors(&ctx).await,
         json!([{ "target": "nope#1", "message": result["message"] }])
     );
-    // And a PR of the named, registered repo works.
+    // And a PR of the named, registered repo works, from a directory outside any repository:
+    // the PR is picked by its name.
+    let outside = TempDir::new().unwrap();
     ctx.mock.set_pull(1, false);
-    let id = post(&ctx, by_pr("o/r#1", Some("o/r"), 1, Path::new("/"), true)).await;
+    let id = post(&ctx, by_pr("o/r#1", Some("o/r"), 1, outside.path(), true)).await;
     assert_eq!(finished(&ctx, id).await["state"], "done");
 }
 

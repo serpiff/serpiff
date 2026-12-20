@@ -128,7 +128,7 @@ describe('RemoteAccessDialog', () => {
     await mount();
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
     expect(container.textContent).not.toContain('Develop');
-    expect(container.textContent).toContain('ask Claude on this Mac to change code and run commands');
+    expect(container.textContent).toContain('ask Claude on this computer to change code and run commands');
   });
 
   it('shows the server\'s message when the URL is refused, and sends only what changed', async () => {

@@ -127,6 +127,8 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: isMac ? ['⌥↑', '⌥↓'] : ['Alt+↑', 'Alt+↓'], description: 'help.shortcut.moveDevelopCard', scope: 'develop list' },
   // docs/design.md §82 「入力欄での操作」: handled by `ChatComposer` (the box with the focus; else the one on screen).
   { keys: [VOICE_SHORTCUT_LABEL], description: 'help.shortcut.voiceInput', scope: 'chat input' },
+  // docs/design.md §110: handled by `ChatComposer` (only while the caret is at the start of the box, or at the end while going back).
+  { keys: ['↑', '↓'], description: 'help.shortcut.chatHistory', scope: 'chat input' },
 ];
 
 /** `SHORTCUTS` as shown in the help: without the entries that only exist in

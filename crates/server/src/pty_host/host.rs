@@ -982,7 +982,11 @@ impl PtyHost {
         // The child holds its own copy; keeping ours would stop the reader
         // from ever seeing the end of the output.
         drop(pair.slave);
+        // `MasterPty::tty_name` exists only on Unix in portable-pty.
+        #[cfg(unix)]
         let tty = pair.master.tty_name();
+        #[cfg(not(unix))]
+        let tty: Option<PathBuf> = None;
         let reader = pair.master.try_clone_reader()?;
         let mut writer = pair.master.take_writer()?;
         let (reaped_tx, reaped_rx) = watch::channel(false);

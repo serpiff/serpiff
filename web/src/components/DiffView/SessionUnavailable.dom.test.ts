@@ -32,6 +32,7 @@ function mount(error: string | null, onRetry = vi.fn(), onClose = vi.fn(), clone
   qc.setQueryData(keys.repos(), [REPO, OTHER_REPO]);
   qc.setQueryData(keys.sessions(), SESSIONS_QUIET);
   qc.setQueryData(keys.settings(), SETTINGS);
+  qc.setQueryData(keys.features(), { keep_awake: true });
   act(() =>
     root.render(
       createElement(
@@ -208,13 +209,13 @@ describe('SessionUnavailable in Japanese', () => {
     expect(buttonByText('クローンの場所を指定…')).toBeDefined();
   });
 
-  it('points to the Mac without the delete hint where Locate clone is hidden', () => {
+  it('points to the computer without the delete hint where Locate clone is hidden', () => {
     const width = useAppStore.getState().windowWidth;
     useAppStore.setState({ windowWidth: 500 });
     try {
       mount('clone missing', vi.fn(), vi.fn(), { displayPath: '/work/repo' });
       const text = container.querySelector('[role="alert"]')!.textContent;
-      expect(text).toContain('Macで元の場所に戻すか場所を指定すると、このセッションを開けます');
+      expect(text).toContain('コンピューターで元の場所に戻すか場所を指定すると、このセッションを開けます');
       expect(text).not.toContain('削除することもできます');
       expect(buttonByText('クローンの場所を指定…')).toBeUndefined();
     } finally {
@@ -231,7 +232,7 @@ describe('SessionUnavailable over a remote connection (docs/design.md §94)', ()
     mount('local clone not found: /x', vi.fn(), vi.fn(), { displayPath: '~/x' });
     expect(buttonByText('Locate clone…')).toBeUndefined();
     const text = container.querySelector('[role="alert"]')!.textContent;
-    expect(text).toContain('Move it back or locate it on the Mac to open this session.');
+    expect(text).toContain('Move it back or locate it on the computer to open this session.');
     expect(text).not.toContain('delete the session');
   });
 });
@@ -241,12 +242,12 @@ describe('SessionUnavailable on the narrow screen (docs/design.md §92, §94)', 
   beforeEach(() => useAppStore.setState({ windowWidth: 500 }));
   afterEach(() => useAppStore.setState({ windowWidth: width }));
 
-  it('has no "Locate clone…" and points to the Mac without the delete hint', () => {
+  it('has no "Locate clone…" and points to the computer without the delete hint', () => {
     mount('local clone not found: /x', vi.fn(), vi.fn(), { displayPath: '~/x' });
     expect(buttonByText('Locate clone…')).toBeUndefined();
     expect(buttonByText('Retry')).toBeDefined();
     const text = container.querySelector('[role="alert"]')!.textContent;
-    expect(text).toContain('Move it back or locate it on the Mac to open this session.');
+    expect(text).toContain('Move it back or locate it on the computer to open this session.');
     expect(text).not.toContain('delete the session');
   });
 });

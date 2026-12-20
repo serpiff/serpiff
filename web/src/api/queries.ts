@@ -128,6 +128,7 @@ import type {
   DevelopResponse,
   DevelopTarget,
   ClaudeUsage,
+  Features,
   KeepAwake,
   DevelopRemovalCheck,
   BotCreated,
@@ -271,6 +272,7 @@ export const keys = {
   language: () => ['language'] as const,
   // Issue #1476: the serpiff and macOS versions for the feedback button.
   about: () => ['about'] as const,
+  features: () => ['features'] as const,
   // Issue #773 (docs/design.md §40): a repository's own settings (the Viewed patterns). Not under a
   // session; the editor writes it, and nothing pushes a change.
   repoSettings: (repoId: number) => ['repo', repoId, 'settings'] as const,
@@ -2093,7 +2095,11 @@ export function useSetupBlocking(): boolean {
  * invalidates every session's cached `lsp/status` so a language that just
  * got installed stops reporting `failed` the moment the reader hovers
  * again, rather than waiting out `MAX_CONSECUTIVE_START_FAILURES` on its
- * own. Resolves once all of that is done.
+ * own. It also invalidates the `install-plan` of every language still `missing` / `too_old` (Issue #1656),
+ * so a tool installed since (`uv`, `go`…) turns the row's guidance into `Install…`; the shown ones are
+ * refetched in parallel with the retries, and a failed refetch is ignored. The `recheckingLanguages` record is
+ * released once the retries and `lsp/status` are done, without waiting for the plans; the returned promise
+ * resolves after them, so a caller's "Checking…" lasts until the rows have changed.
  *
  * A plain `refetch()` alone isn't enough: `useSetup`'s own probe never
  * touches any session's `LspManager` entry, so a session whose language
@@ -2142,6 +2148,12 @@ export function useRecheckLanguageServers(): () => Promise<boolean> {
       .map(([id]) => id);
     const { beginLanguageRecheck, endLanguageRecheck } = useAppStore.getState();
     beginLanguageRecheck(notInstalled);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      endLanguageRecheck(notInstalled);
+    };
     try {
       try {
         await qc.refetchQueries({ queryKey: keys.setup() }, { throwOnError: true });
@@ -2153,12 +2165,23 @@ export function useRecheckLanguageServers(): () => Promise<boolean> {
       const okLanguages = Object.entries(info.languages)
         .filter(([, status]) => status.state === 'ok')
         .map(([id]) => id);
-      if (okLanguages.length === 0) return true;
-      await Promise.allSettled(okLanguages.map((id) => apiPost<void>(`/api/lsp/${id}/retry`)));
-      await invalidateEveryLspStatus(qc);
+      // Issue #1656: the install plan of a language still not installed (the tool may have been installed
+      // meanwhile); started before the retries so the two wait together. A failed refetch just leaves the row as it was.
+      const plans = Promise.allSettled(
+        Object.entries(info.languages)
+          .filter(([, status]) => status.state === 'missing' || status.state === 'too_old')
+          .map(([id]) => qc.invalidateQueries({ queryKey: keys.lspInstallPlan(id) })),
+      );
+      if (okLanguages.length > 0) {
+        await Promise.allSettled(okLanguages.map((id) => apiPost<void>(`/api/lsp/${id}/retry`)));
+        await invalidateEveryLspStatus(qc);
+      }
+      // The record is for `lsp/status`'s stale `failed`; the plans are not part of it.
+      release();
+      await plans;
       return true;
     } finally {
-      endLanguageRecheck(notInstalled);
+      release();
     }
   };
 }
@@ -2246,11 +2269,9 @@ export function useRetryLanguageServer(sessionId: number): (lang: string) => Pro
  * and without this, `staleTime: 0`'s default `refetchOnWindowFocus: true`
  * meant tabbing back to the app re-ran `go version`/`go env` (a real
  * subprocess call each time) on every single focus while a language was
- * still missing. 30s is generous enough that manually pressing "Check
- * again"/reopening the popover still gets a fresh probe in practice (both
- * remount this query from scratch, `Row` included, since `SetupPanel`
- * itself remounts on `SetupDialog` reopening — this only softens the
- * IN-PLACE, no-user-action refocus case).
+ * still missing. A Check again drops the cached plan of every language still
+ * missing (`useRecheckLanguageServers`, Issue #1656), so the 30s never keeps a
+ * stale "no tool" from before the tool was installed.
  */
 export function useLspInstallPlan(langId: string | undefined, enabled: boolean) {
   return useQuery({
@@ -5605,12 +5626,29 @@ export function useClaudeUsage(enabled: boolean) {
   });
 }
 
+/** `GET /api/features` (docs/design.md §109): what the server's machine can do. Read once; a failure leaves `data` undefined, and a feature that
+ * is not known to be there is not offered. */
+export function useFeatures() {
+  return useQuery(featuresQuery);
+}
+
+/** The query of {@link useFeatures}, also read ahead at startup (`main.tsx`) so that the answer is there when a footer asks. One retry: a read
+ * that fails once (a restart in progress) must not leave the button away until the page is loaded again. */
+export const featuresQuery = {
+  queryKey: keys.features(),
+  queryFn: () => apiGet<Features>('/api/features'),
+  staleTime: Infinity,
+  retry: 1,
+};
+
 /** `GET /api/keep-awake` (docs/design.md §86): whether the Mac is kept awake. Read while a footer that has the button (Develop's or Review's) is
- * mounted and again when the window comes back to the front (another window or tab may have changed it); no polling. */
-export function useKeepAwake() {
+ * mounted and again when the window comes back to the front (another window or tab may have changed it); no polling. `enabled` is off where the
+ * server cannot do it (`useFeatures`). */
+export function useKeepAwake(enabled = true) {
   return useQuery({
     queryKey: keys.keepAwake(),
     queryFn: () => apiGet<KeepAwake>('/api/keep-awake'),
+    enabled,
     // The default is off (main.tsx); the state is shared by every window, so coming back to the front reads it again.
     refetchOnWindowFocus: true,
     retry: false,

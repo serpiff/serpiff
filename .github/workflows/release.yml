@@ -1,11 +1,12 @@
-# Builds the macOS installer on this repository's Actions when a release is merged
-# to main, and drafts the release (docs/design.md §17 "Release", "Auto update" and
-# "ソースの公開と public でのビルド"). This file lives in noi/serpiff as
-# public/.github/workflows/release.yml; scripts/export-public.sh moves it to
-# .github/workflows/release.yml of serpiff/serpiff. Nothing is signed or notarized by
-# Apple (the bundle is ad-hoc signed, see bundle.macOS.signingIdentity in
-# tauri.conf.json). The updater files are signed with the Tauri (minisign) key, which
-# is unrelated to Apple.
+# Builds the macOS and Windows installers on this repository's Actions when a release
+# is merged to main, and drafts the release (docs/design.md §17 "Release", "Auto
+# update" and "ソースの公開と public でのビルド", §109 "Windows"). This file lives in
+# noi/serpiff as public/.github/workflows/release.yml; scripts/export-public.sh moves
+# it to .github/workflows/release.yml of serpiff/serpiff. Nothing is signed or
+# notarized by Apple (the bundle is ad-hoc signed, see bundle.macOS.signingIdentity in
+# tauri.conf.json), and the Windows setup.exe has no code signature either (SmartScreen
+# shows a warning; docs/usage.md). The updater files are signed with the Tauri
+# (minisign) key, which is unrelated to Apple and to Authenticode.
 #
 # A push to main is a release only when the source version ([workspace.package]
 # version in Cargo.toml) is a plain X.Y.Z, greater than every existing tag vX.Y.Z,
@@ -20,16 +21,35 @@
 #   postinstall scripts and build.rs run on that runner and could steal them (for
 #   example by replacing a binary on PATH). That is also why `createUpdaterArtifacts`
 #   is not used: it needs the private key inside the build.
-# - `sign` (Ubuntu) runs after `build`. It checks out and builds nothing. It signs the
-#   .app.tar.gz with a pinned Tauri CLI and writes latest.json, and holds only the
-#   signing key (the Environment `release`, usable from main only). Its artifact is
-#   serpiff_<version>_aarch64_updater.
-# - `release` (Ubuntu) runs only for a release made by a push. It downloads the artifacts,
-#   makes the tags v<version> and (if missing) chrome/v<chrome version>, and creates a
-#   DRAFT release with scripts/install.sh (the one-line installer, copied as it is)
-#   added to the files. Publishing is done by hand, and that moment starts the
-#   delivery (the install.sh and the auto update). It holds only `contents: write`
-#   of GITHUB_TOKEN. A manual run (workflow_dispatch) never reaches Releases.
+# - `build-windows` (Windows x64) runs the same two triggers as `build`. It keeps the
+#   unsigned NSIS installer serpiff_<version>_x64-setup.exe (the updater payload on
+#   Windows) as a workflow artifact for 7 days. Same secrets rule as `build`.
+#   **Its failure must not stop the macOS release**: Windows is experimental
+#   (docs/design.md §109), so `sign` and `release` go on without it (see their own
+#   comments) and only skip the Windows files for this version.
+# - `sign` (Ubuntu) runs after `build` and `build-windows`, as soon as `build` has
+#   succeeded (`needs.build.result == 'success'`) even if `build-windows` failed or
+#   was skipped — a `::warning::` says so. It checks out and builds nothing. It signs
+#   the .app.tar.gz, and the setup.exe when `build-windows` succeeded, with a pinned
+#   Tauri CLI, writes latest.json (darwin-aarch64, and windows-x86_64 only when the
+#   setup.exe was signed), and holds only the signing key (the Environment `release`,
+#   usable from main only). Its artifact is serpiff_<version>_updater.
+#   One exception to "a Windows failure must not stop the macOS release": once
+#   `build-windows` has succeeded, a later failure here (downloading its artifact,
+#   signing the setup.exe, or the key-ID check) fails this whole job and so stops the
+#   macOS release too. Accepted as unlikely.
+# - `release` (Ubuntu) runs only for a release made by a push. It downloads the
+#   artifacts, makes the tags v<version> and (if missing) chrome/v<chrome version>, and
+#   creates a DRAFT release with scripts/install.sh (the one-line installer, copied as
+#   it is) added to the files; the setup.exe and its .sig are added only when `sign`
+#   signed one. Publishing is done by hand, and that moment starts the delivery (the
+#   install.sh and the auto update). It holds only `contents: write` of GITHUB_TOKEN. A
+#   manual run (workflow_dispatch) never reaches Releases.
+#
+# There is no fixed-name setup.exe (unlike the fixed-name serpiff_aarch64.dmg): the
+# site does not link to a Windows installer, so only the versioned
+# serpiff_<version>_x64-setup.exe and its .sig are attached. The release notes'
+# Windows section is written only when a setup.exe is attached.
 #
 # Third-party actions are pinned to a commit SHA (the tag is in the comment) because
 # the `sign` and `release` jobs handle a secret and a write token.
@@ -337,14 +357,137 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-windows:
+    name: Build Windows (x64)
+    needs: check
+    # The same two triggers as `build`. A failure here must not stop `build` (they run
+    # in parallel) or the macOS release: `sign` and `release` go on without it (see
+    # their own comments) and ship this version without a Windows installer.
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.release == 'true'
+    runs-on: windows-latest
+    # Windows is experimental (docs/design.md §109) and was never timed on a free,
+    # public runner; generous but still bounded.
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      setup-name: ${{ steps.setup.outputs.name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same check as in `build`: stops the two copies of the key (here and in
+      # tauri.conf.json) from drifting apart, for the Windows build as well.
+      - name: Check the updater public key matches tauri.conf.json
+        run: |
+          # The native jq.exe on windows-latest can print CRLF line endings; strip them.
+          conf="$(jq -r .plugins.updater.pubkey crates/app/tauri.conf.json | tr -d '\r')"
+          if [ -z "$conf" ] || [ "$conf" != "$UPDATER_PUBKEY" ]; then
+            echo "::error::plugins.updater.pubkey in crates/app/tauri.conf.json differs from UPDATER_PUBKEY in this workflow. Change both together."
+            exit 1
+          fi
+
+      # Pinned like the developer machine (rustc 1.98.1); the repository has no
+      # rust-toolchain.toml on purpose.
+      - name: Install Rust 1.98.1
+        uses: dtolnay/rust-toolchain@c6590455eca8e79d081430ebfe2074192ae90290 # 1.98.1
+
+      - name: Read the app version
+        id: version
+        run: |
+          # The native jq.exe on windows-latest can print CRLF line endings; strip them.
+          version="$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "serpiff-app") | .version' | tr -d '\r')"
+          if [ -z "$version" ]; then
+            echo "::error::could not read the serpiff-app version from cargo metadata"
+            exit 1
+          fi
+          echo "serpiff-app version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Same rule as `build`: the tag `release` will make after this job is the
+      # version `check` decided on, so the app must be built with that version.
+      - name: Check the app version is the one the tag will carry
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CHECKED: ${{ needs.check.outputs.version }}
+        run: |
+          if [ "$VERSION" != "$CHECKED" ]; then
+            echo "::error::serpiff-app is version $VERSION, but Cargo.toml [workspace.package] says $CHECKED. Make crates/app/Cargo.toml use version.workspace = true."
+            exit 1
+          fi
+
+      # Only main saves the cache (a Windows target directory is several GB and the
+      # cache quota is shared by every ref), as in `build`. A key of its own: the
+      # macOS and Windows target directories do not mix.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: windows-x64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install cargo-about
+        uses: taiki-e/install-action@f7e5d7c961414b23f5b25b2da9294395d08513ad # v2.87.26
+        with:
+          tool: cargo-about@0.9.2
+
+      # `make app-build` is `cd web && npm ci && npm run app:build` (the Makefile only
+      # adds the stamp that skips npm ci when it is current), and make may be missing
+      # on the runner, so run the two commands. On Windows app:build
+      # (web/scripts/app-build.mjs) builds serp, collects the licenses and runs
+      # `tauri build`; crates/app/tauri.windows.conf.json makes the only target nsis.
+      # NSIS itself is downloaded by Tauri's bundler.
+      - name: Build the app
+        working-directory: web
+        run: |
+          npm ci
+          npm run app:build
+
+      # `createUpdaterArtifacts` is off (see `build`), so there is no .sig here;
+      # `sign` signs this same file. The name is <productName>_<version>_x64-setup.exe.
+      - name: Find the setup.exe
+        id: setup
+        run: |
+          shopt -s nullglob
+          files=(target/release/bundle/nsis/serpiff_*_x64-setup.exe)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one setup.exe, found ${#files[@]}: ${files[*]}"
+            ls -la target/release/bundle/nsis || true
+            exit 1
+          fi
+          echo "setup: ${files[0]}"
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "${files[0]}")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the setup.exe
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.setup.outputs.name }}
+          path: ${{ steps.setup.outputs.path }}
+          if-no-files-found: error
+          retention-days: 7
+
   sign:
     name: Sign the updater files
-    needs: build
+    needs: [build, build-windows]
     # A manual run on main signs too, so the updater flow can be tried without a
     # release. A manual run on another branch does not: the Environment `release`
     # (where the signing key is) accepts only main, so the job would fail there.
     # `build` does run on any branch, and that is what a manual run on a branch is for.
-    if: github.ref == 'refs/heads/main'
+    #
+    # `!cancelled() && needs.build.result == 'success'`, not a plain `needs: build`:
+    # this job must go on even when `build-windows` failed or was skipped (it is not
+    # cancelled, just unsuccessful), as long as the macOS build is good. Only a
+    # cancelled run, or a failed macOS build, stops `sign`.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The signing key is a secret of the Environment `release` of this repository,
@@ -354,6 +497,8 @@ jobs:
     environment: release
     outputs:
       updater-name: ${{ steps.names.outputs.updater }}
+      windows-included: ${{ steps.names.outputs.windows-included }}
+      setup-name: ${{ steps.names.outputs.setup }}
     # No checkout: this job builds nothing from the repository. `jq`, `node`,
     # `npm` and `python3` come with the runner image.
     steps:
@@ -361,6 +506,29 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.build.outputs.app-archive-name }}
+          path: updater
+
+      # Whether to sign a Windows installer this run. Read once here, with a
+      # `::warning::` when it is skipped, so the rest of the job and `release` only
+      # ever need steps.windows.outputs.included.
+      - name: Note whether the Windows build is available
+        id: windows
+        env:
+          RESULT: ${{ needs.build-windows.result }}
+        run: |
+          if [ "$RESULT" = success ]; then
+            echo "The Windows build succeeded: signing it too."
+            echo "included=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::build-windows did not succeed (result: $RESULT). Windows is experimental (docs/design.md §109): this release ships without a Windows installer. While the release is still a draft, add one by hand (.claude/docs/release.md \"Windows 版を上げる\"); once it is published, ship the Windows installer with the next version instead."
+            echo "included=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the Windows setup.exe
+        if: steps.windows.outputs.included == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build-windows.outputs.setup-name }}
           path: updater
 
       # A separate step with no secrets in its environment: the install runs with
@@ -374,9 +542,15 @@ jobs:
         id: names
         env:
           VERSION: ${{ needs.build.outputs.version }}
+          WINDOWS_INCLUDED: ${{ steps.windows.outputs.included }}
+          SETUP_NAME: ${{ needs.build-windows.outputs.setup-name }}
         run: |
           echo "archive=serpiff_${VERSION}_aarch64.app.tar.gz" >> "$GITHUB_OUTPUT"
-          echo "updater=serpiff_${VERSION}_aarch64_updater" >> "$GITHUB_OUTPUT"
+          echo "updater=serpiff_${VERSION}_updater" >> "$GITHUB_OUTPUT"
+          echo "windows-included=$WINDOWS_INCLUDED" >> "$GITHUB_OUTPUT"
+          if [ "$WINDOWS_INCLUDED" = true ]; then
+            echo "setup=$SETUP_NAME" >> "$GITHUB_OUTPUT"
+          fi
 
       # The key and its password go in through the environment only (never an
       # argument, `set -x` or `echo`): `tauri signer sign` reads
@@ -384,31 +558,43 @@ jobs:
       # --app-version puts `version:<version>` in the signed trusted comment. The
       # plugin checks it against `version` in latest.json, so a tampered manifest
       # cannot pair a new version number with an older signed archive.
-      - name: Sign the app archive
+      - name: Sign the app archive and the setup.exe
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           ARCHIVE: ${{ steps.names.outputs.archive }}
+          SETUP: ${{ steps.names.outputs.setup }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
             echo "::error::secret TAURI_SIGNING_PRIVATE_KEY or TAURI_SIGNING_PRIVATE_KEY_PASSWORD is empty or missing (the Environment `release`; see .claude/docs/release.md in noi/serpiff)"
             exit 1
           fi
-          "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "updater/$ARCHIVE"
-          if [ ! -s "updater/$ARCHIVE.sig" ]; then
-            echo "::error::updater/$ARCHIVE.sig was not created"
-            exit 1
+          files=("$ARCHIVE")
+          if [ -n "$SETUP" ]; then
+            files+=("$SETUP")
           fi
+          for file in "${files[@]}"; do
+            "$RUNNER_TEMP/tauri-cli/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "updater/$file"
+            if [ ! -s "updater/$file.sig" ]; then
+              echo "::error::updater/$file.sig was not created"
+              exit 1
+            fi
+          done
 
-      # Both the public key and the .sig are base64 of minisign text: line 1 is
+      # Both the public key and every .sig are base64 of minisign text: line 1 is
       # `untrusted comment: ...`, line 2 is base64 of 2 bytes of algorithm, 8 bytes
       # of key ID and the rest. Compare the key IDs as bytes.
       - name: Check the signing key is the app's key
         env:
           ARCHIVE: ${{ steps.names.outputs.archive }}
+          SETUP: ${{ steps.names.outputs.setup }}
         run: |
-          python3 -I - "updater/$ARCHIVE.sig" <<'PY'
+          files=("updater/$ARCHIVE.sig")
+          if [ -n "$SETUP" ]; then
+            files+=("updater/$SETUP.sig")
+          fi
+          python3 -I - "${files[@]}" <<'PY'
           import base64, os, sys
 
           def key_id(b64):
@@ -418,27 +604,47 @@ jobs:
               return base64.b64decode(lines[1].strip())[2:10]
 
           app = key_id(os.environ["UPDATER_PUBKEY"])
-          signed = key_id(open(sys.argv[1]).read())
-          if app != signed:
-              print("::error::the key in the secrets (key ID %s) is not the app's updater key (key ID %s). Set TAURI_SIGNING_PRIVATE_KEY to the key whose public key is in crates/app/tauri.conf.json (see .claude/docs/release.md in noi/serpiff)." % (signed[::-1].hex().upper(), app[::-1].hex().upper()))
-              sys.exit(1)
-          print("signing key ID: %s" % signed[::-1].hex().upper())
+          for path in sys.argv[1:]:
+              signed = key_id(open(path).read())
+              if app != signed:
+                  print("::error::the key in the secrets (key ID %s) is not the app's updater key (key ID %s). Set TAURI_SIGNING_PRIVATE_KEY to the key whose public key is in crates/app/tauri.conf.json (see .claude/docs/release.md in noi/serpiff)." % (signed[::-1].hex().upper(), app[::-1].hex().upper()))
+                  sys.exit(1)
+              print("signing key ID (%s): %s" % (path, signed[::-1].hex().upper()))
           PY
 
-      # `signature` is the content of the .sig file (the Tauri format), without a
-      # trailing newline if the file has one.
+      # `signature` is the content of a .sig file (the Tauri format), without a
+      # trailing newline if the file has one. The Windows entry's url is the setup.exe
+      # itself: the NSIS updater would run the downloaded installer (there is no
+      # separate archive for Windows, unlike the .app.tar.gz for macOS).
       - name: Write latest.json
         env:
           VERSION: ${{ needs.build.outputs.version }}
           ARCHIVE: ${{ steps.names.outputs.archive }}
+          SETUP: ${{ steps.names.outputs.setup }}
         run: |
-          jq -n \
-            --arg version "$VERSION" \
-            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg url "https://github.com/serpiff/serpiff/releases/download/v${VERSION}/${ARCHIVE}" \
-            --rawfile signature "updater/$ARCHIVE.sig" \
-            '{version: $version, pub_date: $pub_date, platforms: {"darwin-aarch64": {url: $url, signature: ($signature | rtrimstr("\n"))}}}' \
-            > updater/latest.json
+          base="https://github.com/serpiff/serpiff/releases/download/v${VERSION}"
+          if [ -n "$SETUP" ]; then
+            jq -n \
+              --arg version "$VERSION" \
+              --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --arg mac_url "$base/${ARCHIVE}" \
+              --rawfile mac_sig "updater/$ARCHIVE.sig" \
+              --arg win_url "$base/${SETUP}" \
+              --rawfile win_sig "updater/$SETUP.sig" \
+              '{version: $version, pub_date: $pub_date, platforms: {
+                "darwin-aarch64": {url: $mac_url, signature: ($mac_sig | rtrimstr("\n"))},
+                "windows-x86_64": {url: $win_url, signature: ($win_sig | rtrimstr("\n"))}
+              }}' \
+              > updater/latest.json
+          else
+            jq -n \
+              --arg version "$VERSION" \
+              --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --arg url "$base/${ARCHIVE}" \
+              --rawfile signature "updater/$ARCHIVE.sig" \
+              '{version: $version, pub_date: $pub_date, platforms: {"darwin-aarch64": {url: $url, signature: ($signature | rtrimstr("\n"))}}}' \
+              > updater/latest.json
+          fi
           cat updater/latest.json
 
       - name: Upload the updater files
@@ -452,8 +658,14 @@ jobs:
   release:
     name: Draft the release
     needs: [check, build, sign]
-    # Only a release made by a push; workflow_dispatch never releases.
-    if: github.event_name == 'push' && needs.check.outputs.release == 'true'
+    # Only a release made by a push; workflow_dispatch never releases. The results are
+    # spelled out with `!cancelled()`: without a status function the implicit
+    # `success()` also looks at `build-windows` (an ancestor through `sign`), and a
+    # failed Windows build would skip the macOS release.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.check.outputs.release == 'true'
+      && needs.check.result == 'success' && needs.build.result == 'success'
+      && needs.sign.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # The only job with a write permission: GITHUB_TOKEN of this run, `contents: write`
@@ -467,6 +679,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.build.outputs.version }}
       CHROME_VERSION: ${{ needs.check.outputs.chrome-version }}
+      # Whether `sign` signed a Windows installer this run (see its own comment: a
+      # failed or skipped build-windows is not fatal). Read from `sign`'s outputs, not
+      # `build-windows` directly, because build-windows's own outputs are unset when it
+      # did not succeed.
+      WINDOWS_INCLUDED: ${{ needs.sign.outputs.windows-included }}
+      SETUP_NAME: ${{ needs.sign.outputs.setup-name }}
     steps:
       - name: Check out install.sh only
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -514,9 +732,17 @@ jobs:
           tag="v$VERSION"
           chrome_tag="chrome/v$CHROME_VERSION"
 
-          # Exactly one of each, so a stray file never reaches the release.
+          # Exactly one of each, so a stray file never reaches the release. The
+          # setup.exe and its .sig are added only when `sign` signed one this run
+          # (WINDOWS_INCLUDED; see the comments on build-windows, sign and release).
           assets=()
-          for pattern in '*.dmg' '*.app.tar.gz' '*.app.tar.gz.sig' 'latest.json' 'install.sh'; do
+          patterns=('*.dmg' '*.app.tar.gz' '*.app.tar.gz.sig' 'latest.json' 'install.sh')
+          if [ "$WINDOWS_INCLUDED" = true ]; then
+            patterns+=('*-setup.exe' '*-setup.exe.sig')
+          else
+            echo "::warning::this release has no Windows installer: build-windows did not succeed on this run. While the release is still a draft, add one with 'gh release upload' (.claude/docs/release.md \"Windows 版を上げる\"); once it is published, ship the Windows installer with the next version instead."
+          fi
+          for pattern in "${patterns[@]}"; do
             files=(dist/$pattern)
             if [ "${#files[@]}" -ne 1 ]; then
               echo "::error::expected exactly one $pattern in the artifacts, found ${#files[@]}: ${files[*]}"
@@ -537,6 +763,9 @@ jobs:
           fixed_dmg="$RUNNER_TEMP/serpiff_aarch64.dmg"
           cp "${dmgs[0]}" "$fixed_dmg"
           assets+=("$fixed_dmg")
+
+          # No fixed-name setup.exe: the site does not link to a Windows installer, so
+          # only the versioned serpiff_<version>_x64-setup.exe is attached (if any).
 
           # 1. A release with the same tag (draft or published) is never
           #    overwritten. Count the matches in the full list so the answer is a
@@ -613,23 +842,40 @@ jobs:
           [ -n "$have_tag" ] || make_tag "$tag" "Release $tag"
           [ -n "$have_chrome" ] || make_tag "$chrome_tag" "Chrome extension $CHROME_VERSION"
 
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          # The Windows section is written only when a setup.exe is attached
+          # (WINDOWS_INCLUDED): the site does not mention Windows, so the only place
+          # that tells a Windows user about this release's installer is here.
+          {
+          cat <<'NOTES_HEAD'
           ## 変更点
 
           [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md) / [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md)
 
           ## インストール方法
 
-          Apple Silicon の Mac で、`gh auth login` を済ませたうえで、ターミナルで次を実行してください。更新はアプリが自動で確認します（同じコマンドの再実行でも更新できます）。
+          ### macOS（Apple Silicon）
+
+          `gh auth login` を済ませたうえで、ターミナルで次を実行してください。更新はアプリが自動で確認します（同じコマンドの再実行でも更新できます）。
 
           ```
           gh release download -R serpiff/serpiff -p install.sh -O - | sh
           ```
+          NOTES_HEAD
+          if [ "$WINDOWS_INCLUDED" = true ]; then
+          cat <<NOTES_WINDOWS
+
+          ### Windows（x64）
+
+          添付の \`$SETUP_NAME\` を実行してください（管理者の権限は要りません）。署名していないため、SmartScreen が出たら「詳細情報」から「実行」を選んでください。\`serp\` は PATH に追加されるので、ターミナルを開き直すと使えます。更新はアプリが自動で確認します。
+          NOTES_WINDOWS
+          fi
+          cat <<'NOTES_TAIL'
 
           ## 補足
 
           ソースはこのリポジトリにあります（MITライセンス。名前とロゴを除く）。添付のSource codeはこの版のソースです。
-          NOTES
+          NOTES_TAIL
+          } > "$RUNNER_TEMP/notes.md"
 
           # The upload runs inside `gh release create`, so a failure there leaves a
           # draft without the files (see above for what to do).

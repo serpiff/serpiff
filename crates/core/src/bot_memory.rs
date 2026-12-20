@@ -851,7 +851,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::store::Store;
-    use std::os::unix::fs::symlink;
+    use crate::test_util::{links_work, remove_link, symlink};
 
     fn a_config(tmp: &Path) -> Config {
         Config {
@@ -968,10 +968,14 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("memory/bin.md"), [0xff, 0xfe]).unwrap();
-        symlink(dir.join("memory/a.md"), dir.join("memory/ln.md")).unwrap();
+        // A link needs a privilege on Windows: without it those parts are skipped.
+        let links = links_work();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("o.md"), "o").unwrap();
-        symlink(outside.path(), dir.join("memory/dirlink")).unwrap();
+        if links {
+            symlink(&dir.join("memory/a.md"), &dir.join("memory/ln.md"));
+            symlink(outside.path(), &dir.join("memory/dirlink"));
+        }
         let listed = list_files(&dir).unwrap();
         let summary: Vec<(String, &str)> = listed
             .iter()
@@ -987,29 +991,31 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            summary,
-            [
-                ("SOUL.md".to_string(), "text"),
-                ("MEMORY.md".to_string(), "text"),
-                ("memory/a.md".to_string(), "text"),
-                ("memory/b.md".to_string(), "text"),
-                ("memory/big.md".to_string(), "large"),
-                ("memory/bin.md".to_string(), "large"),
-                ("memory/ln.md".to_string(), "link"),
-                ("memory/sub/c.md".to_string(), "text"),
-            ]
-        );
+        let mut expected = vec![
+            ("SOUL.md".to_string(), "text"),
+            ("MEMORY.md".to_string(), "text"),
+            ("memory/a.md".to_string(), "text"),
+            ("memory/b.md".to_string(), "text"),
+            ("memory/big.md".to_string(), "large"),
+            ("memory/bin.md".to_string(), "large"),
+            ("memory/sub/c.md".to_string(), "text"),
+        ];
+        if links {
+            expected.insert(6, ("memory/ln.md".to_string(), "link"));
+        }
+        assert_eq!(summary, expected);
         // A file behind a link folder reads as a link, and is not written.
-        assert_eq!(
-            read_entry(&dir, "memory/dirlink/o.md").unwrap(),
-            Some(Entry::Link)
-        );
-        assert!(write_file(&dir, "memory/dirlink/o.md", "x").is_err());
-        assert_eq!(
-            fs::read_to_string(outside.path().join("o.md")).unwrap(),
-            "o"
-        );
+        if links {
+            assert_eq!(
+                read_entry(&dir, "memory/dirlink/o.md").unwrap(),
+                Some(Entry::Link)
+            );
+            assert!(write_file(&dir, "memory/dirlink/o.md", "x").is_err());
+            assert_eq!(
+                fs::read_to_string(outside.path().join("o.md")).unwrap(),
+                "o"
+            );
+        }
         // Only the text files make a set.
         assert_eq!(capture_set(&dir).unwrap().len(), 5);
     }
@@ -1162,23 +1168,25 @@ mod tests {
             service.memory_save(bot, "memory/a.md", "a\0b", "").unwrap(),
             MemoryChange::Invalid(_)
         ));
-        // A link is not written through or replaced.
-        let outside = tempfile::tempdir().unwrap();
-        fs::write(outside.path().join("t.md"), "t").unwrap();
-        symlink(outside.path().join("t.md"), dir.join("memory/ln.md")).unwrap();
-        assert!(matches!(
-            service.memory_save(bot, "memory/ln.md", "x", "").unwrap(),
-            MemoryChange::Invalid(_)
-        ));
-        assert!(matches!(
-            service.memory_delete(bot, "memory/ln.md", "").unwrap(),
-            MemoryChange::Invalid(_)
-        ));
-        assert_eq!(
-            fs::read_to_string(outside.path().join("t.md")).unwrap(),
-            "t"
-        );
-        assert!(fs::symlink_metadata(dir.join("memory/ln.md")).is_ok());
+        if links_work() {
+            // A link is not written through or replaced.
+            let outside = tempfile::tempdir().unwrap();
+            fs::write(outside.path().join("t.md"), "t").unwrap();
+            symlink(&outside.path().join("t.md"), &dir.join("memory/ln.md"));
+            assert!(matches!(
+                service.memory_save(bot, "memory/ln.md", "x", "").unwrap(),
+                MemoryChange::Invalid(_)
+            ));
+            assert!(matches!(
+                service.memory_delete(bot, "memory/ln.md", "").unwrap(),
+                MemoryChange::Invalid(_)
+            ));
+            assert_eq!(
+                fs::read_to_string(outside.path().join("t.md")).unwrap(),
+                "t"
+            );
+            assert!(fs::symlink_metadata(dir.join("memory/ln.md")).is_ok());
+        }
         assert!(
             service
                 .store()
@@ -1294,12 +1302,14 @@ mod tests {
         fs::write(dir.join("SOUL.md"), "changed\n").unwrap();
         assert_eq!(ready(&service, bot).hash, h);
         // MEMORY.md that is a link, and too many files, are unfit.
-        fs::remove_file(dir.join("MEMORY.md")).unwrap();
-        symlink(dir.join("memory/a.md"), dir.join("MEMORY.md")).unwrap();
-        assert!(matches!(
-            service.memory_tidy_read(bot).unwrap(),
-            TidyRead::Unfit(_)
-        ));
+        if links_work() {
+            fs::remove_file(dir.join("MEMORY.md")).unwrap();
+            symlink(&dir.join("memory/a.md"), &dir.join("MEMORY.md"));
+            assert!(matches!(
+                service.memory_tidy_read(bot).unwrap(),
+                TidyRead::Unfit(_)
+            ));
+        }
         fs::remove_file(dir.join("MEMORY.md")).unwrap();
         for n in 0..101 {
             fs::write(dir.join(format!("memory/n{n}.md")), "n\n").unwrap();
@@ -1466,10 +1476,13 @@ mod tests {
             .unwrap();
         let vid = service.memory_versions(bot).unwrap().unwrap()[0].record.id;
         // Now those places hold other things.
+        let links = links_work();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("t.md"), "target").unwrap();
-        fs::remove_file(dir.join("memory/link.md")).unwrap();
-        symlink(outside.path().join("t.md"), dir.join("memory/link.md")).unwrap();
+        if links {
+            fs::remove_file(dir.join("memory/link.md")).unwrap();
+            symlink(&outside.path().join("t.md"), &dir.join("memory/link.md"));
+        }
         fs::write(
             dir.join("memory/big.md"),
             vec![b'x'; MAX_FILE_BYTES as usize + 1],
@@ -1484,20 +1497,24 @@ mod tests {
         };
         let mut skipped = skipped;
         skipped.sort();
-        assert_eq!(
-            skipped,
-            ["memory/big.md", "memory/dir.md", "memory/link.md"]
-        );
-        assert_eq!(
-            fs::read_to_string(outside.path().join("t.md")).unwrap(),
-            "target"
-        );
-        assert!(
-            fs::symlink_metadata(dir.join("memory/link.md"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        // A link is left alone and said so, where one could be made.
+        let mut expected = vec!["memory/big.md", "memory/dir.md"];
+        if links {
+            expected.push("memory/link.md");
+        }
+        assert_eq!(skipped, expected);
+        if links {
+            assert_eq!(
+                fs::read_to_string(outside.path().join("t.md")).unwrap(),
+                "target"
+            );
+            assert!(
+                fs::symlink_metadata(dir.join("memory/link.md"))
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
         assert!(fs::metadata(dir.join("memory/dir.md")).unwrap().is_dir());
         assert_eq!(
             fs::metadata(dir.join("memory/big.md")).unwrap().len(),
@@ -1554,20 +1571,22 @@ mod tests {
                     .is_empty()
             );
         }
-        // `memory` itself a link: nothing is written through it.
-        let outside = tempfile::tempdir().unwrap();
-        fs::remove_dir_all(dir.join("memory")).unwrap();
-        symlink(outside.path(), dir.join("memory")).unwrap();
-        let r = try_plan(vec![("memory/new.md", "n\n")], None);
-        assert!(matches!(r, TidyApply::Refused(_)), "{r:?}");
-        assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
-        // The screen's save is refused the same way, as a bad request not a crash.
-        assert!(matches!(
-            service.memory_save(bot, "memory/new.md", "x", "").unwrap(),
-            MemoryChange::Invalid(_)
-        ));
-        fs::remove_file(dir.join("memory")).unwrap();
-        fs::create_dir(dir.join("memory")).unwrap();
+        if links_work() {
+            // `memory` itself a link: nothing is written through it.
+            let outside = tempfile::tempdir().unwrap();
+            fs::remove_dir_all(dir.join("memory")).unwrap();
+            symlink(outside.path(), &dir.join("memory"));
+            let r = try_plan(vec![("memory/new.md", "n\n")], None);
+            assert!(matches!(r, TidyApply::Refused(_)), "{r:?}");
+            assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+            // The screen's save is refused the same way, as a bad request not a crash.
+            assert!(matches!(
+                service.memory_save(bot, "memory/new.md", "x", "").unwrap(),
+                MemoryChange::Invalid(_)
+            ));
+            remove_link(&dir.join("memory"));
+            fs::create_dir(dir.join("memory")).unwrap();
+        }
         fs::write(dir.join("memory/f.md"), "f").unwrap();
         assert!(matches!(
             service

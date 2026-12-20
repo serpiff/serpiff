@@ -95,7 +95,9 @@ export interface LanguageServerLabels {
   /** `install_command` to run by oneself, around the command. */
   commandBefore: string;
   commandAfter: string;
-  /** Appended to the command of a language that needs Node.js to install (`npm`) while `npm` is not on the PATH. */
+  /** `<tool>` not on PATH (Issue #1656): between the tool's name and `install_command`; `{target}` is what to install. */
+  noToolMid: (target: string) => string;
+  /** Appended to the command of a language that needs Node.js to install (`npm`) when the install plan could not be fetched (with the plan's answer, `noToolMid` already names Node.js). */
   nodeRequired: string;
   /** TypeScript `too_old` with no version (the shim was not resolved): around `[lsp.servers.typescript].command`. */
   shimHintBefore: string;
@@ -123,6 +125,7 @@ export function languageServerLabels(t: T): LanguageServerLabels {
     dotnetHint: (server) => t('setup.lsp.dotnetHint', { server }),
     commandBefore: t('setup.lsp.commandBefore'),
     commandAfter: t('setup.lsp.commandAfter'),
+    noToolMid: (target) => t('setup.lsp.noToolMid', { target }),
     nodeRequired: t('setup.lsp.nodeRequired'),
     shimHintBefore: t('setup.lsp.shimHintBefore'),
     shimHintAfter: t('setup.lsp.shimHintAfter'),

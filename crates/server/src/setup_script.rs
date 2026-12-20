@@ -8,7 +8,7 @@
 //!
 //! 1. stops the session's Head scope language servers (a no-op for a new
 //!    session; the `Run again` case),
-//! 2. runs `/bin/sh -c <script>` in the worktree with its output going to
+//! 2. runs `/bin/sh -c <script>` (Windows: the `sh.exe` of Git for Windows, §109) in the worktree with its output going to
 //!    `<setup_logs_root>/<session id>.log`, and
 //! 3. stores how it ended (`sessions.setup_*`) and broadcasts
 //!    [`Event::SessionUpdated`].
@@ -954,9 +954,88 @@ impl LogWriter {
     }
 }
 
+/// The `sh` that runs the script (docs/design.md §109): `/bin/sh` on Unix; on Windows the
+/// `sh.exe` of Git for Windows, found from where `git` is installed, else one on PATH.
+fn find_shell() -> Result<PathBuf, String> {
+    if !cfg!(windows) {
+        return Ok(PathBuf::from("/bin/sh"));
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    // Where Git for Windows installs itself: for everyone, for everyone (32-bit), per user.
+    let roots = [
+        std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Git")),
+        std::env::var_os("ProgramFiles(x86)").map(|p| PathBuf::from(p).join("Git")),
+        std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("Programs").join("Git")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    find_windows_sh(&dirs, &roots).ok_or_else(|| {
+        "sh.exe was not found: install Git for Windows (the setup script runs with its sh.exe)"
+            .to_string()
+    })
+}
+
+/// The Git for Windows install root a `git.exe` in `dir` belongs to, from its known layouts:
+/// `<root>\cmd`, `<root>\bin` and `<root>\mingw64\bin` (also `mingw32`, `clangarm64`). Any other
+/// place (a scoop shim, say) says nothing about where `sh.exe` is.
+fn git_root_of(dir: &Path) -> Option<PathBuf> {
+    let name = dir.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let parent = dir.parent()?;
+    match name.as_str() {
+        "cmd" => Some(parent.to_path_buf()),
+        "bin" => {
+            let up = parent.file_name()?.to_string_lossy().to_ascii_lowercase();
+            if matches!(up.as_str(), "mingw64" | "mingw32" | "clangarm64") {
+                Some(parent.parent()?.to_path_buf())
+            } else {
+                Some(parent.to_path_buf())
+            }
+        }
+        _ => None,
+    }
+}
+
+/// [`find_shell`]'s Windows lookup over explicit directories: the `sh.exe` of the install a
+/// `git.exe` on PATH belongs to ([`git_root_of`]), then any `sh.exe` on PATH, then `bin\sh.exe`
+/// of each of `install_roots`. Relative and empty PATH entries are not searched (they would run
+/// whatever the current directory holds).
+fn find_windows_sh(path_dirs: &[PathBuf], install_roots: &[PathBuf]) -> Option<PathBuf> {
+    let dirs: Vec<&PathBuf> = path_dirs.iter().filter(|d| d.is_absolute()).collect();
+    let in_root = |root: &Path| {
+        ["bin", "usr/bin"]
+            .iter()
+            .map(|sub| root.join(sub).join("sh.exe"))
+            .find(|sh| sh.is_file())
+    };
+    for dir in &dirs {
+        if dir.join("git.exe").is_file()
+            && let Some(sh) = git_root_of(dir).and_then(|root| in_root(&root))
+        {
+            return Some(sh);
+        }
+    }
+    if let Some(sh) = dirs
+        .iter()
+        .map(|dir| dir.join("sh.exe"))
+        .find(|sh| sh.is_file())
+    {
+        return Some(sh);
+    }
+    install_roots.iter().find_map(|root| in_root(root))
+}
+
 /// Runs the script to its end and reports how it ended.
 async fn execute(job: &Job, log: &mut LogWriter) -> Outcome {
-    let mut command = serpiff_lsp::process::tokio_command("/bin/sh");
+    let shell = match find_shell() {
+        Ok(shell) => shell,
+        Err(why) => {
+            log.note(&why).await;
+            return Outcome::failed(None, Some(SetupReason::Spawn));
+        }
+    };
+    let mut command = serpiff_lsp::process::tokio_command(&shell);
     command
         .arg("-c")
         .arg(&job.script)
@@ -968,15 +1047,16 @@ async fn execute(job: &Job, log: &mut LogWriter) -> Outcome {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    serpiff_lsp::process_tree::isolate_process_tree(&mut command);
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    // Its own process group (Windows: a Job Object the shell is put in before it runs its first
+    // instruction, so what `sh.exe` starts at once is in it too).
+    let (mut child, tree) = match serpiff_lsp::process_tree::spawn_tree(&mut command) {
+        Ok(spawned) => spawned,
         Err(e) => {
-            log.note(&format!("could not start /bin/sh: {e}")).await;
+            log.note(&format!("could not start {}: {e}", shell.display()))
+                .await;
             return Outcome::failed(None, Some(SetupReason::Spawn));
         }
     };
-    let tree = serpiff_lsp::process_tree::ProcessTreeGuard::new(&child);
 
     // stdout and stderr land in one file in the order they arrive.
     let (tx, mut rx) = mpsc::channel::<Vec<u8>>(64);
@@ -1081,6 +1161,66 @@ async fn forward(mut reader: impl AsyncRead + Unpin, tx: mpsc::Sender<Vec<u8>>) 
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::{find_windows_sh, git_root_of};
+    use std::fs;
+    use std::path::Path;
+
+    fn touch(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"").unwrap();
+    }
+
+    #[test]
+    fn sh_is_found_from_the_known_git_layouts() {
+        for git in ["cmd/git.exe", "bin/git.exe", "mingw64/bin/git.exe"] {
+            let root = tempfile::tempdir().unwrap();
+            touch(&root.path().join("bin/sh.exe"));
+            touch(&root.path().join(git));
+            let dir = root.path().join(git).parent().unwrap().to_path_buf();
+            assert_eq!(
+                find_windows_sh(&[dir], &[]),
+                Some(root.path().join("bin/sh.exe")),
+                "{git}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_git_in_another_layout_says_nothing_about_sh() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A scoop-like shim directory with a sh.exe two levels up must not be walked to.
+        touch(&tmp.path().join("bin/sh.exe"));
+        touch(&tmp.path().join("scoop/shims/git.exe"));
+        let shims = tmp.path().join("scoop/shims");
+        assert_eq!(git_root_of(&shims), None);
+        assert_eq!(find_windows_sh(&[shims], &[]), None);
+    }
+
+    #[test]
+    fn sh_on_path_then_the_install_roots_then_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = [tmp.path().join("tools")];
+        let roots = [tmp.path().join("pf/Git")];
+        assert_eq!(find_windows_sh(&bin, &roots), None);
+        touch(&roots[0].join("bin/sh.exe"));
+        assert_eq!(
+            find_windows_sh(&bin, &roots),
+            Some(roots[0].join("bin/sh.exe"))
+        );
+        touch(&bin[0].join("sh.exe"));
+        assert_eq!(find_windows_sh(&bin, &roots), Some(bin[0].join("sh.exe")));
+    }
+
+    #[test]
+    fn relative_path_entries_are_not_searched() {
+        // Whatever the current directory holds, "" and "." are skipped.
+        let dirs = [std::path::PathBuf::new(), ".".into()];
+        assert_eq!(find_windows_sh(&dirs, &[]), None);
     }
 }
 

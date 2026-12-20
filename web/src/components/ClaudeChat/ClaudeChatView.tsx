@@ -7,6 +7,7 @@ import { backgroundAgents, type ChatEffort, type ChatMode, type ChatModel, type 
 import { Button } from '../Button/Button';
 import { AgentView } from './AgentView';
 import { BackgroundStrip } from './BackgroundStrip';
+import { chatInputHistory } from '../../lib/chatInputHistory';
 import { ChatComposer } from './ChatComposer';
 import { ChatControls } from './ChatControls';
 import { ChatTimeline, type ChatTimelineHandle, type ScrollMemory } from './ChatTimeline';
@@ -255,7 +256,7 @@ export function ClaudeChatView(p: ClaudeChatViewProps) {
         </div>
       )}
       <div style={{ display: agent === null ? 'contents' : 'none' }} data-chat-composer-slot>
-        <ChatComposer asking={question === null ? undefined : <QuestionPanel key={question.requestId} item={question} ready={state.ready} onAnswer={p.onAnswerQuestion ?? (() => false)} />} busy={state.busy} ready={state.ready} onSend={send} onInterrupt={p.onInterrupt} onListCommands={p.onListCommands} chat={state} model={p.model} effort={p.effort} mode={p.mode} onModel={p.onModel} onEffort={p.onEffort} onMode={p.onMode} restored={state.restored} prefill={state.prefill} fill={asked} onFilledChange={onFilledChange} dropped={dropped} onRestoredTaken={p.onRestoredTaken} draftKey={p.draftKey} draftFallbackKey={p.draftFallbackKey} />
+        <ChatComposer asking={question === null ? undefined : <QuestionPanel key={question.requestId} item={question} ready={state.ready} onAnswer={p.onAnswerQuestion ?? (() => false)} />} busy={state.busy} ready={state.ready} onSend={send} onInterrupt={p.onInterrupt} onListCommands={p.onListCommands} chat={state} model={p.model} effort={p.effort} mode={p.mode} onModel={p.onModel} onEffort={p.onEffort} onMode={p.onMode} restored={state.restored} prefill={state.prefill} fill={asked} onFilledChange={onFilledChange} history={() => chatInputHistory(state)} dropped={dropped} onRestoredTaken={p.onRestoredTaken} draftKey={p.draftKey} draftFallbackKey={p.draftFallbackKey} />
       </div>
       {state.rewind !== null && p.onRewind !== undefined && p.onRewindCancel !== undefined && (
         <RewindDialog key={state.rewind.messageId} rewind={state.rewind} boxFilled={boxFilled} onCancel={p.onRewindCancel} onConfirm={p.onRewind} fallbackFocus={() => chatRef.current?.querySelector('[data-chat-input]') ?? null} />

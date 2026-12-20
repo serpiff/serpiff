@@ -13,6 +13,7 @@
 | `serpiff-badge-{light,dark}.svg` | 角丸カード付きのアイコン |
 | `serpiff-avatar-light.png` | GitHub の org（serpiff）のアイコン。1024×1024。`icon.icon` のガラスの絵（蛇と行）を、角まで `#ededed` で塗った正方形に置いたもの（GitHub が角丸に切り抜くため、角丸が二重にならないようにする。絵は `icon.icon` の土台いっぱいの書き出しを等倍で置くので、土台に対する大きさの比率は `icon.icon` のまま）。`generator/glass.mjs` の出力 |
 | `../../web/public/pwa-192.png`・`pwa-512.png`・`apple-touch-icon.png` | web の PWA のアイコン（設計書 §90）。192・512 は manifest（512 は `any` と `maskable` の両方）、180 は iOS の `apple-touch-icon`。`serpiff-avatar-light.png` を `sips -z <px> <px> serpiff-avatar-light.png --out <出力>` で縮めたもの（角まで塗った正方形なので、iOS が透明を黒く塗っても、Android が角を切り抜いても崩れない） |
+| `../../integrations/claude-code/.claude-plugin/icon.png` | Claude Code の mod のアイコン（`plugin.json` の `icon`、1024×1024）。`serpiff-avatar-light.png` を再エンコードせずそのまま写したもの（Orca の `icon.png` と同じ絵）。公式のプラグインディレクトリのアイコンは、ポータルで最初に保存・申請したときの 1 回だけ決まり、後から変えても変わらない（設計書 §35） |
 | `serpiff-wordmark-{light,dark}.svg` | アイコン + `serpiff`。カード付き |
 | `serpiff-wordmark-{light,dark}-tight.svg` | 同じ内容を背景透過にし、余白を絵の高さぎりぎりまで詰めたもの。サイトのヘッダーで使用 |
 | `serpiff-wordmark-{light,dark}-glass.png` | tight のワードマークを Liquid Glass にした PNG（背景透過）。README ヘッダーで使用。蛇・+ の行・− の行・文字の 4 層を `icon.icon` と同じガラスと影の 1 グループにして書き出したので、文字にも蛇と同じ縁と影が付く。絵（ガラスの部分）の幅は 860px で、影の分の余白（左右 40、上 16、下 72）を含めて 940×285。README では絵が 270px になるよう `width="295"` で置く。ダークは、ライトの書き出しに `icon.json` のダークの色を当てたもの（下の「作り直し方」の 6.）。`generator/glass.mjs` の出力 |
@@ -98,5 +99,7 @@ Orca のプラグインのカバーの文字（Medium と、`+` の SemiBold）�
    元の画像（`docs/images/*-light.*`、`serpiff-avatar-light.png`、`serpiff-wordmark-light-glass.png`）を変えたら書き出し直す。
    orca.dev のページの画像は版のファイルから取られるので、書き出し直しても、プラグインの版を上げて公開しないとページには出ない。
    検査はこのずれを見ない。
+
+`serpiff-avatar-light.png` を作り直したら、Claude Code の mod のアイコン（`integrations/claude-code/.claude-plugin/icon.png`）も `cp` で写し直す（生成スクリプトは無い）。
 
 `node_modules/` と `fonts/` はコミットしない（`generator/.gitignore`）。同じ入力なら出力は byte 単位で同じになる（`icon.icns` を除く。8. は同じアプリ・同じ macOS・同じ Chrome、9. は同じ macOS・同じ Chrome で確かめた）。

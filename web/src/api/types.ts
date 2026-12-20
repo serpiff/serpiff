@@ -2822,9 +2822,9 @@ export interface SetupInfo {
 export interface LspInstallTool {
   name: string;
   /** A best-effort `which`-style path — cosmetic display data only (the
-   * popover's "Uses" line), never itself a spawn target. `null` on the
-   * rare miss even though the tool probed fine. */
+   * popover's "Uses" line), never itself a spawn target. */
   path: string | null;
+  /** `null` when the version check failed or its output had no version. */
   version: string | null;
 }
 
@@ -2835,9 +2835,10 @@ export interface LspInstallPlan {
    * they approve it. */
   command: string;
   /** `null` when the tool `command` itself needs (`go`/`npm`) isn't on
-   * `PATH` at all — in which case Install can't run either, and the
-   * popover falls back to the stage 1 "run it yourself" guidance instead
-   * of an Install button. */
+   * `PATH`, or the language has no install tool — the popover falls back
+   * to the stage 1 "run it yourself" guidance instead of an Install
+   * button. A tool on `PATH` whose version check failed is still returned,
+   * with `version: null`. */
   tool: LspInstallTool | null;
   /** Where `command` will actually place the installed binary (`go env
    * GOBIN`/`GOPATH`'s `bin`, or `npm prefix -g`'s bin directory) — `null`
@@ -3384,6 +3385,12 @@ export interface KeepAwake {
   on: boolean;
 }
 
+/** `GET /api/features` (docs/design.md §109): what the server's machine can do. */
+export interface Features {
+  /** Whether the Mac can be kept awake (§86); `false` on Windows. */
+  keep_awake: boolean;
+}
+
 export interface ClaudeUsage {
   /** In the order the server decided; not sorted again. */
   windows: ClaudeUsageWindow[];
@@ -3695,7 +3702,7 @@ export interface ScheduleBody {
 }
 
 /** `GET /api/about` (docs/design.md §13, Issue #1476): the version numbers the feedback button puts in a
- * bug report. `os_version` is null off macOS or when it could not be read. */
+ * bug report. `os_version` is the OS version (macOS or Windows) and is null when it could not be read. */
 export interface About {
   version: string;
   os_version: string | null;

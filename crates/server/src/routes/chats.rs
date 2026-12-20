@@ -192,34 +192,12 @@ pub(crate) async fn open_folder(
     })
     .await?;
     let command = state.service.folder_opener();
-    let mut opener = tokio::process::Command::new(&command);
     // A name with a dot would be launched as a bundle or a document: show it in the file manager
-    // instead (`open -R`).
-    if dir
+    // instead (`open -R`, Windows `explorer.exe /select,`).
+    let reveal = dir
         .file_name()
-        .is_some_and(|n| n.to_string_lossy().contains('.'))
-    {
-        opener.arg("-R");
-    }
-    let status = opener
-        .arg(&dir)
-        .kill_on_drop(true)
-        .status()
-        .await
-        .map_err(|e| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("could not run `{command}`: {e}"),
-            )
-            .with_code("open_failed")
-        })?;
-    if !status.success() {
-        return Err(ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("`{command}` failed: {status}"),
-        )
-        .with_code("open_failed"));
-    }
+        .is_some_and(|n| n.to_string_lossy().contains('.'));
+    crate::folder_open::show(&command, &dir, reveal).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

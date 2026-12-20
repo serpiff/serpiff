@@ -65,6 +65,24 @@ describe('startWindowRole', () => {
     expect(names()).not.toContain('report_mode');
   });
 
+  it('takes whether the app can open a second window from its answer and its events (docs/design.md §109)', async () => {
+    expect(useAppStore.getState().canOpenNewWindow).toBe(false);
+    roleAnswer = () => Promise.resolve({ label: 'main', fixed_mode: null, fresh: false, can_open_new_window: true, can_set_dock_badge: true });
+    stop = startWindowRole(qc);
+    await flush();
+    expect(useAppStore.getState().canOpenNewWindow).toBe(true);
+    expect(useAppStore.getState().canSetDockBadge).toBe(true);
+    listeners.get('serpiff:windows-changed')!({ payload: { label: 'main', fixed_mode: null, fresh: false, can_open_new_window: false } });
+    expect(useAppStore.getState().canOpenNewWindow).toBe(false);
+    expect(useAppStore.getState().canSetDockBadge).toBe(false);
+  });
+
+  it('does not offer a second window when the answer does not say (an older app, Windows)', async () => {
+    stop = startWindowRole(qc);
+    await flush();
+    expect(useAppStore.getState().canOpenNewWindow).toBe(false);
+  });
+
   it('reports a change of mode of an unfixed window, and keeps the mode for a reload', async () => {
     stop = startWindowRole(qc);
     await flush();

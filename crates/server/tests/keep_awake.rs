@@ -1,5 +1,8 @@
 //! `/api/keep-awake` (docs/design.md §86). No test starts the real `caffeinate`: the command is
 //! `/bin/sleep 1000` or a path that does not exist.
+//!
+//! Unix only: the commands are `/bin/sleep`, and the helpers signal processes with `libc`.
+#![cfg(unix)]
 
 use std::ffi::OsString;
 use std::path::PathBuf;

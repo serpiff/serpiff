@@ -37,6 +37,7 @@ fn build_ctx_with_manager(repo_dir: TempDir, lsp: LspConfigToml) -> (Ctx, Arc<Ls
     build_ctx_with_store_and_manager(repo_dir, lsp, store, TokenSource::Gh)
 }
 
+#[cfg(unix)]
 fn build_ctx_with_store(
     repo_dir: TempDir,
     lsp: LspConfigToml,
@@ -1508,6 +1509,7 @@ async fn an_untrusted_session_s_rust_file_is_unavailable_starts_nothing_and_is_n
     assert_eq!(body["state"], "pending", "{body:?}");
 }
 
+#[cfg(unix)]
 async fn send_trust(ctx: &Ctx, id: i64) -> (StatusCode, ()) {
     let request = Request::builder()
         .method("POST")

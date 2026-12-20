@@ -201,8 +201,12 @@ fn config_with_commands(
 struct Ctx {
     router: Router,
     /// The server's shutdown token, to simulate Ctrl+C.
+    // Only the tests that run on Unix read it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     shutdown: tokio_util::sync::CancellationToken,
     /// For tests that restart a session's servers directly.
+    // Only the tests that run on Unix read it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     lsp: Arc<LspManager>,
     _worktree_dir: TempDir,
     _repo_dir: TempDir,
@@ -280,6 +284,7 @@ fn build_ctx_full(
 
 /// Like [`build_ctx_full`] with a `src/main.rs` diff, but the session's
 /// `merge_base_sha` does not exist (Issue #263).
+#[cfg(unix)]
 fn build_ctx_with_unreadable_diff(
     kind: SessionKind,
     worktree_mode: WorktreeMode,
@@ -373,6 +378,7 @@ fn build_ctx_inner(
 /// (`merge_base_sha`..`head_sha`) touches only `README.md` — never a `.rs`
 /// file — for [`trust_does_not_start_a_language_whose_extension_is_not_in_the_diff`]
 /// (review fix m2).
+#[cfg(unix)]
 fn build_ctx_with_no_rust_in_diff(
     kind: SessionKind,
     worktree_mode: WorktreeMode,

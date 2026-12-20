@@ -199,24 +199,11 @@ pub fn pick_repo<'a, R: RegisteredRepo>(
     }
 }
 
-/// Strips the `\\?\` prefix `canonicalize` adds on Windows, so a path that
-/// went through it still compares equal to one the server stored.
-fn strip_verbatim(path: PathBuf) -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
-            && !rest.starts_with("UNC")
-        {
-            return PathBuf::from(rest);
-        }
-    }
-    path
-}
-
-/// `canonicalize`, falling back to the path as given (a registered clone
+/// `canonicalize` (without the `\\?\` prefix on Windows, so a path that went through it still
+/// compares equal to one the server stored), falling back to the path as given (a registered clone
 /// that has since been moved still compares by its stored spelling).
 pub fn canon(path: &Path) -> PathBuf {
-    strip_verbatim(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The registered repo whose clone is `toplevel` itself, or whose `.git` is

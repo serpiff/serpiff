@@ -70,12 +70,14 @@ pub(crate) struct InstallPlanResponse {
     /// approve it; never taken as input anywhere in this API.
     command: String,
     /// The tool [`command`] itself needs ([`LspLanguage::install_tool`] —
-    /// `"go"`/`"npm"`), resolved and version-probed, or `None` if it isn't
-    /// on `PATH` at all (in which case `install` below would fail
-    /// immediately too — the web shows different guidance in that case,
-    /// docs/design.md §8). Always `None` for a language with no install
-    /// tool at all ([`LspLanguage::install_tool`] is `None` — Kotlin, Swift, Java), which
-    /// the web treats the same way: no Install… button.
+    /// `"go"`/`"npm"`), found on `PATH` (its `version` is `None` when the
+    /// version check failed, Issue #1662), or `None` if it isn't on `PATH`
+    /// at all (the web shows different guidance then, docs/design.md §8).
+    /// Windows `npm` falling back to `npm.cmd`'s own full path (Issue #1667)
+    /// still counts as found here. Always `None` for a language with no
+    /// install tool at all ([`LspLanguage::install_tool`] is `None` —
+    /// Kotlin, Swift, Java), which the web treats the same way: no
+    /// Install… button.
     tool: Option<ToolInfo>,
     /// Where [`command`] will actually place the installed binary — `go env
     /// GOBIN` (falling back to `GOPATH`'s `bin`) for Go, `npm prefix -g`'s
@@ -93,13 +95,15 @@ struct ToolInfo {
     /// just spawned to get `version` below, and the exact thing the real
     /// `install` run also spawns: there is no separate `which`-style
     /// lookup of its own that could in principle disagree with either. On
-    /// Windows, for `npm`, this is `node.exe`'s own path, not `npm.cmd`'s —
-    /// see `serpiff_lsp::resolve_tool_command`'s module doc for why.
-    /// Always `Some` when this whole `ToolInfo` is `Some` at all
-    /// (resolution succeeding is a precondition for probing in the first
-    /// place) — still `Option` on the wire for forward compatibility, not
-    /// because this route can actually produce `None` here today.
+    /// Windows, for `npm`, this is `node.exe`'s own path (see
+    /// `serpiff_lsp::resolve_tool_command`'s module doc), or `npm.cmd`'s
+    /// own full path for the Issue #1667 fallback. Always `Some` when this
+    /// whole `ToolInfo` is `Some` at all (resolution succeeding is a
+    /// precondition for probing in the first place) — still `Option` on
+    /// the wire for forward compatibility, not because this route can
+    /// actually produce `None` here today.
     path: Option<String>,
+    /// `None` when the version check failed or its output had no version.
     version: Option<String>,
 }
 
@@ -134,36 +138,49 @@ pub(crate) async fn install_plan(
     }))
 }
 
-/// Probes `tool_name` (`"go"`/`"npm"`/`"rustup"`/`"cargo"`) via
-/// [`serpiff_lsp::resolve_tool_command`] and [`probe_command`] — `go
-/// version`/`npm --version`/`rustup --version` under the same
-/// [`super::setup::PROBE_TIMEOUT`] every other `GET /api/setup`-family probe
-/// in this crate uses. `None` when `tool_name` is itself `None`
+/// Resolves `tool_name` (`"go"`/`"npm"`/`"rustup"`/`"cargo"`) with
+/// [`serpiff_lsp::resolve_tool_command`] and reads its version through
+/// [`probe_resolved_tool`]. `None` when `tool_name` is itself `None`
 /// ([`serpiff_core::lsp::LspLanguage::install_tool`] — Kotlin, Issue #245:
-/// nothing to probe at all, not even an attempt), or the tool can't be
-/// resolved to anything spawnable, or the resolved command doesn't actually
-/// run successfully.
+/// nothing to probe at all), or the tool isn't on `PATH` at all.
 async fn probe_tool(tool_name: Option<&'static str>) -> Option<ToolInfo> {
     let tool_name = tool_name?;
+    let cmd = serpiff_lsp::resolve_tool_command(tool_name).ok()?;
+    probe_resolved_tool(tool_name, &cmd).await
+}
+
+/// `Some` for a tool found on `PATH`, with `version: None` when its version
+/// check fails (non-zero exit, timeout, failed spawn — Issue #1662); `None`
+/// when it isn't on `PATH` at all (the Windows `npm` case is
+/// `resolve_tool_command`'s `Err`, handled by [`probe_tool`] — the Issue
+/// #1667 `npm.cmd` fallback is still a found tool here, same as any
+/// other). Found-ness is whether `cmd.program` is an absolute path:
+/// resolving a tool that isn't on `PATH` can succeed with the bare name,
+/// and a spawn `NotFound` also happens for a script whose interpreter is
+/// missing, so neither says whether the tool was found.
+async fn probe_resolved_tool(tool_name: &'static str, cmd: &ToolCommand) -> Option<ToolInfo> {
+    if !cmd.program.is_absolute() {
+        return None;
+    }
     let version_args: &[&str] = if tool_name == "go" {
         &["version"]
     } else {
         &["--version"]
     };
-    let cmd = serpiff_lsp::resolve_tool_command(tool_name).ok()?;
     let mut command = cmd.command();
     command
         .args(version_args)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    match probe_command(&cmd.program.to_string_lossy(), command).await {
-        ProbeResult::Ok(stdout) => Some(ToolInfo {
-            name: tool_name,
-            path: Some(cmd.program.to_string_lossy().into_owned()),
-            version: parse_tool_version(tool_name, &stdout),
-        }),
+    let version = match probe_command(&cmd.program.to_string_lossy(), command).await {
+        ProbeResult::Ok(stdout) => parse_tool_version(tool_name, &stdout),
         ProbeResult::Missing => None,
-    }
+    };
+    Some(ToolInfo {
+        name: tool_name,
+        path: Some(cmd.program.to_string_lossy().into_owned()),
+        version,
+    })
 }
 
 /// Turns `go version`'s (`"go version go1.23.4 windows/amd64\n"`),
@@ -407,8 +424,8 @@ fn require_install_header(headers: &HeaderMap) -> Result<(), ApiError> {
 /// and runs [`LspLanguage::install_command`]'s remaining arguments (past
 /// the tool name itself, which [`serpiff_lsp::resolve_tool_command`]
 /// already knows how to reach) through the real [`run_install`]. `Err` from
-/// `resolve_tool_command` (the tool itself isn't on `PATH`/resolvable —
-/// Windows `npm` with no usable `node.exe`/`npm-cli.js`, say) becomes an
+/// `resolve_tool_command` (Windows `npm` with neither `npm.exe` nor
+/// `npm.cmd` anywhere on `PATH`, or an unknown tool name) becomes an
 /// `ok: false` outcome carrying that reason, same as every other way this
 /// route can fail without ever actually spawning anything.
 ///
@@ -650,6 +667,78 @@ mod tests {
         // `None` immediately, without attempting to resolve/spawn anything
         // (there is nothing to spawn: `None` isn't a tool name).
         assert!(probe_tool(None).await.is_none());
+    }
+
+    #[cfg(unix)]
+    fn sh_tool(script: &str) -> ToolCommand {
+        ToolCommand {
+            program: std::path::PathBuf::from("/bin/sh"),
+            leading_args: vec!["-c".to_string(), script.to_string()],
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_resolved_tool_reads_the_version() {
+        let cmd = sh_tool("echo 10.9.0");
+        let info = probe_resolved_tool("npm", &cmd).await.unwrap();
+        assert_eq!(info.version.as_deref(), Some("10.9.0"));
+        assert_eq!(info.path.as_deref(), Some("/bin/sh"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_resolved_tool_keeps_the_tool_when_the_version_check_exits_non_zero() {
+        let info = probe_resolved_tool("npm", &sh_tool("exit 1"))
+            .await
+            .unwrap();
+        assert_eq!(info.name, "npm");
+        assert_eq!(info.version, None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_resolved_tool_keeps_the_tool_when_the_interpreter_is_missing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("tool");
+        std::fs::write(&path, "#!/nonexistent/interpreter\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cmd = ToolCommand {
+            program: path,
+            leading_args: Vec::new(),
+        };
+        let info = probe_resolved_tool("npm", &cmd).await.unwrap();
+        assert_eq!(info.version, None);
+    }
+
+    #[tokio::test]
+    async fn probe_resolved_tool_is_none_for_a_bare_name() {
+        let cmd = ToolCommand {
+            program: std::path::PathBuf::from("serpiff-no-such-tool"),
+            leading_args: Vec::new(),
+        };
+        assert!(probe_resolved_tool("npm", &cmd).await.is_none());
+    }
+
+    /// Issue #1667's own fallback (`serpiff_lsp::resolve_npm_command_windows`,
+    /// docs/design.md §8 "`npm` の解決"): `resolve_npm_command_windows` is
+    /// private, so this builds the fallback's `ToolCommand` shape by hand
+    /// instead of calling it, spawned for real through `cmd.exe`.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn probe_resolved_tool_runs_a_shim_only_npm_cmd_by_its_own_full_path() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let shim = dir.path().join("npm.cmd");
+        std::fs::write(&shim, "@echo 1.2.3\r\n").unwrap();
+
+        let cmd = ToolCommand {
+            program: shim.clone(),
+            leading_args: Vec::new(),
+        };
+        let info = probe_resolved_tool("npm", &cmd).await.unwrap();
+        assert_eq!(info.version.as_deref(), Some("1.2.3"));
+        assert_eq!(info.path.as_deref(), Some(shim.to_string_lossy().as_ref()));
     }
 
     #[tokio::test]

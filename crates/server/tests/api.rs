@@ -5670,6 +5670,7 @@ while True:
 
 /// Two TypeScript projects (`packages/a`, `packages/b`, each with its own
 /// `tsconfig.json`); `feature` touches `packages/a/x.ts`.
+#[cfg(unix)]
 fn setup_repo_with_two_ts_projects() -> TempDir {
     const CALLER_TEST: &str = "import { f } from \"../a/x\";\n\n\
         describe(\"suite\", () => {\n\
@@ -7641,6 +7642,16 @@ async fn relocate_to_a_fresh_clone_removes_the_stale_managed_worktree_and_recrea
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(ok, "worktree_status becomes ok");
+}
+
+// `GET /api/features` (docs/design.md §109): what the server's machine can do.
+
+#[tokio::test]
+async fn features_says_whether_the_machine_can_keep_awake() {
+    let ctx = build_ctx();
+    let (status, body) = send(&ctx.router, "GET", "/api/features", None).await;
+    assert_eq!(status, StatusCode::OK, "{body:?}");
+    assert_eq!(body, json!({ "keep_awake": !cfg!(windows) }));
 }
 
 // `GET /api/emojis` (docs/design.md §19 「絵文字ショートコード」): the

@@ -1337,7 +1337,14 @@ impl SessionService {
             chats_root: Mutex::new(default_chats_root()),
             chats_resolved: Mutex::new(None),
             chat_lock: Mutex::new(()),
-            folder_opener: Mutex::new("open".to_string()),
+            folder_opener: Mutex::new(
+                if cfg!(windows) {
+                    "explorer.exe"
+                } else {
+                    "open"
+                }
+                .to_string(),
+            ),
             bot_lock: Mutex::new(()),
             storybook_git_cache: Mutex::new(StorybookGitCache::default()),
             session_locks: Mutex::new(HashMap::new()),
@@ -1414,7 +1421,7 @@ impl SessionService {
         // otherwise give another directory for a while, and a running conversation would be
         // taken for another one's. Until it could be resolved nothing is kept.
         if resolved.is_none() {
-            *resolved = std::fs::canonicalize(self.bots_root()).ok();
+            *resolved = dunce::canonicalize(self.bots_root()).ok();
         }
         resolved
             .clone()
@@ -1458,7 +1465,7 @@ impl SessionService {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         if resolved.is_none() {
-            *resolved = std::fs::canonicalize(self.chats_root()).ok();
+            *resolved = dunce::canonicalize(self.chats_root()).ok();
         }
         resolved
             .clone()
@@ -9070,6 +9077,8 @@ mod tests {
         );
     }
 
+    // The paths are Unix absolute paths (`/Users/me` is not absolute on Windows).
+    #[cfg(unix)]
     #[test]
     fn display_path_replaces_only_a_real_home_prefix() {
         let home = Path::new("/Users/me");
@@ -11742,7 +11751,7 @@ mod tests {
         // The clone is intact but no longer knows the worktree (as after a
         // half-finished earlier removal); the directory is still there.
         let git_repo = Repo::open(repo_dir.path()).expect("open");
-        let canonical = session.worktree_path.canonicalize().expect("canonicalize");
+        let canonical = canonicalize_for_worktree_compare(&session.worktree_path);
         git_repo
             .remove_worktree_registration(&canonical)
             .expect("drop registration");
@@ -13713,6 +13722,7 @@ mod tests {
         assert_eq!(hook.calls(), ["before", "after ok"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_recreation_tells_the_hook_it_failed() {
         use std::os::unix::fs::PermissionsExt;
@@ -25683,8 +25693,15 @@ false_gen.go linguist-generated=false\nnew.rs linguist-generated\nlogo.png lingu
         let (local, _bare, tmp, svc, repo_id) = develop_service();
         let repo = svc.get_repo(repo_id).unwrap();
         assert_eq!(svc.clone_develop_session_id(&repo), None);
+        // Through a link where one can be made (on Windows that takes a privilege; without
+        // it the clone is given by its own path and only the Develop list is tested).
         let link = tmp.path().join("via-link");
-        std::os::unix::fs::symlink(local.path(), &link).unwrap();
+        let link = if crate::test_util::links_work() {
+            crate::test_util::symlink(local.path(), &link);
+            link
+        } else {
+            local.path().to_path_buf()
+        };
         let session = svc
             .create_session(CreateSession {
                 repo_id,

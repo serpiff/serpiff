@@ -19,6 +19,10 @@ const status = (language?: unknown, total = 10, viewed = 3) =>
     viewed,
   })
 
+// What `/serpiff` needs of serp for a PR session; the opener (`open`) then succeeds.
+const SESSION = JSON.stringify({ id: 7, kind: { type: 'pull_request', number: 12 }, develop: false })
+const URL_OK = 'http://127.0.0.1:4455/?token=tok-0123456789&only=review\n'
+
 const apple = (first: string) => ok(`(\n    "${first}",\n    "en-US"\n)\n`)
 
 // The hooks the plugin runs beneath. `serp` answers `session status` with `statusAnswer()`
@@ -36,6 +40,8 @@ const setup = (
   const registered: any[] = []
   const invalidations = { n: 0 }
   on('session.cwd', () => ({ value: '/repo/wt' }))
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' } }))
   on('ui.invalidate', (_$: any, e: any, next: any) => {
     invalidations.n++
     return next(e)
@@ -52,7 +58,10 @@ const setup = (
       osCalls.push({ argv: e.argv, init: e.init })
       return (opts.os ?? (() => apple('en-US')))()
     }
-    if (e.argv[2] === 'add') return (opts.add ?? (() => ok('')))()
+    if (e.argv[2] === 'add') return (opts.add ?? (() => ok(SESSION)))()
+    if (e.argv[2] === 'url') return ok(URL_OK)
+    // The browser opener.
+    if (e.argv[0] !== 'serp') return ok('')
     return (opts.status ?? (() => ok(status('en'))))()
   })
   on('ui.render', (_$: any, e: any) => ({
@@ -135,10 +144,10 @@ test('an unknown language is English', async ($, on) => {
 
 test('Japanese /serpiff sentences follow the language from status', async ($, on) => {
   const clock = mock.clock(on)
-  let add: () => any = () => ok('')
+  let add: () => any = () => ok(SESSION)
   setup(on, { status: () => ok(status('ja')), add: () => add() })
   await settled(clock, start($))
-  expect((await run($)).text).toBe('serpiffで開きました。')
+  expect((await run($)).text).toBe('serpiffのReviewをブラウザで開きました。')
   add = () => failed('no such PR\n')
   expect((await run($)).text).toBe('serpが終了コード1で終了しました\nno such PR')
   add = () => {
@@ -148,9 +157,9 @@ test('Japanese /serpiff sentences follow the language from status', async ($, on
 })
 
 test('/serpiff before any status run uses the OS language', async ($, on) => {
-  const { osCalls } = setup(on, { status: () => failed(), os: () => apple('ja-JP'), add: () => ok('') })
-  expect((await run($)).text).toBe('serpiffで開きました。')
-  expect((await run($)).text).toBe('serpiffで開きました。')
+  const { osCalls } = setup(on, { status: () => failed(), os: () => apple('ja-JP'), add: () => ok(SESSION) })
+  expect((await run($)).text).toBe('serpiffのReviewをブラウザで開きました。')
+  expect((await run($)).text).toBe('serpiffのReviewをブラウザで開きました。')
   expect(osCalls.length).toBe(1)
   expect(osCalls[0].argv).toEqual(['defaults', 'read', '-g', 'AppleLanguages'])
   expect(osCalls[0].init.timeoutMs).toBe(5_000)
@@ -164,7 +173,7 @@ test('a failing status falls back to the OS language (Japanese)', async ($, on) 
   await settled(clock, complete($))
   expect(osCalls.length).toBe(1)
   expect(await shown($)).toBe(undefined)
-  expect((await run($)).text).toBe('serpiffで開きました。')
+  expect((await run($)).text).toBe('serpiffのReviewをブラウザで開きました。')
 })
 
 test('an unreadable or language-less status falls back to the OS language', async ($, on) => {
@@ -189,7 +198,7 @@ test('the OS fallback is English for another language', async ($, on) => {
 
 test('defaults failing is English', async ($, on) => {
   setup(on, { os: () => failed('nope') })
-  expect((await run($)).text).toBe('Opened in serpiff.')
+  expect((await run($)).text).toBe('Opened the serpiff Review in the browser.')
 })
 
 test('defaults throwing is English', async ($, on) => {
@@ -198,7 +207,7 @@ test('defaults throwing is English', async ($, on) => {
       throw new Error('no defaults')
     },
   })
-  expect((await run($)).text).toBe('Opened in serpiff.')
+  expect((await run($)).text).toBe('Opened the serpiff Review in the browser.')
 })
 
 test('the OS question is asked once even when needed at the same time', async ($, on) => {
@@ -210,7 +219,7 @@ test('the OS question is asked once even when needed at the same time', async ($
   const both = Promise.all([run($), run($)])
   await clock.advance(1_000)
   const [a, b] = await both
-  expect([a.text, b.text]).toEqual(['serpiffで開きました。', 'serpiffで開きました。'])
+  expect([a.text, b.text]).toEqual(['serpiffのReviewをブラウザで開きました。', 'serpiffのReviewをブラウザで開きました。'])
   expect(osCalls.length).toBe(1)
 })
 
@@ -218,7 +227,7 @@ test('after status gave a language, a failing status goes back to the OS languag
   const clock = mock.clock(on)
   const answers = [ok(status('en')), failed('gone')]
   let n = 0
-  const { shown, osCalls } = setup(on, { status: () => answers[n++], os: () => apple('ja-JP'), add: () => ok('') })
+  const { shown, osCalls } = setup(on, { status: () => answers[n++], os: () => apple('ja-JP'), add: () => ok(SESSION) })
   await settled(clock, start($))
   expect(await shown($)).toBe('PR #42 · 1/4 (3/10) viewed')
   expect(osCalls.length).toBe(0)
@@ -226,7 +235,7 @@ test('after status gave a language, a failing status goes back to the OS languag
   await settled(clock, complete($))
   expect(osCalls.length).toBe(1)
   expect(await shown($)).toBe(undefined)
-  expect((await run($)).text).toBe('serpiffで開きました。')
+  expect((await run($)).text).toBe('serpiffのReviewをブラウザで開きました。')
 })
 
 test('the command is registered again only when the language changes', async ($, on) => {
@@ -235,8 +244,8 @@ test('the command is registered again only when the language changes', async ($,
   let n = 0
   const { registered } = setup(on, { status: () => ok(bodies[Math.min(n++, 4)]) })
   const descriptions = () => registered.map(r => r.description)
-  const en = 'Open this worktree (or a PR / branch) as a review session in serpiff'
-  const ja = 'このワークツリー（またはPR / ブランチ）をserpiffのレビューセッションとして開く'
+  const en = 'Open the serpiff Review of this worktree (or a PR / branch) in the browser'
+  const ja = 'このワークツリー（またはPR / ブランチ）のserpiffのReviewをブラウザで開く'
   await settled(clock, start($))
   expect(descriptions()).toEqual([en])
   await settled(clock, complete($))
@@ -297,7 +306,7 @@ const whileServRuns = async ($: any, on: any, statusLanguage: string, osFirst: s
   const { osCalls } = setup(on, {
     status: () => (isFirst ? ((isFirst = false), failed()) : ok(status(statusLanguage))),
     os: () => apple(osFirst),
-    add: () => clock.sleep(1_000).then(() => ok('')),
+    add: () => clock.sleep(1_000).then(() => ok(SESSION)),
   })
   const pending = run($)
   // The first status run is a failure, so the OS is asked and the language is the OS's.
@@ -310,13 +319,13 @@ const whileServRuns = async ($: any, on: any, statusLanguage: string, osFirst: s
 
 test('/serpiff takes the language status decides while serp runs (status ja, OS en)', async ($, on) => {
   const { text, osCalls } = await whileServRuns($, on, 'ja', 'en-US')
-  expect(text).toBe('serpiffで開きました。')
+  expect(text).toBe('serpiffのReviewをブラウザで開きました。')
   expect(osCalls.length).toBe(1)
 })
 
 test('/serpiff takes the language status decides while serp runs (status en, OS ja)', async ($, on) => {
   const { text } = await whileServRuns($, on, 'en', 'ja-JP')
-  expect(text).toBe('Opened in serpiff.')
+  expect(text).toBe('Opened the serpiff Review in the browser.')
 })
 
 test('the footer is redrawn when only the language changes', async ($, on) => {
