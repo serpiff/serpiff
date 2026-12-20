@@ -344,9 +344,20 @@ function RecheckResult({ lang, recheck }: { lang: LspSetupNoticeLanguage; rechec
   return <span className={styles.recheckResult}>{text}</span>;
 }
 
-/** The accent "Check again" button, shared by both sections. */
-function CheckAgainButton({ onCheckAgain, recheck }: { onCheckAgain: () => void; recheck: RecheckView }) {
+/**
+ * The accent "Check again" button, shared by both sections. With `onInstall` (the install plan found its tool,
+ * possibly right after this button was pressed) it is the "Install…" button instead: the SAME element, so focus
+ * stays on it when Check again turns into Install… (Issue #1656).
+ */
+function CheckAgainButton({ onCheckAgain, recheck, onInstall }: { onCheckAgain: () => void; recheck: RecheckView; onInstall?: () => void }) {
   const t = useT();
+  if (onInstall) {
+    return (
+      <Button focusRing="inside" variant="primary" size="sm" onClick={onInstall}>
+        {t('setup.lsp.install')}
+      </Button>
+    );
+  }
   return (
     // `aria-disabled`, not `disabled`: a disabled element drops focus in some browsers (docs/design.md §8, Retry).
     <Button
@@ -381,7 +392,12 @@ function CheckAgainButton({ onCheckAgain, recheck }: { onCheckAgain: () => void;
  * exists while the popover is open, so mounting it IS "the popover
  * opened". A failed/still-loading plan (`plan.data === undefined`) is
  * treated as "no tool" — the stage 1 `[Check again]` button shows instead
- * of `[Install…]` until a real plan with a `tool` actually lands.
+ * of `[Install…]` until a real plan with a `tool` actually lands (the same
+ * button element turns into Install…, so focus stays).
+ *
+ * Once the plan says there is no tool (Issue #1656), its sentence
+ * ({@link noToolDescription}) stands in for the description, or for the status
+ * line under a heading with two or more languages, and `installIntro` is left out.
  */
 function InstallableLanguageSection({ lang, showHeading, closeButtonRef, onDismiss, onCheckAgain, recheck }: LanguageSectionProps) {
   const t = useT();
@@ -443,27 +459,28 @@ function InstallableLanguageSection({ lang, showHeading, closeButtonRef, onDismi
   }
 
   const hasTool = plan.data?.tool != null;
+  // Issue #1656: the sentence naming the missing tool replaces the status line too (two or more languages),
+  // and then says what to run, so the `installIntro` line below would say it twice.
+  const noTool = noToolDescription(lang, plan.data, t);
 
   return (
     <div className={styles.section}>
       {showHeading && <div className={styles.languageHeading}>{lang.name}</div>}
-      <div className={showHeading ? styles.statusLine : styles.description}>
-        {showHeading ? lspLanguageStatusLine(lang, t) : noToolDescription(lang, plan.data, t) ?? lspLanguageDescription(lang, t)}
+      <div className={showHeading && noTool === undefined ? styles.statusLine : styles.description}>
+        {noTool ?? (showHeading ? lspLanguageStatusLine(lang, t) : lspLanguageDescription(lang, t))}
       </div>
-      {!showHeading && <div className={styles.installIntro}>{t('lsp.setup.installIntro')}</div>}
+      {!showHeading && noTool === undefined && <div className={styles.installIntro}>{t('lsp.setup.installIntro')}</div>}
       <CommandRow command={lang.installCommand} server={lang.server} />
       <RecheckResult lang={lang} recheck={recheck} />
       <ButtonRow>
         <Button focusRing="inside" tone="muted" size="sm" onClick={() => onDismiss(lang.id)}>
           {t('lsp.setup.dontShow', { name: lang.name })}
         </Button>
-        {hasTool ? (
-          <Button focusRing="inside" variant="primary" size="sm" onClick={() => setInstallState(lang.id, { status: 'confirm' })}>
-            {t('setup.lsp.install')}
-          </Button>
-        ) : (
-          <CheckAgainButton onCheckAgain={onCheckAgain} recheck={recheck} />
-        )}
+        <CheckAgainButton
+          onCheckAgain={onCheckAgain}
+          recheck={recheck}
+          onInstall={hasTool ? () => setInstallState(lang.id, { status: 'confirm' }) : undefined}
+        />
       </ButtonRow>
     </div>
   );

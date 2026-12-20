@@ -42,6 +42,8 @@ libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# `menu.rs`'s accelerator-string tests (both menus): Tauri drops a string it cannot parse without a word.
+muda.workspace = true
 
 # `zoom_key.rs` (docs/design.md §57 「操作」): the View menu's `Zoom In` shows and matches the
 # logical "+" with ⌘, which neither Tauri's string accelerators nor muda's predefined items can
@@ -54,6 +56,8 @@ objc2.workspace = true
 objc2-app-kit = { workspace = true, features = ["std", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow", "block2"] }
 objc2-foundation = { workspace = true, features = ["std", "NSString", "NSNotification", "NSOperation", "block2"] }
 
-# Only the menu's accelerator-string test: Tauri drops a string it cannot parse without a word.
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-muda.workspace = true
+# `serpiff://` on Windows (docs/design.md §37, §109): a release copy that the NSIS installer did not set up (unpacked, or whose
+# registry key is gone) registers the scheme at launch (`main.rs`); an installed app gets it from the installer.
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-deep-link.workspace = true
+

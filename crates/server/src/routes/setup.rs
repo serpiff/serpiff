@@ -495,14 +495,15 @@ pub(crate) async fn probe_command(label: &str, command: tokio::process::Command)
 
 /// [`probe`]'s actual timeout/spawn/exit-code logic, over an already-built
 /// [`tokio::process::Command`] rather than a bare `cmd`/`args` pair — Issue
-/// #130 stage 2 review ("s1"/"b1"): `routes::lsp_install::probe_tool` needs
+/// #130 stage 2 review ("s1"/"b1"): `routes::lsp_install::probe_resolved_tool` needs
 /// to probe `go`/`npm` through the EXACT [`serpiff_lsp::ToolCommand`] it
 /// also spawns the real install with (on Windows, `npm`'s own `node.exe` +
-/// `npm-cli.js` indirection — a bare `Command::new("npm")` doesn't work at
+/// `npm-cli.js` indirection, or its Issue #1667 fallback to `npm.cmd`'s own
+/// full path — a bare `Command::new("npm")` doesn't work at
 /// all there, see that module's own doc), which [`probe`]'s `cmd: &str`
 /// signature can't express. `label` is used only for the log lines below
 /// (`cmd` there was both the thing spawned and the thing logged; here
-/// they're allowed to differ — `probe_tool` passes the resolved
+/// they're allowed to differ — `probe_resolved_tool` passes the resolved
 /// [`serpiff_lsp::ToolCommand::program`]'s own display string).
 ///
 /// Returns the [`ProbeResult`] plus the exit code when the probe exited

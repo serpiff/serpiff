@@ -73,7 +73,7 @@ export const WithReviewChipNew: Story = { args: { terminal: true, reviewChip: ch
 export const ReviewChipWithoutTerminal: Story = { args: { reviewChip: chip(3, 1) }, parameters: usageNormal };
 
 const keepAwakeSeed = (on: boolean) => ({
-  queryData: [...usageNormal.queryData, [keys.keepAwake(), { on }]] as const,
+  queryData: [...usageNormal.queryData, [keys.features(), { keep_awake: true }], [keys.keepAwake(), { on }]] as const,
 });
 /** Keep-awake (§86) off: the cup in the footer's right end, even with no worktree open (no terminal button) and no chip. */
 export const KeepAwakeOff: Story = { parameters: keepAwakeSeed(false) };

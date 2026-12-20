@@ -8,8 +8,8 @@
 #   2. `git archive`s the commit minus the paths in public/exclude.txt into --out;
 #   3. checks the site output (--site-repo, made by web/scripts/build-site.mjs):
 #      exactly the six known files, nothing else, no blank marker;
-#   4. overlays the site output (README*, CHANGELOG*, issue forms), the public
-#      workflows (public/.github/workflows/) and .claude-plugin/marketplace.json;
+#   4. overlays the site output (README*, CHANGELOG*, issue forms) and the
+#      public workflows (public/.github/workflows/);
 #   5. prints a summary.
 # With --push <branch> it then clones serpiff/serpiff main, replaces its tree with
 # the export, commits, force-pushes <branch> and opens a pull request. Without
@@ -184,9 +184,6 @@ if git cat-file -e "$sha:public/.github/workflows" 2> /dev/null; then
     put "$scratch/wf/public/.github/workflows/$f" ".github/workflows/$f"
   done < <(cd "$scratch/wf/public/.github/workflows" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)
 fi
-
-git show "$sha:integrations/marketplace.json" > "$scratch/marketplace.json"
-put "$scratch/marketplace.json" .claude-plugin/marketplace.json
 
 # Nothing private by name anywhere, and no editor / OS litter.
 bad=$(find "$out" \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name .claude -o -name .DS_Store -o -name '._*' \))

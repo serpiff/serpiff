@@ -1687,16 +1687,16 @@ describe('DevelopScreen clone branch switched under the chosen row (Issue #1512)
   it('hides the badge when the clone switches, looks the PR up once on the new branch, and shows the new PR', async () => {
     await mount();
     await click('/r');
-    await settle();
+    // The mutation's success handler (setQueryData → re-render) can take more than one settle() turn
+    // to land, so wait for the badge itself rather than a fixed number of turns.
+    await vi.waitFor(() => expect(badge()).toBe('#41 Clone PR (Open)'));
     expect(lookups()).toBe(1);
-    expect(badge()).toBe('#41 Clone PR (Open)');
     cloneBranch = 'noi/y';
     await act(async () => {
       await client.invalidateQueries({ queryKey: ['repos'] });
     });
-    await settle();
+    await vi.waitFor(() => expect(badge()).toBe('#42 Y PR (Open)'));
     expect(lookups()).toBe(2);
-    expect(badge()).toBe('#42 Y PR (Open)');
     // Nothing more once it matches.
     await act(async () => {
       await client.invalidateQueries({ queryKey: ['repos'] });
@@ -2700,11 +2700,12 @@ describe('DevelopScreen: a worktree being made (docs/design.md §59 「作成を
     useAppStore.setState({ developSessionId: 1 });
     await mount();
     await create();
-    await act(async () => {
+    act(() => {
       fail(new ApiError(409, 'path already exists', undefined, undefined, undefined, undefined, 'path_exists', undefined, '~/d/serpiff/noi-brand-new'));
-      await new Promise((r) => setTimeout(r, 20));
     });
-    expect(placeholder()).toBeNull();
+    // The mutation's onError (toast, clearing the placeholder) can take more than one tick to land,
+    // so wait for the placeholder itself rather than a fixed sleep.
+    await vi.waitFor(() => expect(placeholder()).toBeNull());
     expect(toasts()[0].text).toBe("Couldn't create noi-brand-new: ~/d/serpiff/noi-brand-new already exists.");
     expect(chat()).toBeNull();
     expect(useAppStore.getState().developSessionId).toBeNull();

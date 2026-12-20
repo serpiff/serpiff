@@ -10,7 +10,7 @@ GitHubのPull Requestをローカルで効率的にレビューするための�
 - ダウンロードと使い方: <https://serpiff.com>
 - 配布物: [Releases](https://github.com/serpiff/serpiff/releases/latest)
 
-このリポジトリには、リリースしたバージョンごとのserpiffのソースコードを置いています。開発は別のリポジトリで行っており、ここの履歴はバージョンごとに1コミットです。配布物（Releases）、Claude Codeのmod（`integrations/claude-code/`）、Chrome拡張（`integrations/chrome/`）もここから公開しています。
+このリポジトリには、リリースしたバージョンごとのserpiffのソースコードを置いています。開発は別のリポジトリで行っており、ここの履歴はバージョンごとに1コミットです。配布物（Releases）とChrome拡張（`integrations/chrome/`）もここから公開しています。Claude Codeのmodのソースは`integrations/claude-code/`にあり、modそのものは[serpiff/claude-plugin](https://github.com/serpiff/claude-plugin)から公開しています。
 
 ## インストール
 
@@ -159,13 +159,13 @@ C / C++には`compile_commands.json`（CMake、Meson、Bearなどで作れます
 
 ## Claude Codeのmod
 
-Claude Codeのターミナルのセッションで`/serpiff`を実行すると、ワークツリーやPull Requestをserpiffで開けます。プロンプトのフッターには、セッションのワークツリーのレビューがどこまで進んだかをViewedの数で表示します。進み具合の表示にはserpiff 0.1.3以降が必要です。Claude Codeで次のコマンドを実行して入れます。
+Claude Codeのセッションで`/serpiff`を実行すると、ワークツリーやPull RequestのserpiffのReviewをブラウザで開けます。`/serpiff`にはserpiff 0.5.6以降が必要です。プロンプトのフッターには、セッションのワークツリーのレビューがどこまで進んだかをViewedの数で表示します。進み具合の表示にはserpiff 0.1.3以降が必要です。Claude Codeで次のコマンドを実行して入れます。
 
 ```
-/plugin install serpiff --marketplace serpiff/serpiff
+/plugin install serpiff --marketplace serpiff/claude-plugin
 ```
 
-marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選びます。詳しくは[`integrations/claude-code/README-ja.md`](https://github.com/serpiff/serpiff/blob/main/integrations/claude-code/README-ja.md)をご覧ください。
+marketplaceを追加するか聞かれたら`y`と答え、入れる範囲を選びます。詳しくは[serpiff/claude-pluginのREADME](https://github.com/serpiff/claude-plugin/blob/main/README-ja.md)をご覧ください。
 
 ## Chrome拡張
 

@@ -19,7 +19,7 @@ import styles from './FeedbackButton.module.css';
  * The "send feedback" button (Issue #1476, docs/design.md §13 「レールと 1 区画ずつの表示」): at the bottom of the
  * Review screen's left rail, above the phone button, and at the bottom left of Develop's worktree list, to the left of
  * the phone button (Develop has no left rail). Not a panel: no `aria-pressed`, no open mark. It opens a two-row menu to its right (「不具合を報告」 /
- * 「機能をリクエスト」); a row opens GitHub's issue form in the browser with the version, the macOS version and how serpiff
+ * 「機能をリクエスト」); a row opens GitHub's issue form in the browser with the version, the OS version and how serpiff
  * was launched filled in (`feedbackUrl`, `GET /api/about`), nothing else. Not offered from outside or on the narrow screen
  * (`useCan('feedback')`). The button works while the versions are unknown: the fields are then left empty.
  *

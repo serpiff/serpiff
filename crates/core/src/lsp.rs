@@ -3692,7 +3692,7 @@ mod tests {
         let repo = tmp.path().join("repo");
         let worktree = tmp.path().join("worktree");
         std::fs::create_dir_all(&worktree).unwrap();
-        let origin_local = repo.join("local/lib/perl5");
+        let origin_local = repo.join("local").join("lib").join("perl5");
         std::fs::create_dir_all(&origin_local).unwrap();
         let user = tmp.path().join("user-lib");
         let current = join(&[Path::new("lib"), &user]);
@@ -3740,7 +3740,7 @@ mod tests {
         );
         assert_eq!(perl5lib_value(&worktree, None, None, None), None);
         // The worktree has its own local/lib/perl5: nothing is added.
-        std::fs::create_dir_all(worktree.join("local/lib/perl5")).unwrap();
+        std::fs::create_dir_all(worktree.join("local").join("lib").join("perl5")).unwrap();
         assert_eq!(
             perl5lib_value(&worktree, Some(&repo), Some(&current), None),
             Some(join(&[&user]))
@@ -3762,7 +3762,7 @@ mod tests {
         let repo = tmp.path().join("repo");
         let worktree = tmp.path().join("worktree");
         std::fs::create_dir_all(&worktree).unwrap();
-        let origin_local = repo.join("local/lib/perl5");
+        let origin_local = repo.join("local").join("lib").join("perl5");
         std::fs::create_dir_all(&origin_local).unwrap();
         let user = tmp.path().join("user-lib");
         let perllib = tmp.path().join("perllib");
@@ -6182,7 +6182,7 @@ while True:
             .position(|arg| arg == "-data")
             .map(|i| config.args[i + 1].clone())
             .expect("-data");
-        assert!(data.ends_with("/7-commit"), "{data}");
+        assert!(Path::new(&data).ends_with("7-commit"), "{data}");
     }
 
     #[test]

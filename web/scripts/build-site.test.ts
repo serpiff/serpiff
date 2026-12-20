@@ -20,7 +20,7 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 function walk(dir: string, base = dir): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name);
-    return e.isDirectory() ? walk(full, base) : [path.relative(base, full)];
+    return e.isDirectory() ? walk(full, base) : [path.relative(base, full).split(path.sep).join('/')];
   });
 }
 
@@ -199,7 +199,7 @@ describe('README images', () => {
     expect(names).toHaveLength(20);
     expect(fs.readdirSync(path.join(siteDir, 'img')).sort()).toEqual(['readme']);
     expect(fs.readdirSync(path.join(siteDir, 'img', 'readme')).sort()).toEqual(names);
-    expect(walk(siteDir).filter((f) => /\.(gif|png)$/.test(f) && !f.startsWith(`img${path.sep}readme`))).toEqual(['favicon.png', 'icon.png', 'og.png']);
+    expect(walk(siteDir).filter((f) => /\.(gif|png)$/.test(f) && !f.startsWith('img/readme'))).toEqual(['favicon.png', 'icon.png', 'og.png']);
   });
 
   it('are exactly the ones both READMEs (English and Japanese) refer to by absolute URL', () => {
@@ -217,7 +217,11 @@ describe('README images', () => {
     const [en, ja] = readmes().map((r: { text: string }) => r.text);
     expect(en).toContain('English | [日本語](https://github.com/serpiff/serpiff/blob/main/README-ja.md)');
     expect(ja).toContain('[English](https://github.com/serpiff/serpiff/blob/main/README.md) | 日本語');
-    for (const dir of ['claude-code', 'chrome']) {
+    // The Claude Code mod is published from its own repository (design.md §35).
+    expect(en).toContain('https://github.com/serpiff/claude-plugin/blob/main/README.md)');
+    expect(ja).toContain('https://github.com/serpiff/claude-plugin/blob/main/README-ja.md)');
+    expect(ja).not.toContain('/claude-plugin/blob/main/README.md');
+    for (const dir of ['chrome']) {
       expect(en).toContain(`https://github.com/serpiff/serpiff/blob/main/integrations/${dir}/README.md)`);
       expect(ja).toContain(`https://github.com/serpiff/serpiff/blob/main/integrations/${dir}/README-ja.md)`);
       expect(ja).not.toContain(`/integrations/${dir}/README.md`);
@@ -491,7 +495,7 @@ describe('languages (Japanese and English pages)', () => {
     ];
     expect(hreflangs(ja())).toEqual(want);
     expect(hreflangs(en())).toEqual(want);
-    for (const rel of walk(siteDir).filter((f) => f.endsWith('.html') && f !== 'index.html' && f !== path.join('en', 'index.html'))) {
+    for (const rel of walk(siteDir).filter((f) => f.endsWith('.html') && f !== 'index.html' && f !== 'en/index.html')) {
       expect(read(rel), rel).not.toContain('hreflang="ja"');
       expect(read(rel), rel).not.toContain('rel="alternate"');
     }
@@ -500,7 +504,7 @@ describe('languages (Japanese and English pages)', () => {
   it('links to the other language from the header of every page', () => {
     expect(ja()).toContain('<a class="lang-link" href="/en/" lang="en" hreflang="en">English</a>');
     expect(en()).toContain('<a class="lang-link" href="/" lang="ja" hreflang="ja">日本語</a>');
-    for (const rel of walk(siteDir).filter((f) => f.endsWith('.html') && f !== path.join('en', 'index.html'))) {
+    for (const rel of walk(siteDir).filter((f) => f.endsWith('.html') && f !== 'en/index.html')) {
       expect(read(rel), rel).toContain('<a class="lang-link" href="/en/" lang="en" hreflang="en">English</a>');
     }
     expect(en()).toContain('<a class="brand" href="/en/">');

@@ -1,9 +1,14 @@
 {
   "name": "serpiff",
-  "version": "0.3.0",
+  "version": "0.1.1",
   "description": "Use serpiff, a local code review tool, from Claude Code sessions.",
   "author": { "name": "serpiff", "url": "https://serpiff.com" },
   "license": "MIT",
   "homepage": "https://serpiff.com",
-  "repository": "https://github.com/serpiff/serpiff"
+  "repository": "https://github.com/serpiff/claude-plugin",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/serpiff/claude-plugin/blob/main/README.md",
+  "supportUrl": "https://github.com/serpiff/serpiff/issues",
+  "privacyPolicyUrl": "https://serpiff.com/legal/privacy",
+  "network": { "hosts": ["127.0.0.1"] }
 }

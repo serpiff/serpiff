@@ -10,6 +10,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SETUP_OK, withDotnetRuntimeMissing, withLanguage } from '../../../.storybook/fixtures';
+import { useRecheckLanguageServers, useSetup } from '../../api/queries';
 import type { LspInstallPlan, SetupInfo } from '../../api/types';
 import { useAppStore } from '../../store';
 import { LanguageServerList } from './LanguageServerList';
@@ -33,6 +34,7 @@ const apiGet = vi.fn<(path: string) => Promise<unknown>>();
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
   apiGet: (path: string) => apiGet(path),
+  apiPost: async () => undefined,
 }));
 
 const openExternal = vi.fn<(href: string, isApp: boolean) => void>();
@@ -68,6 +70,11 @@ async function mount(info: SetupInfo) {
     root.render(createElement(QueryClientProvider, { client: qc }, createElement(LanguageServerList, { info })));
   });
   await settle();
+}
+
+async function mountEn(info: SetupInfo) {
+  useAppStore.setState({ language: 'en' });
+  await mount(info);
 }
 
 beforeEach(() => {
@@ -411,9 +418,11 @@ describe('LanguageServerList', () => {
     expect(item('TypeScript').textContent).not.toContain('tsc.exe');
   });
 
-  it('says Node.js is needed when the TypeScript install command is shown instead of Install…', async () => {
+  it('keeps the bare command and Node.js is needed when the TypeScript install plan could not be fetched', async () => {
+    apiGet.mockRejectedValue(new Error('down'));
     await mount(withLanguage(SETUP_OK, 'typescript', 'missing'));
     expect(item('TypeScript').querySelector('button')).toBeNull();
+    expect(item('TypeScript').querySelector('a')).toBeNull();
     expect(item('TypeScript').textContent).toContain('npm install -g typescript' + 'を実行してください（Node.jsが必要です）');
     expect(item('Rust').textContent).not.toContain('Node.js');
   });
@@ -430,20 +439,207 @@ describe('LanguageServerList', () => {
     expect(again.getAttribute('title')).toBe('[lsp] enabled = false in config.toml');
   });
 
-  it('says Node.js is required in a sentence of its own in English', async () => {
-    useAppStore.setState({ language: 'en' });
-    const qc = new QueryClient();
-    await act(async () => {
-      root.render(
-        createElement(
-          QueryClientProvider,
-          { client: qc },
-          createElement(LanguageServerList, { info: withLanguage(SETUP_OK, 'typescript', 'missing') }),
-        ),
-      );
-    });
-    await settle();
+  it('says Node.js is required in a sentence of its own in English when the plan could not be fetched', async () => {
+    apiGet.mockRejectedValue(new Error('down'));
+    await mountEn(withLanguage(SETUP_OK, 'typescript', 'missing'));
     expect(item('TypeScript').textContent).toContain('Run npm install -g typescript in a terminal. Node.js is required.');
+  });
+
+  describe('the install tool is not on PATH (Issue #1656)', () => {
+    const NO_TOOL = (command: string) => ({ command, tool: null, target_dir: null });
+    const CASES = [
+      { id: 'go', name: 'Go', tool: 'go', cmd: 'go install golang.org/x/tools/gopls@latest', ja: 'Go', en: 'Go', url: 'https://go.dev/doc/install' },
+      { id: 'typescript', name: 'TypeScript', tool: 'npm', cmd: 'npm i -g typescript', ja: 'Node.js', en: 'Node.js', url: 'https://nodejs.org/en/download' },
+      { id: 'rust', name: 'Rust', tool: 'rustup', cmd: 'rustup component add rust-analyzer', ja: 'rustup', en: 'rustup', url: 'https://rustup.rs' },
+      { id: 'csharp', name: 'C#', tool: 'dotnet', cmd: 'dotnet tool install --global roslyn-language-server --prerelease', ja: '.NET SDK 10以降', en: '.NET SDK 10 or later', url: 'https://dotnet.microsoft.com/download' },
+      { id: 'python', name: 'Python', tool: 'uv', cmd: 'uv tool install ty@latest', ja: 'uv', en: 'uv', url: 'https://docs.astral.sh/uv/getting-started/installation/' },
+      { id: 'perl', name: 'Perl', tool: 'cargo', cmd: 'cargo install --locked perl-lsp', ja: 'cargoを含むRust', en: 'Rust with cargo', url: 'https://rustup.rs' },
+    ];
+    // The row as the server reports it (`install_command` from `LspLanguage::install_command`; `SETUP_OK` has older words, and no Perl).
+    const missingRow = (c: (typeof CASES)[number], state: 'missing' | 'too_old' = 'missing', version: string | null = null): SetupInfo => {
+      const base = SETUP_OK.languages[c.id] ?? { ...SETUP_OK.languages.go!, name: c.name, server: 'perl-lsp' };
+      return { ...SETUP_OK, languages: { ...SETUP_OK.languages, [c.id]: { ...base, install_command: c.cmd, state, version, missing_reason: null } } };
+    };
+    beforeEach(() => {
+      apiGet.mockImplementation(async (path) => {
+        const c = CASES.find((k) => path === `/api/lsp/${k.id}/install-plan`);
+        if (c) return NO_TOOL(c.cmd);
+        throw new Error(`unexpected GET ${path}`);
+      });
+    });
+
+    it('offers Install… and no PATH guidance for a tool found on PATH whose version check failed (Issue #1662)', async () => {
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/lsp/go/install-plan') {
+          return { command: CASES[0]!.cmd, tool: { name: 'go', path: '/opt/homebrew/bin/go', version: null }, target_dir: null };
+        }
+        throw new Error(`unexpected GET ${path}`);
+      });
+      await mount(missingRow(CASES[0]!));
+      const row = item('Go');
+      expect(row.querySelector('button')!.textContent).toBe('インストール…');
+      expect(row.textContent).not.toContain('PATHに見つかりません');
+    });
+
+    it.each(CASES)('$name: names $tool, what to install and the page, in Japanese', async (c) => {
+      await mount(missingRow(c));
+      const row = item(c.name);
+      expect(row.querySelector('button')).toBeNull();
+      const link = row.querySelector('a')!;
+      expect(link.getAttribute('href')).toBe(c.url);
+      expect(link.getAttribute('aria-label')).toBe(`${c.ja}の入れ方（外部サイト）`);
+      expect(link.textContent).toContain('入れ方');
+      expect(row.textContent).toContain(`${c.tool}がPATHに見つかりません。${c.ja}を入れてから、ターミナルで${c.cmd}を実行してください`);
+      expect([...row.querySelectorAll('code')].map((e) => e.textContent)).toEqual([c.tool, c.cmd]);
+      expect(row.textContent).not.toContain('（Node.jsが必要です）');
+      await click(link);
+      expect(openExternal).toHaveBeenCalledWith(link.href, false);
+    });
+
+    it.each(CASES)('$name: says it in English', async (c) => {
+      await mountEn(missingRow(c));
+      const row = item(c.name);
+      expect(row.querySelector('a')!.getAttribute('aria-label')).toBe(`How to install ${c.en} (external site)`);
+      expect(row.querySelector('a')!.textContent).toContain('How to install');
+      expect(row.textContent).toContain(`${c.tool} was not found on PATH. Install ${c.en}, then run ${c.cmd} in a terminal.`);
+      expect(row.textContent).not.toContain('Node.js is required.');
+    });
+
+    it('also says it for a too_old server, beside 古い版', async () => {
+      await mount(withLanguage(SETUP_OK, 'python', 'too_old', '0.0.0'));
+      const row = item('Python');
+      expect(row.textContent).toContain('古い版（0.0.0）');
+      expect(row.querySelector('a')!.getAttribute('href')).toBe('https://docs.astral.sh/uv/getting-started/installation/');
+      expect(row.textContent).toContain('uvがPATHに見つかりません。uvを入れてから');
+    });
+
+    it('does not say it while the plan is on its way, nor when a tool is there (Install… instead)', async () => {
+      apiGet.mockImplementation(() => new Promise(() => {}));
+      await mount(withLanguage(SETUP_OK, 'python', 'missing'));
+      expect(item('Python').querySelector('a')).toBeNull();
+      expect(item('Python').textContent).not.toContain('PATH');
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/lsp/python/install-plan') return { command: 'uv tool install ty@latest', tool: { name: 'uv', path: '/usr/bin/uv', version: '0.5.0' }, target_dir: null };
+        throw new Error(`unexpected GET ${path}`);
+      });
+      await mount(withLanguage(SETUP_OK, 'python', 'missing'));
+      expect(item('Python').querySelector('button')!.textContent).toBe('インストール…');
+      expect(item('Python').querySelector('a')).toBeNull();
+      expect(item('Python').textContent).not.toContain('PATH');
+    });
+
+    it('turns into Install… after Re-check once the tool is on PATH, through the real useRecheckLanguageServers', async () => {
+      const info = withLanguage(SETUP_OK, 'python', 'missing');
+      let toolThere = false;
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/api/setup') return info;
+        if (path === '/api/lsp/python/install-plan') {
+          return { command: 'uv tool install ty@latest', tool: toolThere ? { name: 'uv', path: '/usr/bin/uv', version: '0.5.0' } : null, target_dir: null };
+        }
+        throw new Error(`unexpected GET ${path}`);
+      });
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      function Harness() {
+        useSetup();
+        const recheck = useRecheckLanguageServers();
+        return createElement(
+          'div',
+          null,
+          createElement('button', { id: 'recheck', onClick: () => void recheck() }, 'recheck'),
+          createElement(LanguageServerList, { info }),
+        );
+      }
+      await act(async () => {
+        root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness)));
+      });
+      await settle();
+      expect(item('Python').querySelector('a')).not.toBeNull();
+      expect(item('Python').querySelector('button')).toBeNull();
+      toolThere = true;
+      await click(container.querySelector('#recheck')!);
+      await settle();
+      expect(item('Python').querySelector('button')!.textContent).toBe('インストール…');
+      expect(item('Python').querySelector('a')).toBeNull();
+      expect(item('Python').textContent).not.toContain('PATH');
+    });
+
+    describe('a Re-check that fails', () => {
+      const info = withLanguage(SETUP_OK, 'python', 'missing');
+      async function mountWithRecheck(qc: QueryClient) {
+        function Harness() {
+          useSetup();
+          const recheck = useRecheckLanguageServers();
+          return createElement(
+            'div',
+            null,
+            createElement('button', { id: 'recheck', onClick: () => void recheck() }, 'recheck'),
+            createElement(LanguageServerList, { info }),
+          );
+        }
+        await act(async () => {
+          root.render(createElement(QueryClientProvider, { client: qc }, createElement(Harness)));
+        });
+        await settle();
+        expect(item('Python').querySelector('a')).not.toBeNull();
+      }
+      const stillGuided = () => {
+        expect(item('Python').querySelector('a')).not.toBeNull();
+        expect(item('Python').textContent).toContain('uvがPATHに見つかりません');
+        expect(item('Python').querySelector('button')).toBeNull();
+      };
+
+      it('keeps the guidance when the install plan cannot be fetched again', async () => {
+        let planFails = false;
+        apiGet.mockImplementation(async (path) => {
+          if (path === '/api/setup') return info;
+          if (path === '/api/lsp/python/install-plan') {
+            if (planFails) throw new Error('down');
+            return NO_TOOL('uv tool install ty@latest');
+          }
+          throw new Error(`unexpected GET ${path}`);
+        });
+        await mountWithRecheck(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+        planFails = true;
+        await click(container.querySelector('#recheck')!);
+        await settle();
+        stillGuided();
+      });
+
+      it('keeps the guidance when setup cannot be fetched again', async () => {
+        let setupFails = false;
+        apiGet.mockImplementation(async (path) => {
+          if (path === '/api/setup') {
+            if (setupFails) throw new Error('down');
+            return info;
+          }
+          if (path === '/api/lsp/python/install-plan') return NO_TOOL('uv tool install ty@latest');
+          throw new Error(`unexpected GET ${path}`);
+        });
+        await mountWithRecheck(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+        setupFails = true;
+        await click(container.querySelector('#recheck')!);
+        await settle();
+        stillGuided();
+      });
+    });
+
+    it('shows neither the link nor the sentence while the install step is on', async () => {
+      await mount(withLanguage(SETUP_OK, 'python', 'missing'));
+      expect(item('Python').querySelector('a')).not.toBeNull();
+      await act(async () => useAppStore.getState().setLspInstallState('python', { status: 'confirm' }));
+      expect(item('Python').querySelector('a')).toBeNull();
+      expect(item('Python').textContent).not.toContain('PATHに見つかりません');
+    });
+
+    it('leaves the C# row that needs the .NET runtime as it was, and a language serpiff cannot install (Kotlin)', async () => {
+      await mount(withLanguage(withDotnetRuntimeMissing(SETUP_OK), 'kotlin', 'missing'));
+      expect(item('C#').textContent).toContain('.NET 10が必要');
+      expect(item('C#').textContent).not.toContain('PATHに見つかりません');
+      expect(item('C#').querySelector('a')!.getAttribute('aria-label')).toBe('.NET SDKの入れ方（外部サイト）');
+      expect(item('Kotlin').textContent).not.toContain('PATHに見つかりません');
+    });
   });
 
   it('says 無効 for a disabled language and 古い版 for one that is too old', async () => {

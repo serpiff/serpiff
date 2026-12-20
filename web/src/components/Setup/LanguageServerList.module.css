@@ -81,7 +81,8 @@
 }
 
 /* Issue #1033: `✓ v0.23.0  → v0.24.0 available  [Update…]`; wraps in a narrow column instead of squeezing the name. */
-.updateGroup {
+.updateGroup,
+.stateGroup {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

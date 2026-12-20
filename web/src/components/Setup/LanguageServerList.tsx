@@ -14,7 +14,7 @@ import type { SetupInfo } from '../../api/types';
 import { externalLinkClickHandlers } from '../../lib/externalLinkClick';
 import { KOTLIN_LSP_RELEASES_URL, KOTLIN_LSP_UPDATE_COMMANDS } from '../../lib/headerNoticeTitles';
 import { isMac } from '../../lib/platform';
-import { DOTNET_DOWNLOAD_URL, effectiveLspInstallState, installPageLink, installStateOnly } from '../../lib/lspSetupNotice';
+import { DOTNET_DOWNLOAD_URL, effectiveLspInstallState, installCommandTool, installPageLink, installStateOnly, installTarget } from '../../lib/lspSetupNotice';
 import { configuredAbsoluteCommand, runLspInstall, runLspUpdate } from '../../lib/lspInstall';
 import type { LspInstallUiState } from '../../lib/lspInstall';
 import { useRefocusOnError } from '../../lib/useRefocusOnError';
@@ -82,7 +82,6 @@ function Item({ row }: { row: LanguageServerRow }) {
     else void runLspInstall(qc, row.id);
   }
   const canInstall = row.installSupported && !needsDotnet && plan.data?.tool != null;
-  // `installSupported` but `cargo`, `uv`… is not on PATH (or the probe failed): the command to run oneself.
   // What serpiff cannot install for the reader: the server's `install_command` is a page to open
   // (Windows, Linux) or a command to run (`brew…`, `xcode-select --install` on macOS).
   const page = needsDotnet
@@ -90,7 +89,15 @@ function Item({ row }: { row: LanguageServerRow }) {
     : missing && !row.installSupported
       ? installPageLink(row.installCommand)
       : null;
-  const showCommand = missing && !needsDotnet && page === null && (row.installSupported ? !plan.isPending && !canInstall : true);
+  // Issue #1656 (docs/design.md §18): the plan answered and there is no tool: say which tool, what to install
+  // and where to read how. A plan that failed with no answer before it cannot say that (a failed refetch keeps
+  // the last answer, so the guidance stays), so that case keeps the bare command (`showCommand`).
+  const noTool = missing && row.installSupported && !needsDotnet && plan.data !== undefined && plan.data.tool === null;
+  const noToolName = noTool ? installCommandTool(row.installCommand) : '';
+  const noToolTarget = noTool ? installTarget(noToolName, t) : null;
+  // The command to run oneself: for a language serpiff cannot install, or one it can when the plan could not be
+  // fetched (a plan with no tool is `noTool`'s).
+  const showCommand = missing && !needsDotnet && page === null && !noTool && (row.installSupported ? !plan.isPending && !canInstall : true);
 
   // While an install is on, the step below tells the state and the right side stays empty.
   let status: ReactNode = null;
@@ -149,11 +156,12 @@ function Item({ row }: { row: LanguageServerRow }) {
       </span>
     );
   } else {
-    status = (
+    const hasState = row.state === 'too_old' || needsDotnet;
+    const showInstall = row.installSupported && !needsDotnet && (canInstall || plan.isPending);
+    const hasAction = showInstall || noToolTarget?.url != null || page !== null;
+    const action = (
       <>
-        {row.state === 'too_old' && <span className={styles.old}>{labels.outdated(row.version)}</span>}
-        {needsDotnet && <span className={styles.old}>{labels.dotnetNeeded}</span>}
-        {row.installSupported && !needsDotnet && (canInstall || plan.isPending) && (
+        {showInstall && (
           <Button
             variant="primary"
             size="sm"
@@ -165,6 +173,16 @@ function Item({ row }: { row: LanguageServerRow }) {
             {labels.install}
           </Button>
         )}
+        {noToolTarget?.url != null && (
+          <a
+            href={noToolTarget.url}
+            className={styles.link}
+            aria-label={labels.howToAria(noToolTarget.name)}
+            {...externalLinkClickHandlers(noToolTarget.url)}
+          >
+            {labels.howTo} <ExternalLinkIcon size={12} />
+          </a>
+        )}
         {page !== null && (
           <a
             href={page.url}
@@ -175,6 +193,25 @@ function Item({ row }: { row: LanguageServerRow }) {
             {labels.howTo} <ExternalLinkIcon size={12} />
           </a>
         )}
+      </>
+    );
+    const state = (
+      <>
+        {row.state === 'too_old' && <span className={styles.old}>{labels.outdated(row.version)}</span>}
+        {needsDotnet && <span className={styles.old}>{labels.dotnetNeeded}</span>}
+      </>
+    );
+    // A state beside an action (Outdated + How to install, .NET needed + How to install) wraps inside the right
+    // side, like `updateGroup`, instead of squeezing the name in a narrow column (Issue #1656).
+    status = hasState && hasAction ? (
+      <div className={styles.stateGroup}>
+        {state}
+        {action}
+      </div>
+    ) : (
+      <>
+        {state}
+        {action}
       </>
     );
   }
@@ -197,6 +234,16 @@ function Item({ row }: { row: LanguageServerRow }) {
             <code>{row.installCommand}</code>
             {labels.commandAfter}
             {row.id === 'typescript' && labels.nodeRequired}
+          </span>
+        </div>
+      )}
+      {noTool && noToolTarget !== null && installState === undefined && (
+        <div className={styles.below}>
+          <span className={styles.hint}>
+            <code>{noToolName}</code>
+            {labels.noToolMid(noToolTarget.name)}
+            <code>{row.installCommand}</code>
+            {labels.commandAfter}
           </span>
         </div>
       )}

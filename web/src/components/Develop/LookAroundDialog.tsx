@@ -20,6 +20,7 @@ import {
   lookSaveErrorText,
 } from '../../lib/botLookAround';
 import { isConversationSubmitKeydown } from '../../lib/conversation';
+import { modKeyName } from '../../lib/platform';
 import { useAppStore } from '../../store';
 import { Button } from '../Button/Button';
 import { ButtonRow } from '../Button/ButtonRow';
@@ -117,7 +118,7 @@ export function LookAroundDialogView(p: LookAroundDialogViewProps) {
               />
               <div className={botStyles.hintRow}>
                 <span id={`${groupId}-hint`} className={styles.hint}>
-                  {t('lookAround.focusHint')}
+                  {t('lookAround.focusHint', { key: modKeyName })}
                 </span>
                 <span id={`${groupId}-count`} className={over ? botStyles.countOver : botStyles.count}>
                   {showCount ? `${length}/${LOOK_FOCUS_MAX}` : ''}

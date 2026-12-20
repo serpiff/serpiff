@@ -1976,17 +1976,20 @@ mod tests {
             "https://a.test/"
         );
         assert_eq!(denial_of("Task", &Value::Null, folder).target, "");
-        // The folder named through a link, the file by its real path (the folder's real path is tried too).
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
-        std::fs::create_dir(&real).unwrap();
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let real = real.canonicalize().unwrap();
-        assert_eq!(
-            denial_of("Edit", &json!({"file_path": real.join("SOUL.md")}), &link).target,
-            "SOUL.md"
-        );
+        #[cfg(unix)]
+        {
+            // The folder named through a link, the file by its real path (the folder's real path is tried too).
+            let dir = tempfile::tempdir().unwrap();
+            let real = dir.path().join("real");
+            std::fs::create_dir(&real).unwrap();
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            let real = real.canonicalize().unwrap();
+            assert_eq!(
+                denial_of("Edit", &json!({"file_path": real.join("SOUL.md")}), &link).target,
+                "SOUL.md"
+            );
+        }
 
         let bad =
             turn_result(r#"{"type":"result","subtype":"error_during_execution","result":"boom"}"#)

@@ -89,6 +89,18 @@ export const OpenTwoLanguages: Story = {
   },
   play: clickInstall,
 };
+/** Issue #1656: neither `npm` nor `go` is on PATH: each heading gets the sentence naming the tool (no status line, no `Install it, then check again:`). */
+export const OpenTwoLanguagesWithoutTool: Story = {
+  args: { languages: missing(['typescript', 'missing'], ['go', 'missing']) },
+  parameters: {
+    queryData: [
+      [keys.lspInstallPlan('typescript'), NO_TOOL_PLAN],
+      [keys.lspInstallPlan('go'), { command: 'go install golang.org/x/tools/gopls@latest', tool: null, target_dir: null }],
+      [keys.setup(), withLanguage(withLanguage(SETUP_OK, 'typescript', 'missing'), 'go', 'missing')],
+    ],
+  },
+  play: clickInstall,
+};
 /** Swift's server ships with the toolchain: no install command to offer. */
 export const OpenToolchainServer: Story = {
   args: { languages: missing(['swift', 'missing']) },

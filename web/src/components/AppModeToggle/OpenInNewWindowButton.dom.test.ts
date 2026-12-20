@@ -28,7 +28,8 @@ const button = (name: string) => container.querySelector<HTMLButtonElement>(`but
 beforeEach(() => {
   app = true;
   openNewWindow.mockReset();
-  useAppStore.setState({ ...useAppStore.getInitialState() }, true);
+  // The app says it can (macOS); Windows says it cannot, below.
+  useAppStore.setState({ ...useAppStore.getInitialState(), canOpenNewWindow: true }, true);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -61,6 +62,15 @@ describe('Open in New Window button', () => {
     render();
     expect(button('Open Develop in New Window')).toBeNull();
     act(() => useAppStore.getState().setFixedMode(null));
+    expect(button('Open Develop in New Window')).not.toBeNull();
+  });
+
+  it('is not drawn where the app cannot open a second window (Windows, docs/design.md §109)', () => {
+    useAppStore.getState().setCanOpenNewWindow(false);
+    render();
+    expect(button('Open Develop in New Window')).toBeNull();
+    expect(button('Develop mode')).not.toBeNull();
+    act(() => useAppStore.getState().setCanOpenNewWindow(true));
     expect(button('Open Develop in New Window')).not.toBeNull();
   });
 

@@ -31,7 +31,7 @@ use serpiff_core::suggestions::output::one_line;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-use crate::claude_chat::{BOT_ID_ENV, ClaudeChatHub, kill_group};
+use crate::claude_chat::{BOT_ID_ENV, ClaudeChatHub};
 
 /// The first hour (local) the daily tidy-up may run.
 pub const DAILY_HOUR: i8 = 4;
@@ -418,8 +418,9 @@ async fn run_claude(
         .map_err(|e| format!("could not make {}: {e}", base.display()))?;
     // An empty directory of its own, removed when the run is over.
     let workdir = Scratch::new(&base)?;
-    let mut cmd = serpiff_lsp::process::tokio_command(command);
-    cmd.args(bot_tidy::claude_args())
+    let (program, args) = crate::proc_tree::claude_command(command, &bot_tidy::claude_args());
+    let mut cmd = serpiff_lsp::process::tokio_command(program);
+    cmd.args(args)
         .current_dir(workdir.0.as_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -430,10 +431,12 @@ async fn run_claude(
     }
     // The tidy-up has no tools, but it is never given the bot's identity all the same.
     cmd.env_remove(BOT_ID_ENV);
-    #[cfg(unix)]
-    cmd.process_group(0);
-    let mut child = cmd.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
+    let program = cmd.as_std().get_program().to_owned();
+    let (mut child, tree) = crate::proc_tree::Tree::spawn(&mut cmd).map_err(|e| {
+        if let Some(why) = serpiff_lsp::explain_batch_spawn_error(std::path::Path::new(&program), &e)
+        {
+            why
+        } else if e.kind() == std::io::ErrorKind::NotFound {
             format!(
                 "claude not found: `{command}` is not on PATH (set [suggestions].command in config.toml)"
             )
@@ -441,7 +444,6 @@ async fn run_claude(
             format!("failed to start `{command}`: {e}")
         }
     })?;
-    let pid = child.id();
     let mut stdin = child.stdin.take().expect("stdin was piped");
     let text = input.to_string();
     // From its own task: a child that prints before it has read everything must not deadlock us.
@@ -453,9 +455,7 @@ async fn run_claude(
     let output = tokio::select! {
         _ = guard.token.cancelled() => {
             writer.abort();
-            if let Some(pid) = pid {
-                kill_group(pid);
-            }
+            tree.kill();
             return Ok(None);
         }
         waited = tokio::time::timeout(timeout, child.wait_with_output()) => match waited {
@@ -463,9 +463,7 @@ async fn run_claude(
             Ok(Err(e)) => return Err(format!("failed to read from claude: {e}")),
             Err(_) => {
                 writer.abort();
-                if let Some(pid) = pid {
-                    kill_group(pid);
-                }
+                tree.kill();
                 return Err(format!("claude timed out after {}s", timeout.as_secs()));
             }
         },

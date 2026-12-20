@@ -1278,16 +1278,18 @@ async fn the_read_api_says_what_would_happen_for_a_missing_session_too() {
     assert_eq!(plan["upstream"], Value::Null);
     assert_eq!(plan["existing_worktree"], Value::Null);
     assert_eq!(plan["default_name"], json!("feat"));
+    // `~`-abbreviated when the dest sits under the home directory, same as
+    // the production handler (`routes::develop::move_plan`,
+    // `serpiff_core::session::display_path`) — which it does on Windows,
+    // where the temp dir tests run under lives under `%USERPROFILE%`
+    // (unlike macOS's `/var/folders/...`, outside the home).
+    let dest_dir = ctx.root.path().join("develop").join("r");
     assert_eq!(
         plan["dest_dir_display"],
-        json!(
-            ctx.root
-                .path()
-                .join("develop")
-                .join("r")
-                .display()
-                .to_string()
-        )
+        json!(serpiff_core::session::display_path(
+            &dest_dir,
+            std::env::home_dir().as_deref()
+        ))
     );
 }
 
@@ -1335,27 +1337,26 @@ async fn a_branch_in_another_sessions_slot_is_a_branch_in_slot_409() {
     let plan = ctx.plan_of(id).await;
     assert_eq!(plan["refusal"]["code"], json!("branch_in_slot"));
     // The slot's path is a field of its own, so the web does not read the message.
-    assert!(
-        plan["refusal"]["path"]
-            .as_str()
-            .unwrap()
-            .contains(&other_slot.display().to_string())
+    // Compared as real paths: git reports `/` separators and long names on Windows.
+    assert_eq!(
+        serpiff_lsp::canonical_path(Path::new(plan["refusal"]["path"].as_str().unwrap())),
+        serpiff_lsp::canonical_path(&other_slot)
     );
     let (status, body) = ctx.move_to_develop(id, json!({})).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], json!("branch_in_slot"));
-    assert!(
-        body["path"]
-            .as_str()
-            .unwrap()
-            .contains(&other_slot.display().to_string())
+    assert_eq!(
+        serpiff_lsp::canonical_path(Path::new(body["path"].as_str().unwrap())),
+        serpiff_lsp::canonical_path(&other_slot)
     );
     assert!(body["display_path"].is_string());
+    // The message names the slot as the answer's `path` spells it (on Windows that can be the long form of a
+    // short 8.3 temp path, so it is not compared with `other_slot`'s own spelling).
     assert!(
         body["error"]
             .as_str()
             .unwrap()
-            .contains(&other_slot.display().to_string())
+            .contains(body["path"].as_str().unwrap())
     );
     assert!(ctx.has_slot(id));
     assert_eq!(ctx.record(id).worktree_mode, WorktreeMode::Managed);
@@ -1642,7 +1643,13 @@ async fn a_branch_checked_out_in_a_worktree_is_adopted_and_name_and_base_are_ign
     assert_eq!(target["branch"], json!("mine"));
     assert_eq!(
         target["worktree"]["path"],
-        json!(wt.canonicalize().unwrap().display().to_string())
+        json!(
+            wt.canonicalize()
+                .unwrap()
+                .display()
+                .to_string()
+                .trim_start_matches(r"\\?\")
+        )
     );
     assert_eq!(target["worktree"]["session_id"], Value::Null);
     assert_eq!(target["pull_request"], Value::Null);

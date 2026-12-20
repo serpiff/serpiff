@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use reqwest::header::{HeaderMap, HeaderValue};
 
-use super::{MAX_GITHUB_ERROR_MESSAGE_LEN, http_client, truncate};
+use super::{bounded_error_message, http_client};
 use crate::error::Result;
 
 /// How many URLs the ETag cache remembers before it drops the one unused for
@@ -181,10 +181,7 @@ pub(crate) async fn conditional_get(
 
 /// The `Error::Github` message for a non-success response body.
 pub(crate) fn error_message(body: &[u8]) -> String {
-    truncate(
-        String::from_utf8_lossy(body).into_owned(),
-        MAX_GITHUB_ERROR_MESSAGE_LEN,
-    )
+    bounded_error_message(String::from_utf8_lossy(body).into_owned())
 }
 
 // ---------------------------------------------------------------- rate limit
@@ -317,6 +314,7 @@ pub(crate) fn note_response(base_url: &str, status: u16, headers: &HeaderMap, bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::MAX_GITHUB_ERROR_MESSAGE_LEN;
 
     fn hm(pairs: &[(&str, &str)]) -> HeaderMap {
         let mut h = HeaderMap::new();
@@ -327,6 +325,31 @@ mod tests {
             );
         }
         h
+    }
+
+    #[test]
+    fn error_message_drops_the_trailing_newline() {
+        assert_eq!(
+            error_message(b"Service Unavailable\n"),
+            "Service Unavailable"
+        );
+    }
+
+    #[test]
+    fn error_message_keeps_inner_newlines() {
+        assert_eq!(
+            error_message(b"line one\nline two\r\n\n"),
+            "line one\nline two"
+        );
+    }
+
+    #[test]
+    fn error_message_trims_before_truncating() {
+        let body = format!("{}\n", "x".repeat(MAX_GITHUB_ERROR_MESSAGE_LEN));
+        assert_eq!(
+            error_message(body.as_bytes()),
+            "x".repeat(MAX_GITHUB_ERROR_MESSAGE_LEN)
+        );
     }
 
     #[test]

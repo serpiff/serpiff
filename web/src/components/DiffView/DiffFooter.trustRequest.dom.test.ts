@@ -92,6 +92,7 @@ async function mount(mode: Mode = 'trust') {
   qc.setQueryData(keys.commits(SESSION_ID), COMMITS_BRANCHES);
   qc.setQueryData(keys.commits(SESSION_ID + 1), COMMITS_BRANCHES);
   qc.setQueryData(keys.settings(), SETTINGS);
+  qc.setQueryData(keys.features(), { keep_awake: true });
   await act(async () => {
     root.render(tree(mode));
   });
@@ -268,6 +269,7 @@ describe('DiffFooter layout (docs/design.md §38)', () => {
   it('has nothing on the left and ☕, the terminal toggle, ✦ and ⚠ on the right', async () => {
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(keys.sessions(), SESSIONS_QUIET);
+    qc.setQueryData(keys.features(), { keep_awake: true });
     await act(async () => {
       root.render(
         createElement(QueryClientProvider, { client: qc }, createElement(Harness, { mode: 'other' })),

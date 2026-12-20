@@ -638,29 +638,53 @@ fn random_worktree_name() -> String {
 }
 
 /// Canonicalizes `path` for later comparison against a path `git worktree`
-/// itself recorded — a no-op on Windows (review "b2"). The macOS symlink
-/// issue this exists for in the first place (a `TMPDIR`-derived path
-/// commonly being `/var/...` → `/private/var/...`) has no Windows
-/// equivalent that matters here, and `std::fs::canonicalize` on Windows
-/// instead returns a `\\?\`-prefixed extended-length path that (a) `git`
-/// may not even accept as an argument to `worktree add` and (b) would
-/// never match `git`'s own un-prefixed recorded path anyway (see
-/// [`Repo::remove_worktree_registrations_under`]'s `starts_with`
-/// comparison) — canonicalizing on Windows would trade a mismatch that
-/// doesn't happen there for one that would. Falls back to `path` unchanged
-/// on a canonicalize failure too (the directory not existing yet, say).
+/// itself recorded. On Unix this resolves symlinks (a `TMPDIR`-derived path
+/// commonly being `/var/...` → `/private/var/...` on macOS); falls back to
+/// `path` unchanged when it cannot be canonicalized (the directory not
+/// existing yet, say).
+///
+/// On Windows the path is resolved too, so a short `RUNNER~1` form of a
+/// directory (what `%TEMP%` may hold) compares equal to the long name git
+/// records. `std::fs::canonicalize` there returns a `\\?\`-prefixed path,
+/// which git does not print and `starts_with` would never match, so the prefix
+/// is dropped again. A path that does not exist yet is resolved through its
+/// nearest existing ancestor.
 pub(crate) fn canonicalize_for_worktree_compare(path: &Path) -> PathBuf {
     if cfg!(windows) {
-        return path.to_path_buf();
+        return canonicalize_plain_windows(path);
     }
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// [`canonicalize_for_worktree_compare`] on Windows (a plain function, so it is
+/// compiled on every OS). `dunce` drops the `\\?\` prefix only when that is
+/// safe (a `\\?\UNC\` path becomes `\\server\share`; a reserved name or a
+/// path that is too long keeps it).
+fn canonicalize_plain_windows(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = dunce::canonicalize(at) {
+            let mut out = real;
+            out.extend(rest.iter().rev());
+            return out;
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }
 
 /// Runs `req`'s `install` step for real — [`run_build`]'s production
 /// entry point. Resolves the package manager itself first (review "m4"):
 /// `npm` via [`serpiff_lsp::resolve_tool_command`] (the same Windows
 /// `npm.cmd`→`node.exe`+`npm-cli.js` resolution `routes::lsp_install`'s own
-/// real installs use), `pnpm`/`yarn`/`bun` via
+/// real installs use, including its Issue #1667 fallback to `npm.cmd`'s
+/// own full path when no directly-runnable form is found), `pnpm`/`yarn`/`bun` via
 /// [`serpiff_lsp::resolve_plain_tool_command`] (simpler — see that
 /// function's own doc for why). On every non-Windows platform both just
 /// resolve to the plain name found on `PATH`. A resolution failure (`npm`
@@ -743,8 +767,8 @@ fn run_build_with(
     // later compares against in `cleanup_orphaned_worktree_registrations`
     // (which canonicalizes `storybook_root` the same way) actually matches
     // what git recorded, instead of missing by exactly that symlink prefix.
-    // See [`canonicalize_for_worktree_compare`]'s own doc for why this is a
-    // no-op on Windows (review "b2").
+    // On Windows the same call resolves a short name (`RUNNER~1`) to the long
+    // one git records; see [`canonicalize_for_worktree_compare`]'s own doc.
     let tmp_root = canonicalize_for_worktree_compare(&req.tmp_root);
     let worktree_dir = tmp_root.join(random_worktree_name());
     repo.worktree_add_detached(&worktree_dir, &req.sha)?;
@@ -2275,15 +2299,10 @@ mod tests {
 
         let storybook_root = tempfile::tempdir().expect("tempdir");
         // Canonicalized the same way `cleanup_orphaned_worktree_registrations`
-        // itself does (review "b2": via `canonicalize_for_worktree_compare`,
-        // NOT a raw `std::fs::canonicalize` — a no-op on Windows, same as
-        // that function's own) — otherwise this test's own
-        // `worktree_add_detached` call (unlike the real code path) would
-        // record a path this function's own (platform-dependent)
-        // canonicalization would then legitimately fail to match (review
-        // "d2": the raw `std::fs::canonicalize` this used before would
-        // still fully resolve the path on Windows, disagreeing with the
-        // function under test, which deliberately no-ops there).
+        // itself does (via `canonicalize_for_worktree_compare`, not a raw
+        // `std::fs::canonicalize`, which on Windows adds a `\\?\` prefix git
+        // does not record), so the path `worktree_add_detached` records is
+        // the one the function under test compares against.
         let canonical_storybook_root = canonicalize_for_worktree_compare(storybook_root.path());
         let tmp_root = tmp_worktree_root(&canonical_storybook_root);
         std::fs::create_dir_all(&tmp_root).expect("mkdir tmp_root");
@@ -2318,5 +2337,24 @@ mod tests {
         // avoided: an external worktree that's merely unreachable right
         // now must keep its own registration.
         assert!(listing.contains("my-checkout"));
+    }
+
+    // -- canonicalize_for_worktree_compare on Windows ---------------------
+
+    #[cfg(windows)]
+    #[test]
+    fn canonicalize_for_worktree_compare_has_no_verbatim_prefix_and_keeps_a_missing_child() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = canonicalize_for_worktree_compare(tmp.path());
+        assert!(!dir.to_string_lossy().starts_with(r"\\?\"), "{dir:?}");
+        // A directory that does not exist yet is resolved through its parent.
+        let child = canonicalize_for_worktree_compare(&tmp.path().join("not").join("yet"));
+        assert_eq!(child, dir.join("not").join("yet"));
+        // A short (8.3) spelling gives the long name git records. `%TEMP%` has one on
+        // the runners (`RUNNER~1`); where the path has no short form this is a no-op.
+        let short = std::env::temp_dir();
+        let long = canonicalize_for_worktree_compare(&short);
+        assert!(!long.to_string_lossy().contains('~') || !short.exists());
+        assert!(!long.to_string_lossy().starts_with(r"\\?\"), "{long:?}");
     }
 }

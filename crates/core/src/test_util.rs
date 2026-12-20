@@ -175,3 +175,43 @@ pub fn commit_blobs_with_modes(dir: &Path, files: &[(&str, &str, &str)], message
     }
     run(dir, &["commit", "-q", "-m", message]);
 }
+
+/// Whether this process can make symbolic links. Always on Unix; on Windows it takes
+/// administrator rights or Developer Mode, so a test that needs one checks this first and
+/// skips that part when it is `false`.
+pub fn links_work() -> bool {
+    static WORK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WORK.get_or_init(|| {
+        let dir = TempDir::new().expect("tempdir");
+        let target = dir.path().join("target");
+        std::fs::write(&target, "").expect("write");
+        make_symlink(&target, &dir.path().join("link")).is_ok()
+    })
+}
+
+/// A symbolic link at `link` to `target` (which exists: Windows has a call each for a file and
+/// a directory). Panics when it cannot be made; see [`links_work`].
+pub fn symlink(target: &Path, link: &Path) {
+    make_symlink(target, link).expect("symlink");
+}
+
+/// Removes the link `link` (a link to a directory is removed like a directory on Windows).
+pub fn remove_link(link: &Path) {
+    std::fs::remove_file(link)
+        .or_else(|_| std::fs::remove_dir(link))
+        .expect("remove link");
+}
+
+#[cfg(unix)]
+fn make_symlink(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn make_symlink(target: &Path, link: &Path) -> std::io::Result<()> {
+    if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}

@@ -14,8 +14,41 @@ use serde_json::Value;
 /// A CLI call is given this long.
 pub const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Where the App Store / standalone build keeps the CLI when it is not on `PATH`.
+/// Where the App Store / standalone build keeps the CLI when it is not on `PATH` (macOS only).
+#[cfg(target_os = "macos")]
 const APP_CLI: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+/// The CLI's file name in a `PATH` directory.
+const CLI_NAME: &str = if cfg!(windows) {
+    "tailscale.exe"
+} else {
+    "tailscale"
+};
+
+/// Where the CLI is when it is not on `PATH`: the app's own on macOS, `Tailscale\tailscale.exe`
+/// under `%ProgramFiles%` on Windows (docs/design.md §109), nowhere else (an empty path, which
+/// is never a file).
+fn fallback_cli() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from(APP_CLI)
+    }
+    #[cfg(windows)]
+    {
+        windows_fallback_cli(std::env::var_os("ProgramFiles").as_deref())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        PathBuf::new()
+    }
+}
+
+/// `<ProgramFiles>\Tailscale\tailscale.exe`, with the usual folder when it is not set.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_fallback_cli(program_files: Option<&OsStr>) -> PathBuf {
+    let base = program_files.map_or_else(|| PathBuf::from("C:\\Program Files"), PathBuf::from);
+    base.join("Tailscale").join("tailscale.exe")
+}
 
 /// How the `tailscale` CLI is found, and the lock that keeps two `serve` actions from running at
 /// once. Tests give it a fixed path (a fake CLI) or none.
@@ -69,15 +102,22 @@ impl TailscaleCli {
     /// The CLI to run, if there is one.
     pub fn find(&self) -> Option<PathBuf> {
         match &self.source {
-            Source::Discover => find_cli(std::env::var_os("PATH").as_deref(), Path::new(APP_CLI)),
+            Source::Discover => find_cli(std::env::var_os("PATH").as_deref(), &fallback_cli()),
             Source::Fixed(path) => path.clone(),
         }
     }
 }
 
+#[cfg(unix)]
 fn is_executable_file(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Windows has no execute bit: an existing file counts as executable.
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file())
 }
 
 /// An executable `tailscale` in a `path` directory, else `app_cli` if it is executable.
@@ -88,7 +128,7 @@ pub(crate) fn find_cli(path: Option<&OsStr>, app_cli: &Path) -> Option<PathBuf> 
             if !dir.is_absolute() {
                 continue;
             }
-            let candidate = dir.join("tailscale");
+            let candidate = dir.join(CLI_NAME);
             if is_executable_file(&candidate) {
                 return Some(candidate);
             }
@@ -323,7 +363,7 @@ fn proxy_is_port(proxy: &str, port: u16) -> bool {
 /// Runs the CLI. `Err` is a message to show: its stderr (stdout when that is empty), or a
 /// sentence for a timeout or a failure to start.
 async fn run(cli: &Path, timeout: Duration, args: &[&str]) -> Result<String, String> {
-    let child = tokio::process::Command::new(cli)
+    let child = serpiff_lsp::process::tokio_command(cli)
         .args(args)
         // The app's binary is both the GUI and the CLI; without TERM or this it starts the GUI
         // and prints a failure on stdout (docs/design.md §91 "tailscale serve の実行").
@@ -687,6 +727,39 @@ mod tests {
         assert_eq!(state(&s, &json!({})).state, State::Error);
     }
 
+    #[test]
+    fn the_windows_fallback_is_under_program_files() {
+        assert_eq!(
+            windows_fallback_cli(Some(OsStr::new("D:\\Apps"))),
+            Path::new("D:\\Apps")
+                .join("Tailscale")
+                .join("tailscale.exe")
+        );
+        assert!(windows_fallback_cli(None).ends_with("Tailscale/tailscale.exe"));
+    }
+
+    /// Windows: `tailscale.exe` on PATH wins, else the Program Files one.
+    #[cfg(windows)]
+    #[test]
+    fn windows_finds_tailscale_exe_on_path_then_program_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let fallback = dir.path().join("Tailscale").join("tailscale.exe");
+        std::fs::create_dir_all(fallback.parent().unwrap()).unwrap();
+        std::fs::write(&fallback, "").unwrap();
+        let path = std::env::join_paths([bin.clone()]).unwrap();
+        assert_eq!(find_cli(Some(&path), &fallback), Some(fallback.clone()));
+        // A bare `tailscale` (no `.exe`) is not what Windows runs.
+        std::fs::write(bin.join("tailscale"), "").unwrap();
+        assert_eq!(find_cli(Some(&path), &fallback), Some(fallback.clone()));
+        let on_path = bin.join("tailscale.exe");
+        std::fs::write(&on_path, "").unwrap();
+        assert_eq!(find_cli(Some(&path), &fallback), Some(on_path));
+        assert_eq!(find_cli(None, &dir.path().join("none")), None);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn find_cli_prefers_path_then_the_app() {
         use std::os::unix::fs::PermissionsExt;

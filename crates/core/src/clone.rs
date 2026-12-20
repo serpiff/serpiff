@@ -130,7 +130,7 @@ where
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = GroupChild(cmd.spawn()?);
+    let mut child = GroupChild::new(cmd.spawn()?);
     let mut stderr = child.0.stderr.take().expect("stderr is piped");
 
     let mut lines: Vec<String> = Vec::new();
@@ -242,12 +242,26 @@ fn is_remote_boilerplate(line: &str) -> bool {
         || line.starts_with("and the repository exists")
 }
 
-/// The git child, in a process group of its own. Dropping it (a cancelled
-/// task, a server going down) kills the whole group, not only git
-/// (`kill_on_drop` alone would leave the transport and ssh running).
-struct GroupChild(tokio::process::Child);
+/// The git child, in a process group of its own (Windows: in a Job Object,
+/// docs/design.md §109). Dropping it (a cancelled task, a server going down)
+/// kills the whole group, not only git (`kill_on_drop` alone would leave the
+/// transport and ssh running).
+struct GroupChild(
+    tokio::process::Child,
+    #[cfg(windows)] serpiff_lsp::process_tree::ProcessTreeGuard,
+);
 
 impl GroupChild {
+    fn new(child: tokio::process::Child) -> Self {
+        #[cfg(windows)]
+        {
+            let guard = serpiff_lsp::process_tree::ProcessTreeGuard::new(&child);
+            GroupChild(child, guard)
+        }
+        #[cfg(not(windows))]
+        GroupChild(child)
+    }
+
     /// Kills git and everything it started, and reaps it.
     async fn kill(&mut self) {
         self.kill_group();
@@ -255,6 +269,9 @@ impl GroupChild {
     }
 
     fn kill_group(&self) {
+        // `git-remote-https` and friends: everything in the job.
+        #[cfg(windows)]
+        self.1.kill();
         #[cfg(unix)]
         if let Some(pid) = self.0.id()
             && pid > 1

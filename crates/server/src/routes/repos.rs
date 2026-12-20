@@ -547,14 +547,15 @@ async fn managed_root_overlapping(
 
 /// `path` as it can be compared with another: links followed as far as the
 /// path exists (the deepest existing folder is canonicalized and the rest
-/// appended), and, where the file system ignores case by default (macOS),
-/// lower-cased.
+/// appended), and, where the file system ignores case by default (macOS,
+/// Windows), lower-cased.
 fn comparable(path: &std::path::Path) -> PathBuf {
     let mut rest = Vec::new();
     let mut existing = path;
     let mut resolved = loop {
-        if let Ok(real) = std::fs::canonicalize(existing) {
-            break real;
+        // Without the `\\?\` prefix on Windows.
+        if existing.exists() {
+            break serpiff_core::resolve::canon(existing);
         }
         match (existing.parent(), existing.file_name()) {
             (Some(up), Some(leaf)) => {
@@ -567,8 +568,7 @@ fn comparable(path: &std::path::Path) -> PathBuf {
     for leaf in rest.into_iter().rev() {
         resolved.push(leaf);
     }
-    #[cfg(target_os = "macos")]
-    {
+    if cfg!(any(target_os = "macos", windows)) {
         resolved = PathBuf::from(resolved.to_string_lossy().to_ascii_lowercase());
     }
     resolved
@@ -1560,6 +1560,19 @@ mod tests {
     use serpiff_core::store::{NewRepo, NewSession, Store, WorktreeMode};
 
     use super::*;
+
+    /// Windows (and macOS) ignore case, and the path has no `\\?\` prefix.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn comparable_ignores_case_and_has_no_verbatim_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("MixedCase");
+        std::fs::create_dir(&sub).unwrap();
+        let a = comparable(&sub);
+        let b = comparable(&dir.path().join("MIXEDcase").join("New"));
+        assert!(!a.to_string_lossy().starts_with("\\\\?\\"));
+        assert_eq!(a.join("new"), b);
+    }
 
     #[test]
     fn delete_timings_sum_and_keep_the_slowest_teardown() {

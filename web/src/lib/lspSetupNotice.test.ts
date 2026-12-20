@@ -6,6 +6,8 @@ import {
   effectiveLspInstallState,
   installPageLink,
   installStateOnly,
+  installCommandTool,
+  installTarget,
   installTargetName,
   lspLanguageDescription,
   lspLanguageStatusLine,
@@ -667,6 +669,35 @@ describe('installTargetName', () => {
 
   it('falls back to the tool name itself for anything else', () => {
     expect(installTargetName('brew', t)).toBe('brew');
+  });
+});
+
+describe('installTarget (Issue #1656)', () => {
+  it('gives each install tool its name without a URL and the page that says how to install it', () => {
+    expect(installTarget('go', t)).toEqual({ name: 'Go', url: 'https://go.dev/doc/install' });
+    expect(installTarget('npm', t)).toEqual({ name: 'Node.js', url: 'https://nodejs.org/en/download' });
+    expect(installTarget('rustup', t)).toEqual({ name: 'rustup', url: 'https://rustup.rs' });
+    expect(installTarget('cargo', t)).toEqual({ name: 'Rust with cargo', url: 'https://rustup.rs' });
+    expect(installTarget('dotnet', t)).toEqual({ name: '.NET SDK 10 or later', url: 'https://dotnet.microsoft.com/download' });
+    expect(installTarget('uv', t)).toEqual({ name: 'uv', url: 'https://docs.astral.sh/uv/getting-started/installation/' });
+  });
+
+  it('names Japanese in Japanese and keeps the URL out of it', () => {
+    const ja = translator('ja');
+    expect(installTarget('dotnet', ja).name).toBe('.NET SDK 10以降');
+    expect(installTarget('cargo', ja).name).toBe('cargoを含むRust');
+    expect(installTargetName('uv', ja)).toBe('uv（https://docs.astral.sh/uv/getting-started/installation/）');
+  });
+
+  it('has no page for a tool it does not know', () => {
+    expect(installTarget('brew', t)).toEqual({ name: 'brew', url: null });
+  });
+});
+
+describe('installCommandTool', () => {
+  it('is the first word of the command', () => {
+    expect(installCommandTool('uv tool install ty@latest')).toBe('uv');
+    expect(installCommandTool('go')).toBe('go');
   });
 });
 

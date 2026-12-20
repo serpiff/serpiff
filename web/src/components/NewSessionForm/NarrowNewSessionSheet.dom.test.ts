@@ -178,10 +178,10 @@ describe('NarrowNewSessionSheet', () => {
     expect(openButton().disabled).toBe(false);
   });
 
-  it('says to add an unregistered repository on the Mac and keeps Open disabled', async () => {
+  it('says to add an unregistered repository on the computer and keeps Open disabled', async () => {
     await mount();
     await type('https://github.com/someone/else/pull/3');
-    expect(document.body.textContent).toContain('Add the repository on your Mac first.');
+    expect(document.body.textContent).toContain('Add the repository on your computer first.');
     expect(apiGet.mock.calls.some(([p]) => /\/pulls\/3$/.test(p))).toBe(false);
     expect(openButton().disabled).toBe(true);
   });
@@ -266,7 +266,7 @@ describe('NarrowNewSessionSheet', () => {
   it('does not say the repository is unregistered, or missing, while the list is loading', async () => {
     reposLoad = new Promise(() => {});
     await mount();
-    expect(document.body.textContent).not.toContain('Add the repository on your Mac first.');
+    expect(document.body.textContent).not.toContain('Add the repository on your computer first.');
     expect(field().disabled).toBe(true);
     expect(document.body.textContent).not.toContain('No repositories');
   });

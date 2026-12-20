@@ -42,4 +42,10 @@ describe('SHORTCUTS', () => {
     expect(entry?.description).toBe('help.shortcut.voiceInput');
     expect(entry?.keys[0]).toMatch(/Space$/);
   });
+
+  // docs/design.md §110
+  it('lists Up / Down for going back through earlier input in the chat box', () => {
+    const entry = SHORTCUTS.find((s) => s.scope === 'chat input' && s.description === 'help.shortcut.chatHistory');
+    expect(entry?.keys).toEqual(['↑', '↓']);
+  });
 });

@@ -1,4 +1,5 @@
 import type { Hook, Register } from 'claude-code'
+import { redact } from './redact'
 import { fromAppleLanguages, fromCode, t, type Language } from './messages'
 
 type Engine = Parameters<Hook<'session.start'>>[0]
@@ -227,13 +228,9 @@ export const register: Register = on => {
 
   on('command.run', { command: 'serpiff' }, async ($, e) => {
     const out = await runSerpiff($, e.args)
-    // The output is unchanged and not held back. With the app, `serp session add --open`
-    // returns once the app accepts the request and the session is made after that,
-    // so ask right away and again after 5 seconds.
+    // The output is unchanged and not held back. `session add --json` returns only once the
+    // session exists, so one refresh right away is enough.
     void refresh($)
-    $.clock.after(5_000, () => {
-      void refresh($)
-    })
     return out
   })
 }
@@ -242,28 +239,200 @@ export const register: Register = on => {
 // decided, the OS's, as `serp`'s own stderr is written in it when it cannot read serpiff's.
 // The OS question starts before `serp` runs, but is only awaited after it: a status run that
 // decides meanwhile wins, and the wait never delays `serp`.
+//
+// What it does (design.md §35 "/serpiff"): `serp session add --json` for the session, the
+// Review-only URL from `serp session url`, then the URL is opened in Claude Desktop's browser
+// pane when that is there, else in the OS's browser. The URL carries serpiff's launch token, so
+// it never reaches the output: every foreign text in the output goes through `redact`.
+type Run = { exitCode: number; stdout: string; stderr: string }
+
+type Session = { id: string; isDevelop: boolean; kind: string }
+
+class Stop extends Error {
+  constructor(readonly text: string) {
+    super(text)
+  }
+}
+
+const PANE_TOOL = 'mcp__Claude_Browser__preview_start'
+
+const parseSession = (stdout: string): Session | undefined => {
+  let data: unknown
+  try {
+    data = JSON.parse(stdout)
+  } catch {
+    return undefined
+  }
+  if (typeof data !== 'object' || data === null) return undefined
+  const { id, kind, develop } = data as { id?: unknown; kind?: unknown; develop?: unknown }
+  const text = typeof id === 'number' || typeof id === 'string' ? String(id) : ''
+  if (!/^\d+$/.test(text)) return undefined
+  const type =
+    typeof kind === 'object' && kind !== null ? (kind as { type?: unknown }).type : undefined
+  return { id: text, isDevelop: develop === true, kind: typeof type === 'string' ? type : '' }
+}
+
+// The first line of `serp session url`, if it is the local serpiff's http URL.
+const parseLocalUrl = (stdout: string): URL | undefined => {
+  const line = stdout.trim().split('\n')[0]?.trim() ?? ''
+  try {
+    const url = new URL(line)
+    return url.protocol === 'http:' && url.hostname === '127.0.0.1' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// The command that opens `url` in the OS's browser, by platform. No shell: `cmd /c start`
+// would read the `&` of a URL, so Windows goes through `rundll32`.
+const browserArgv = (platform: string | undefined, url: string): string[] | undefined => {
+  switch (platform) {
+    case 'macos':
+      return ['open', url]
+    case 'windows':
+      return ['rundll32', 'url.dll,FileProtocolHandler', url]
+    case 'linux':
+    case 'wsl':
+      return ['xdg-open', url]
+    default:
+      return undefined
+  }
+}
+
+const PANE_TIMEOUT_MS = 15_000
+
+const SHOW_PANE_TOOL = 'mcp__ccd_view__show_pane'
+
+// What the pane did: not opened (the caller opens the external browser), or opened with the
+// pane shown or not (the tab is open either way, so the browser is never opened after that).
+type PaneResult = 'none' | 'shown' | 'hidden'
+
+const isOk = (result: { deny?: unknown; isError?: unknown }) =>
+  result.deny === undefined && result.isError !== true
+
+// Opens the URL in Claude Desktop's browser pane and brings the pane up beside the chat. Any
+// trouble before the tab is open (no preview tool, a rejection, an error result, a deny, no answer
+// in 15 seconds) is `none`. After that, trouble with showing the pane (no tool, a failure, no
+// answer in the time left) is `hidden`. A late answer cannot be taken back, so a slow pane may
+// open as well as the browser. The surfaces are not asked: a Code session in Claude Desktop
+// answers `[]`.
+const openInPane = async ($: Engine, url: string): Promise<PaneResult> => {
+  const abort = new AbortController()
+  let state: PaneResult = 'none'
+  try {
+    const pane = (async (): Promise<PaneResult> => {
+      const tools = (await $.tool.list()).map(tool => tool.name)
+      if (!tools.includes(PANE_TOOL)) return 'none'
+      if (!isOk(await $.tool.call({ tool: PANE_TOOL, url }))) return 'none'
+      state = 'hidden'
+      if (!tools.includes(SHOW_PANE_TOOL)) return 'hidden'
+      try {
+        if (isOk(await $.tool.call({ tool: SHOW_PANE_TOOL, pane: 'preview' }))) state = 'shown'
+      } catch {
+        // the tab is open; only the hint is added
+      }
+      return state
+    })()
+    // Not awaited again if the timer wins: its rejection must not go unhandled.
+    pane.catch(() => undefined)
+    const timeout = $.clock.sleep(PANE_TIMEOUT_MS, { signal: abort.signal }).then(() => state)
+    return await Promise.race([pane, timeout])
+  } catch {
+    // A rejection before the tab was open leaves `state` at `none`.
+    return state
+  } finally {
+    abort.abort()
+  }
+}
+
 const runSerpiff = async ($: Engine, args: string): Promise<{ text: string }> => {
   const asked = isLanguageKnown ? undefined : askOsLanguage($)
   const decide = async () => (isLanguageKnown || asked === undefined ? language : await asked)
+  const secrets: string[] = []
+  const red = (text: string) => redact(text, secrets)
+  const finish = (text: string) => ({ text })
+  const exited = async (r: Run) => {
+    const detail = red(r.stderr) || red(r.stdout)
+    const head = t(await decide(), 'run.exited', { code: r.exitCode })
+    return new Stop(detail ? `${head}\n${detail}` : head)
+  }
   try {
     // The target is one argv element: no shell, no splitting.
-    const target = args.trim() || (await $.session.cwd())
-    const result = await $.process.run(['serp', 'session', 'add', target, '--open'], {
-      timeoutMs: 60_000,
-    })
-    const stdout = result.stdout.trim()
-    const stderr = result.stderr.trim()
+    const given = args.trim()
+    const target = given || (await $.session.cwd())
 
-    if (result.exitCode === 0) {
-      const text = [stdout, stderr].filter(s => s !== '').join('\n')
-      return { text: text || t(await decide(), 'run.opened') }
+    let added = await $.process.run(['serp', 'session', 'add', target, '--json'], { timeoutMs: 60_000 })
+    if (added.exitCode !== 0) throw await exited(added)
+    let session = parseSession(added.stdout)
+    if (session === undefined) throw new Stop(t(await decide(), 'run.unexpected'))
+
+    // A Develop worktree's branch session has no Review to open: ask for its PR (without
+    // `--type pr`, serp does not look for one). Exit 1 is "no PR".
+    if (given === '' && session.isDevelop && session.kind === 'local_branch') {
+      added = await $.process.run(['serp', 'session', 'add', target, '--type', 'pr', '--json'], {
+        timeoutMs: 60_000,
+      })
+      if (added.exitCode === 1) {
+        const note = red(added.stderr)
+        const head = t(await decide(), 'run.noPr')
+        throw new Stop(note ? `${head}\n${note}` : head)
+      }
+      if (added.exitCode !== 0) throw await exited(added)
+      session = parseSession(added.stdout)
+      if (session === undefined) throw new Stop(t(await decide(), 'run.unexpected'))
     }
 
-    const detail = stderr || stdout
-    const head = t(await decide(), 'run.exited', { code: result.exitCode })
-    return { text: detail ? `${head}\n${detail}` : head }
+    const printed = await $.process.run(
+      ['serp', 'session', 'url', session.id, '--type', 'id', '--review-only'],
+      { timeoutMs: 30_000 },
+    )
+    if (printed.exitCode === 2) throw new Stop(t(await decide(), 'run.tooOld'))
+    if (printed.exitCode !== 0) throw await exited(printed)
+    const url = parseLocalUrl(printed.stdout)
+    if (url === undefined) throw new Stop(t(await decide(), 'run.badUrl'))
+    const token = url.searchParams.get('token')
+    if (token) secrets.push(token)
+
+    const note = red(added.stderr)
+    const withNote = (head: string) => (note ? `${head}\n${note}` : head)
+
+    let platform: string | undefined
+    try {
+      platform = (await $.session.info()).platform
+    } catch {
+      platform = undefined
+    }
+    const pane = await openInPane($, url.href)
+    if (pane !== 'none') {
+      const lang = await decide()
+      let head = t(lang, 'run.openedPane')
+      if (pane === 'hidden') {
+        const keys = platform === 'windows' ? 'Ctrl+Shift+B' : 'Cmd+Shift+B'
+        head += (lang === 'ja' ? '' : ' ') + t(lang, 'run.paneHint', { keys })
+      }
+      return finish(withNote(head))
+    }
+
+    const argv = browserArgv(platform, url.href)
+    if (argv === undefined) {
+      throw new Stop(t(await decide(), 'run.openFailed', { reason: `platform ${platform ?? 'unknown'}` }))
+    }
+    let opened: Run
+    try {
+      opened = await $.process.run(argv, { timeoutMs: 10_000 })
+    } catch (error) {
+      // The reason may carry the URL (the command line).
+      const reason = red(error instanceof Error ? error.message : String(error))
+      throw new Stop(t(await decide(), 'run.openFailed', { reason }))
+    }
+    if (opened.exitCode !== 0) {
+      const reason = red(opened.stderr) || red(opened.stdout) || `exit ${opened.exitCode}`
+      throw new Stop(t(await decide(), 'run.openFailed', { reason }))
+    }
+    return finish(withNote(t(await decide(), 'run.openedBrowser')))
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    return { text: t(await decide(), 'run.failed', { reason }) }
+    if (error instanceof Stop) return finish(error.text)
+    const reason = red(error instanceof Error ? error.message : String(error))
+    return finish(t(await decide(), 'run.failed', { reason }))
   }
 }

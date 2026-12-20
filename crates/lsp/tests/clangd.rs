@@ -266,7 +266,7 @@ async fn hover_definition_and_calls_against_real_clangd() {
         return;
     }
     let dir = TempDir::new().expect("tempdir");
-    let base = dir.path().canonicalize().expect("canonicalize tempdir");
+    let base = serpiff_lsp::canonical_path(dir.path());
     let root = base.join("wt");
     let data = base.join("data");
     write_project(&root, &data);
@@ -362,6 +362,15 @@ async fn hover_definition_and_calls_against_real_clangd() {
             .map(|c| c.name.clone())
             .collect::<Vec<_>>()
     );
+    // clangd 20 answers a declaration with the definition's call sites already (positions in
+    // shape.cpp, not in the header): they are dropped, by the check of the item's range or by
+    // the hop. The log shows which answer clangd gave (compare with `outgoing (definition)`).
+    for call in &outgoing_decl {
+        eprintln!(
+            "declaration call {:?}: location {:?} from_ranges {:?}",
+            call.name, call.location, call.from_ranges
+        );
+    }
     assert!(outgoing_decl.iter().all(|c| c.from_ranges.is_empty()));
 
     // A declaration with no definition anywhere (a pure virtual) just has
@@ -416,7 +425,7 @@ async fn clangd_reports_nothing_before_the_first_file_is_open() {
         return;
     }
     let dir = TempDir::new().expect("tempdir");
-    let base = dir.path().canonicalize().expect("canonicalize tempdir");
+    let base = serpiff_lsp::canonical_path(dir.path());
     let root = base.join("wt");
     let data = base.join("data");
     write_project(&root, &data);
@@ -548,7 +557,7 @@ async fn c_files_hover_definition_and_calls_against_real_clangd() {
         return;
     }
     let dir = TempDir::new().expect("tempdir");
-    let base = dir.path().canonicalize().expect("canonicalize tempdir");
+    let base = serpiff_lsp::canonical_path(dir.path());
     let root = base.join("wt");
     let data = base.join("data");
     write_c_project(&root, &data);
@@ -647,7 +656,7 @@ async fn definition_reaches_the_source_after_open_and_settle() {
     const LIB_CPP: &str = "#include \"lib.hpp\"\nint modified(int x) {\n    return x + 1;\n}\n";
     const CALLER_CPP: &str = "#include \"lib.hpp\"\nint caller() {\n    return modified(1);\n}\n";
     let dir = TempDir::new().expect("tempdir");
-    let base = dir.path().canonicalize().expect("canonicalize tempdir");
+    let base = serpiff_lsp::canonical_path(dir.path());
     let root = base.join("wt");
     let data = base.join("data");
     std::fs::create_dir_all(&root).unwrap();

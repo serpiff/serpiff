@@ -140,11 +140,13 @@ async fn clangd_reads_the_worktree_through_the_original_repositorys_database() {
     }
 
     // The database copy points at the worktree (and keeps the build directory).
-    let copied = std::fs::read_to_string(data.join("1/compile_commands.json")).unwrap();
-    assert!(
-        copied.contains(&worktree.to_string_lossy().into_owned()),
-        "{copied}"
-    );
+    // Read as JSON: a Windows path is written with its `\` escaped in the text.
+    let copied: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(data.join("1/compile_commands.json")).unwrap(),
+    )
+    .unwrap();
+    let file = copied[0]["file"].as_str().unwrap();
+    assert!(Path::new(file).starts_with(&worktree), "{copied}");
 
     // A symbol that exists only in the worktree's source resolves, and so
     // does the worktree's header (its doc, not the original's).

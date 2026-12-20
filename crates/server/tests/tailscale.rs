@@ -1,5 +1,8 @@
 //! `/api/remote/tailscale` (docs/design.md §91 「tailscale serve の実行」). The CLI is a shell
 //! script written into a temp directory; the real `tailscale` is never run.
+//!
+//! Unix only: the fake CLI is a `#!/bin/sh` script made executable with a mode bit.
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

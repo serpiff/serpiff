@@ -339,12 +339,12 @@ impl Rewriter<'_> {
         if self
             .keep_paths
             .iter()
-            .any(|keep| resolved.starts_with(keep))
+            .any(|keep| path_under(&resolved, keep).is_some())
         {
             return None;
         }
         self.origins.iter().find_map(|origin| {
-            let rest = resolved.strip_prefix(origin).ok()?;
+            let rest = path_under(&resolved, origin)?;
             Some(self.to.join(rest).to_string_lossy().into_owned())
         })
     }
@@ -388,11 +388,64 @@ fn continues_component(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '~')
 }
 
+/// How many bytes of `text` are the path `prefix`, when `text` starts with it. On Windows
+/// a path is spelled either way and without regard to the case of a letter, so `/` equals `\`
+/// and ASCII letters compare ignoring case (`c:/x/Repo` is `C:\x\repo`); elsewhere the text
+/// is compared as it is. The length is `prefix.len()` either way: the equal bytes are one wide.
+fn path_prefix_len(text: &str, prefix: &str) -> Option<usize> {
+    if !cfg!(windows) {
+        return text.starts_with(prefix).then_some(prefix.len());
+    }
+    let head = text.as_bytes().get(..prefix.len())?;
+    let same = head.iter().zip(prefix.as_bytes()).all(|(a, b)| {
+        let fold = |c: u8| {
+            if c == b'\\' {
+                b'/'
+            } else {
+                c.to_ascii_lowercase()
+            }
+        };
+        fold(*a) == fold(*b)
+    });
+    (same && text.is_char_boundary(prefix.len())).then_some(prefix.len())
+}
+
+/// What follows `base` in `path` when `path` is `base` or under it. On Windows the letters
+/// are compared without regard to case, like [`path_prefix_len`] does for text; elsewhere
+/// this is `Path::strip_prefix`.
+fn path_under(path: &Path, base: &Path) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return path.strip_prefix(base).ok().map(Path::to_path_buf);
+    }
+    let mut rest = path.components();
+    for want in base.components() {
+        let got = rest.next()?;
+        let (got, want) = (
+            got.as_os_str().to_string_lossy(),
+            want.as_os_str().to_string_lossy(),
+        );
+        if !got.eq_ignore_ascii_case(&want) {
+            return None;
+        }
+    }
+    Some(rest.as_path().to_path_buf())
+}
+
 /// Whether `text` starts with the absolute path `prefix` and the path ends
 /// there (end of text, or a character that cannot continue a component).
 fn starts_with_path(text: &str, prefix: &str) -> bool {
-    text.strip_prefix(prefix)
-        .is_some_and(|rest| !rest.chars().next().is_some_and(continues_component))
+    path_prefix_len(text, prefix)
+        .is_some_and(|n| !text[n..].chars().next().is_some_and(continues_component))
+}
+
+/// `text` spelled like `matched`, the text it stands for: a database that writes `C:/x/repo` gets
+/// `C:/x/wt`, not a mix. Only Windows has two spellings.
+fn respell(text: &str, matched: &str) -> String {
+    if cfg!(windows) && matched.contains('/') && !matched.contains('\\') {
+        text.replace('\\', "/")
+    } else {
+        text.to_string()
+    }
 }
 
 /// Whether an absolute path can start right after `before`: at the start of
@@ -403,7 +456,7 @@ fn starts_a_path(before: &str) -> bool {
     let Some(last) = before.chars().next_back() else {
         return true;
     };
-    if !continues_component(last) && last != '/' {
+    if !continues_component(last) && last != '/' && !(cfg!(windows) && last == '\\') {
         return true;
     }
     let letters = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
@@ -437,20 +490,24 @@ fn rewrite_text(text: &str, froms: &[&str], to: &str, keeps: &[&str]) -> String 
             .find(|from| starts_with_path(here, from) && starts_a_path(&text[..index]))
         {
             // A path with `.` / `..` in it (`/repo/build/../src`): judged, and
-            // written, in its normalized form.
-            let word_end = here
+            // written, in its normalized form. The word is looked for after `from`,
+            // whose own text (a drive's `:`, a space) is not a word end.
+            let skip = from.len();
+            let word_end = here[skip..]
                 .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ';' | ':' | ','))
-                .unwrap_or(here.len());
+                .map_or(here.len(), |i| skip + i);
             let word = &here[..word_end];
-            let has_dots = word.split('/').any(|part| part == "." || part == "..");
+            let has_dots = word
+                .split(|c| c == '/' || (cfg!(windows) && c == '\\'))
+                .any(|part| part == "." || part == "..");
             let normalized = normalize_lexically(Path::new(word));
             let normalized = normalized.to_string_lossy();
             if has_dots {
                 let kept = keeps.iter().any(|k| starts_with_path(&normalized, k));
-                match normalized.strip_prefix(*from) {
-                    Some(rest) if !kept && starts_with_path(&normalized, from) => {
-                        out.push_str(to);
-                        out.push_str(rest);
+                match path_prefix_len(&normalized, from) {
+                    Some(n) if !kept && starts_with_path(&normalized, from) => {
+                        out.push_str(&respell(to, word));
+                        out.push_str(&respell(&normalized[n..], word));
                     }
                     _ => out.push_str(word),
                 }
@@ -465,10 +522,10 @@ fn rewrite_text(text: &str, froms: &[&str], to: &str, keeps: &[&str]) -> String 
             .filter(|from| {
                 !keeps
                     .iter()
-                    .any(|k| k.starts_with(**from) && starts_with_path(here, k))
+                    .any(|k| path_prefix_len(k, from).is_some() && starts_with_path(here, k))
             });
         if let Some(from) = replaced {
-            out.push_str(to);
+            out.push_str(&respell(to, &here[..from.len()]));
             index += from.len();
             continue;
         }
@@ -482,6 +539,12 @@ fn rewrite_text(text: &str, froms: &[&str], to: &str, keeps: &[&str]) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `text` with the separators of this OS: the databases of these tests are built from
+    /// native paths (`Path::join`), so a Windows path is not spelled with a mix of both.
+    fn n(text: &str) -> String {
+        text.replace('/', std::path::MAIN_SEPARATOR_STR)
+    }
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -590,15 +653,15 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let o = origin.to_str().unwrap();
         let entries = serde_json::json!([{
-            "directory": format!("{o}/build"),
-            "file": format!("{o}/src/a.cpp"),
-            "output": format!("{o}/build/a.o"),
-            "command": format!("c++ -I{o}/include -I{o}/build/gen -o {o}/build/a.o -c {o}/src/a.cpp"),
+            "directory": n(&format!("{o}/build")),
+            "file": n(&format!("{o}/src/a.cpp")),
+            "output": n(&format!("{o}/build/a.o")),
+            "command": n(&format!("c++ -I{o}/include -I{o}/build/gen -o {o}/build/a.o -c {o}/src/a.cpp")),
         }, {
-            "directory": format!("{o}/build"),
-            "file": format!("{o}/src/b.cpp"),
-            "arguments": ["c++", format!("-I{o}/include"), format!("-I{o}/build/gen"),
-                          format!("-I{o}2/other"), "-c", format!("{o}/src/b.cpp")],
+            "directory": n(&format!("{o}/build")),
+            "file": n(&format!("{o}/src/b.cpp")),
+            "arguments": ["c++", n(&format!("-I{o}/include")), n(&format!("-I{o}/build/gen")),
+                          n(&format!("-I{o}2/other")), "-c", n(&format!("{o}/src/b.cpp"))],
         }]);
         write(
             &origin.join("build/compile_commands.json"),
@@ -613,20 +676,83 @@ mod tests {
         .unwrap();
         let w = root.to_str().unwrap();
         // `directory` is the build directory itself: kept.
-        assert_eq!(copied[0]["directory"], format!("{o}/build"));
-        assert_eq!(copied[0]["file"], format!("{w}/src/a.cpp"));
-        assert_eq!(copied[0]["output"], format!("{o}/build/a.o"));
+        assert_eq!(copied[0]["directory"], n(&format!("{o}/build")));
+        assert_eq!(copied[0]["file"], n(&format!("{w}/src/a.cpp")));
+        assert_eq!(copied[0]["output"], n(&format!("{o}/build/a.o")));
         assert_eq!(
             copied[0]["command"],
-            format!("c++ -I{w}/include -I{o}/build/gen -o {o}/build/a.o -c {w}/src/a.cpp")
+            n(&format!(
+                "c++ -I{w}/include -I{o}/build/gen -o {o}/build/a.o -c {w}/src/a.cpp"
+            ))
         );
         assert_eq!(
             copied[1]["arguments"],
             serde_json::json!([
                 "c++",
+                n(&format!("-I{w}/include")),
+                n(&format!("-I{o}/build/gen")),
+                n(&format!("-I{o}2/other")),
+                "-c",
+                n(&format!("{w}/src/b.cpp"))
+            ])
+        );
+    }
+
+    // CMake writes the paths of a Windows build with `/`; the repository, in `\`, is still found.
+    #[cfg(windows)]
+    #[test]
+    fn prepare_rewrites_a_database_that_spells_its_paths_with_slashes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp_path = serpiff_lsp::canonical_path(tmp.path());
+        let origin = tmp_path.join("repo");
+        let root = tmp_path.join("wt");
+        let data = tmp_path.join("data");
+        write(&root.join("src").join("a.cpp"), "");
+        let slashes = |path: &Path| path.to_str().unwrap().replace('\\', "/");
+        let (o, w) = (slashes(&origin), slashes(&root));
+        let entries = serde_json::json!([{
+            "directory": format!("{o}/build"),
+            "file": "../src/a.cpp",
+            "command": format!("c++ -I../include -I{o}/include -I{o}/build/gen -c ../src/a.cpp -o a.o"),
+        }, {
+            "directory": format!("{o}/build"),
+            "file": format!("{o}/src/b.cpp"),
+            "arguments": ["c++", format!("-I{o}/include"), "-c", format!("{o}/src/b.cpp")],
+        }]);
+        write(
+            &origin.join("build").join("compile_commands.json"),
+            &entries.to_string(),
+        );
+        prepare(&root, Some(&origin), &data).unwrap();
+        let copied: Value = serde_json::from_str(
+            &std::fs::read_to_string(data.join("compile_commands.json")).unwrap(),
+        )
+        .unwrap();
+        let native = |rel: &[&str]| {
+            rel.iter()
+                .fold(root.clone(), |path, part| path.join(part))
+                .to_str()
+                .unwrap()
+                .to_string()
+        };
+        // `file` is made absolute and moved to the worktree; the build directory is kept in
+        // the spelling it was written in.
+        assert_eq!(copied[0]["file"], native(&["src", "a.cpp"]));
+        assert_eq!(copied[0]["directory"], format!("{o}/build"));
+        assert_eq!(
+            copied[0]["command"],
+            format!(
+                "c++ -I{} -I{w}/include -I{o}/build/gen -c {} -o a.o",
+                native(&["include"]),
+                native(&["src", "a.cpp"])
+            )
+        );
+        assert_eq!(copied[1]["file"], native(&["src", "b.cpp"]));
+        assert_eq!(
+            copied[1]["arguments"],
+            serde_json::json!([
+                "c++",
                 format!("-I{w}/include"),
-                format!("-I{o}/build/gen"),
-                format!("-I{o}2/other"),
                 "-c",
                 format!("{w}/src/b.cpp")
             ])
@@ -757,7 +883,7 @@ mod tests {
         write(&root.join("src/a.cpp"), "");
         let o = origin.to_str().unwrap();
         let entries = serde_json::json!([{
-            "directory": format!("{o}/build"),
+            "directory": n(&format!("{o}/build")),
             "file": "../src/a.cpp",
             "arguments": ["c++", "-I../include", "-I.", "-Isrc", "-isystem", "../third_party",
                           "-I", "gen", "-c", "../src/a.cpp"],
@@ -773,18 +899,18 @@ mod tests {
         )
         .unwrap();
         let w = root.to_str().unwrap();
-        assert_eq!(copied[0]["file"], format!("{w}/src/a.cpp"));
+        assert_eq!(copied[0]["file"], n(&format!("{w}/src/a.cpp")));
         // The build directory is kept. Relative include directories inside
         // the repository but outside it move to the worktree; the build
         // directory's own (`-I.`, `-Isrc`, `-I gen`) stay; the input file
         // agrees with `file`.
-        assert_eq!(copied[0]["directory"], format!("{o}/build"));
+        assert_eq!(copied[0]["directory"], n(&format!("{o}/build")));
         let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
         assert_eq!(
             copied[0]["arguments"],
             serde_json::json!([
                 "c++",
-                format!("-I{}", abs("include")),
+                n(&format!("-I{}", abs("include"))),
                 "-I.",
                 "-Isrc",
                 "-isystem",
@@ -792,16 +918,16 @@ mod tests {
                 "-I",
                 "gen",
                 "-c",
-                format!("{w}/src/a.cpp"),
+                n(&format!("{w}/src/a.cpp")),
             ])
         );
         assert_eq!(
             copied[0]["command"],
-            format!(
+            n(&format!(
                 "c++ -I{} -Isrc -iquote {} -c {w}/src/a.cpp -o a.o",
                 abs("include"),
                 abs("inc")
-            )
+            ))
         );
         assert_eq!(opened, Some(root.join("src/a.cpp")));
     }
@@ -896,6 +1022,36 @@ mod tests {
         assert_eq!(r("c++ -idirafter/repo/a"), "c++ -idirafter/wt/a");
         assert_eq!(r("-iframework/repo/a"), "-iframework/wt/a");
         assert_eq!(r("x-iframework/repo/a"), "x-iframework/repo/a");
+    }
+
+    // A database of a Windows build spells paths with `/` (CMake), with `\`, or in a mix,
+    // and a drive letter in either case; the repository is found in all of them.
+    #[cfg(windows)]
+    #[test]
+    fn rewrite_text_matches_windows_spellings() {
+        let r = |text: &str| rewrite_text(text, &[r"C:\x\repo"], r"C:\x\wt", &[r"C:\x\repo\build"]);
+        // Forward slashes: the answer is written with them too.
+        assert_eq!(r("-IC:/x/repo/include"), "-IC:/x/wt/include");
+        assert_eq!(r("C:/x/repo/src/a.cpp"), "C:/x/wt/src/a.cpp");
+        // Backslashes, and a mix.
+        assert_eq!(r(r"C:\x\repo\src\a.cpp"), r"C:\x\wt\src\a.cpp");
+        assert_eq!(r(r"C:\x\repo/src/a.cpp"), r"C:\x\wt/src/a.cpp");
+        // The case of the drive letter and of the names.
+        assert_eq!(r("c:/X/Repo/src/a.cpp"), "C:/x/wt/src/a.cpp");
+        // The build directory is kept in every spelling, a longer name is not it.
+        assert_eq!(r("C:/x/repo/build/a.o"), "C:/x/repo/build/a.o");
+        assert_eq!(r(r"c:\x\repo/build\a.o"), r"c:\x\repo/build\a.o");
+        assert_eq!(r("C:/x/repo/build2/a.o"), "C:/x/wt/build2/a.o");
+        // `..` (either separator) is judged in the normalized form, and a drive's `:` does
+        // not end the word.
+        assert_eq!(r("-IC:/x/repo/build/../src -c"), "-IC:/x/wt/src -c");
+        assert_eq!(r(r"-IC:\x\repo\build\..\src -c"), r"-IC:\x\wt\src -c");
+        assert_eq!(
+            r("-IC:/x/repo/src/../build/gen"),
+            "-IC:/x/repo/src/../build/gen"
+        );
+        // Another repository with the same start is not this one.
+        assert_eq!(r("C:/x/repo2/a.cpp"), "C:/x/repo2/a.cpp");
     }
 
     #[test]

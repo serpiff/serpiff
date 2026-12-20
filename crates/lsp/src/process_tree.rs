@@ -74,6 +74,66 @@ pub fn isolate_process_tree_std(command: &mut std::process::Command) {
     }
 }
 
+/// Whether a process with this pid exists and has not exited (`kill(pid, 0)`
+/// on Unix, `OpenProcess` + `GetExitCodeProcess` on Windows). `pid == 0` is
+/// never alive. Shared by the server (is a chat's `claude` still running)
+/// and `serp` (is the app's server still running).
+#[cfg(unix)]
+pub fn pid_alive(pid: u32) -> bool {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    // SAFETY: signal 0 only checks for the process's existence.
+    let r = unsafe { libc::kill(pid as i32, 0) };
+    // EPERM: it exists but belongs to someone else.
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// See the Unix version. `OpenProcess` with `SYNCHRONIZE` and a zero-timeout wait: still running
+/// exactly when the wait times out. A process that cannot be opened for access reasons exists
+/// (the counterpart of `EPERM`).
+#[cfg(windows)]
+pub fn pid_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_ACCESS_DENIED, GetLastError, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        let handle = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        );
+        if handle.is_null() {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let waited = WaitForSingleObject(handle, 0);
+        CloseHandle(handle);
+        waited == WAIT_TIMEOUT
+    }
+}
+
+/// Kills the process group `pid` leads (Unix: `killpg`, for a process spawned with
+/// [`isolate_process_tree`]). Does nothing on Windows: a pid alone names no job, and the pid of
+/// a process nobody holds a handle to may already be another program's. A spawner that has the
+/// child uses its [`ProcessTreeGuard`]. Never `0` or `1`.
+#[allow(unused_variables)]
+pub fn kill_group_of(pid: u32) {
+    #[cfg(unix)]
+    if pid > 1 {
+        // SAFETY: a plain signal to a process group the caller created.
+        unsafe {
+            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+        }
+    }
+}
+
 /// Tracks a freshly spawned child well enough for a later kill (explicit,
 /// via [`ProcessTreeGuard::kill`], or on `Drop`) to tear down its WHOLE
 /// process tree — see this module's own doc. Built from the
@@ -84,6 +144,10 @@ pub fn isolate_process_tree_std(command: &mut std::process::Command) {
 pub struct ProcessTreeGuard {
     #[cfg(windows)]
     job: Option<win_job::Job>,
+    /// Without a job (it could not be made or assigned): our own handle to the process, which is
+    /// all [`ProcessTreeGuard::kill`] can then stop.
+    #[cfg(windows)]
+    process: Option<std::os::windows::io::OwnedHandle>,
     #[cfg(unix)]
     pid: Option<u32>,
 }
@@ -105,8 +169,12 @@ impl ProcessTreeGuard {
             // doesn't implement that trait for `Child`) — `None` only if
             // the child has already been polled to completion, which
             // can't happen this early.
-            ProcessTreeGuard {
-                job: child.raw_handle().and_then(win_job::Job::create_and_assign),
+            match child.raw_handle() {
+                Some(handle) => ProcessTreeGuard::from_handle(handle),
+                None => ProcessTreeGuard {
+                    job: None,
+                    process: None,
+                },
             }
         }
         #[cfg(unix)]
@@ -122,9 +190,7 @@ impl ProcessTreeGuard {
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
-            ProcessTreeGuard {
-                job: win_job::Job::create_and_assign(child.as_raw_handle()),
-            }
+            ProcessTreeGuard::from_handle(child.as_raw_handle())
         }
         #[cfg(unix)]
         {
@@ -140,7 +206,23 @@ impl ProcessTreeGuard {
     /// started children before it was assigned; those stay outside the job.
     #[cfg(windows)]
     pub fn from_raw_handle(handle: std::os::windows::io::RawHandle) -> Option<Self> {
-        win_job::Job::create_and_assign(handle).map(|job| ProcessTreeGuard { job: Some(job) })
+        win_job::Job::create_and_assign(handle).map(|job| ProcessTreeGuard {
+            job: Some(job),
+            process: None,
+        })
+    }
+
+    /// A job for the process behind `handle`; when that fails, a duplicate of the handle to stop
+    /// the process alone with.
+    #[cfg(windows)]
+    fn from_handle(handle: std::os::windows::io::RawHandle) -> Self {
+        let job = win_job::Job::create_and_assign(handle);
+        let process = if job.is_none() {
+            win_job::duplicate(handle)
+        } else {
+            None
+        };
+        ProcessTreeGuard { job, process }
     }
 
     /// Kills every process in the tree right now. Idempotent — safe to
@@ -152,12 +234,52 @@ impl ProcessTreeGuard {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             job.terminate();
+        } else if let Some(process) = &self.process {
+            win_job::terminate_process(process);
         }
         #[cfg(unix)]
         if let Some(pid) = self.pid {
             unix_kill::kill_process_group(pid);
         }
     }
+}
+
+/// Starts `command` in its own process group (Unix) or in a Job Object from its first
+/// instruction (Windows), and returns the child with the guard that stops the whole tree. The
+/// Windows child is created suspended, assigned to the job, and only then resumed, so nothing it
+/// starts (`sh.exe` starting `bash.exe` at once) can slip out of the job.
+pub fn spawn_tree(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<(tokio::process::Child, ProcessTreeGuard)> {
+    #[cfg(windows)]
+    {
+        spawn_windows_job(command)
+    }
+    #[cfg(unix)]
+    {
+        isolate_process_tree(command);
+        let child = command.spawn()?;
+        let guard = ProcessTreeGuard::new(&child);
+        Ok((child, guard))
+    }
+}
+
+/// [`spawn_tree`]'s Windows half, for a caller that wants no process group on Unix.
+#[cfg(windows)]
+pub fn spawn_windows_job(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<(tokio::process::Child, ProcessTreeGuard)> {
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
+    command.creation_flags(crate::process::creation_flags() | CREATE_SUSPENDED);
+    let mut child = command.spawn()?;
+    let guard = ProcessTreeGuard::new(&child);
+    let resumed = child.raw_handle().is_some_and(win_job::resume_process);
+    if !resumed {
+        guard.kill();
+        let _ = child.start_kill();
+        return Err(std::io::Error::other("could not resume the new process"));
+    }
+    Ok((child, guard))
 }
 
 /// Unix's own half of the "sweep the tree on drop, not just on an explicit
@@ -639,9 +761,8 @@ mod unix_kill {
 
 #[cfg(windows)]
 mod win_job {
-    use std::os::windows::io::RawHandle;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 
-    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -650,48 +771,81 @@ mod win_job {
 
     /// One Job Object, with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` set and a
     /// single process already assigned to it — see this module's parent
-    /// doc for what that buys.
-    pub(super) struct Job(RawHandle);
+    /// doc for what that buys. The handle is an [`OwnedHandle`]: it is
+    /// `Send + Sync`, and dropping it closes the job's last handle (which
+    /// kills anything still running in it, whether or not `terminate` was
+    /// ever called explicitly).
+    pub(super) struct Job(OwnedHandle);
+
+    /// Our own handle to the same process (same access), for stopping it when no job could be
+    /// made.
+    pub(super) fn duplicate(handle: RawHandle) -> Option<OwnedHandle> {
+        use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let mut out = std::ptr::null_mut();
+        // SAFETY: `handle` is open; the pseudo handle of the current process is always valid.
+        let ok = unsafe {
+            let me = GetCurrentProcess();
+            DuplicateHandle(me, handle, me, &mut out, 0, 0, DUPLICATE_SAME_ACCESS)
+        };
+        // SAFETY: on success `out` is a new handle only this function holds.
+        (ok != 0 && !out.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(out) })
+    }
+
+    /// Stops the one process behind a handle from [`duplicate`].
+    pub(super) fn terminate_process(handle: &OwnedHandle) {
+        // SAFETY: the handle is open for as long as the reference lives.
+        unsafe {
+            windows_sys::Win32::System::Threading::TerminateProcess(handle.as_raw_handle(), 1);
+        }
+    }
+
+    /// Resumes the (suspended, newly created) process behind `handle`: `NtResumeProcess`, which
+    /// resumes all its threads. `false` when it fails.
+    pub(super) fn resume_process(handle: RawHandle) -> bool {
+        #[link(name = "ntdll", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn NtResumeProcess(process: *mut core::ffi::c_void) -> i32;
+        }
+        // SAFETY: `handle` is an open process handle with full access (the child's own); a
+        // non-negative NTSTATUS is success.
+        unsafe { NtResumeProcess(handle) >= 0 }
+    }
 
     impl Job {
         /// `None` on any failure along the way (job creation, setting the
         /// limit, or assigning `process_handle`) — best-effort, per
-        /// `ProcessTreeGuard::new`'s own doc; any handle already opened is
-        /// closed before returning `None` so nothing leaks.
+        /// `ProcessTreeGuard::new`'s own doc; the job handle is closed
+        /// (by the `OwnedHandle`'s drop) before returning `None`.
         pub(super) fn create_and_assign(process_handle: RawHandle) -> Option<Job> {
             // SAFETY: no attributes/name needed; a null name is
             // documented as valid (creates an unnamed job).
-            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() {
+            let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if raw.is_null() {
                 return None;
             }
+            // SAFETY: `raw` is a valid, open handle this function alone owns.
+            let job = unsafe { OwnedHandle::from_raw_handle(raw) };
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             // SAFETY: `info` is a validly initialized (zeroed, then one
             // field set), correctly sized struct matching what this info
-            // class expects; `job` was just created above.
+            // class expects; `job` is open.
             let set_ok = unsafe {
                 SetInformationJobObject(
-                    job,
+                    job.as_raw_handle(),
                     JobObjectExtendedLimitInformation,
                     &info as *const _ as *const core::ffi::c_void,
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 )
             };
             if set_ok == 0 {
-                // SAFETY: `job` is a valid, still-open handle this
-                // function alone owns so far.
-                unsafe {
-                    CloseHandle(job);
-                }
                 return None;
             }
             // SAFETY: both handles are valid and open.
-            let assign_ok = unsafe { AssignProcessToJobObject(job, process_handle) };
+            let assign_ok =
+                unsafe { AssignProcessToJobObject(job.as_raw_handle(), process_handle) };
             if assign_ok == 0 {
-                unsafe {
-                    CloseHandle(job);
-                }
                 return None;
             }
             Some(Job(job))
@@ -699,34 +853,10 @@ mod win_job {
 
         /// Kills every process currently in this job.
         pub(super) fn terminate(&self) {
-            // SAFETY: `self.0` is a valid, open job handle for this
-            // struct's whole lifetime (never closed except by `Drop`).
+            // SAFETY: the handle is valid and open for this struct's whole
+            // lifetime (only closed when the `OwnedHandle` drops).
             unsafe {
-                TerminateJobObject(self.0, 1);
-            }
-        }
-    }
-
-    // SAFETY: a Windows `HANDLE` (`RawHandle` here) is an opaque token the
-    // OS itself synchronizes access to for the operations this type
-    // actually performs (`TerminateJobObject`/`CloseHandle`) — safe to use
-    // from whichever thread ends up owning this `Job` after being moved,
-    // same as `std::process::Child` itself (which also wraps a raw
-    // `HANDLE` and is `Send`) already relies on.
-    unsafe impl Send for Job {}
-
-    impl Drop for Job {
-        fn drop(&mut self) {
-            // `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` means closing the job's
-            // last handle (this one — nothing else in this process ever
-            // holds a second one) kills anything still running in it,
-            // whether or not `terminate` was ever called explicitly — see
-            // this module's own parent doc.
-            //
-            // SAFETY: `self.0` is a valid, open handle this is the only
-            // (and last) owner of.
-            unsafe {
-                CloseHandle(self.0);
+                TerminateJobObject(self.0.as_raw_handle(), 1);
             }
         }
     }
@@ -909,5 +1039,65 @@ mod tests {
     #[test]
     fn nothing_noted_does_nothing() {
         DescendantSet::default().kill_survivors();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    /// `spawn_tree` starts the child suspended, puts it in the job and resumes it: it runs, and
+    /// killing the tree also takes the grandchild (a `ping` holding the inherited stdout open),
+    /// which shows as the pipe reaching EOF.
+    ///
+    /// `ping` by its full `%SystemRoot%\System32` path, not by name — see
+    /// `serpiff_server::proc_tree::tests::killing_the_tree_takes_the_grandchild`'s own doc
+    /// (the Windows twin of this test, in the crate that actually hit this): `cmd.exe`'s own
+    /// external-command search breaks once `%PATH%` is unusually long, which has nothing to do
+    /// with the Job Object/`NtResumeProcess` logic this test exists to check.
+    #[tokio::test]
+    async fn spawn_tree_runs_the_child_and_kill_takes_the_grandchild() {
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let ping = format!("{system_root}\\System32\\ping.exe");
+        let mut command = crate::process::tokio_command("cmd");
+        command
+            .args(["/c", &ping, "-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let (mut child, tree) = spawn_tree(&mut command).expect("cmd starts");
+        let pid = child.id().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let mut seen = String::new();
+        let mut buf = [0u8; 256];
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        // `ping`'s first line ("Pinging 127.0.0.1 …", in any language the address is in it) shows
+        // the grandchild is running and holds the pipe.
+        while !seen.contains("127.0.0.1") {
+            let n = tokio::time::timeout_at(deadline, stdout.read(&mut buf))
+                .await
+                .expect("the resumed child prints")
+                .unwrap();
+            assert!(n > 0, "the pipe closed before the child printed");
+            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        assert!(pid_alive(pid));
+        tree.kill();
+        let mut rest = Vec::new();
+        let eof =
+            tokio::time::timeout(Duration::from_secs(10), stdout.read_to_end(&mut rest)).await;
+        assert!(
+            eof.is_ok(),
+            "the pipe closes only when the grandchild is dead too"
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(10), child.wait()).await;
+        assert!(!pid_alive(pid));
+    }
+
+    #[test]
+    fn pid_zero_is_not_alive_and_this_process_is() {
+        assert!(!pid_alive(0));
+        assert!(pid_alive(std::process::id()));
     }
 }

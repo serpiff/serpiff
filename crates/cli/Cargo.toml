@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 serpiff-core.workspace = true
 serpiff-i18n.workspace = true
+serpiff-lsp.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 serde.workspace = true

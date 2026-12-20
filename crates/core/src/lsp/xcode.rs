@@ -1056,7 +1056,9 @@ async fn read_all<R: tokio::io::AsyncRead + Unpin>(stream: Option<R>) -> String 
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-#[cfg(test)]
+// Xcode is not offered on Windows (docs/design.md §109), and these tests build
+// Unix paths and file names.
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
     use tempfile::TempDir;

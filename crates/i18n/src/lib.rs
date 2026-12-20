@@ -259,6 +259,7 @@ messages! {
     MenuAppQuit("menu.app.quit") { en: "Quit {name}", ja: "{name}を終了" },
     MenuFile("menu.file") { en: "File", ja: "ファイル" },
     MenuFileCloseWindow("menu.file.closeWindow") { en: "Close Window", ja: "ウィンドウを閉じる" },
+    MenuFileExit("menu.file.exit") { en: "Exit", ja: "終了" },
     MenuEdit("menu.edit") { en: "Edit", ja: "編集" },
     MenuEditUndo("menu.edit.undo") { en: "Undo", ja: "取り消す" },
     MenuEditRedo("menu.edit.redo") { en: "Redo", ja: "やり直す" },
@@ -454,12 +455,12 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_dictionary_has_the_37_menu_entries_and_only_menu_dialog_serp_chat_and_push_keys() {
+    fn the_dictionary_has_the_38_menu_entries_and_only_menu_dialog_serp_chat_and_push_keys() {
         let menu = Message::ALL
             .iter()
             .filter(|m| m.key().starts_with("menu."))
             .count();
-        assert_eq!(menu, 37);
+        assert_eq!(menu, 38);
         let dialog = Message::ALL
             .iter()
             .filter(|m| m.key().starts_with("dialog."))

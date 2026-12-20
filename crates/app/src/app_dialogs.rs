@@ -50,6 +50,7 @@ pub enum Kind {
     /// This copy does not run from an `.app`, so it cannot replace itself.
     UpdateNotABundle,
     /// `Open at Login` could not be switched (`enable`: it was being turned on).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     OpenAtLoginFailed { enable: bool, error: String },
 }
 

@@ -12,6 +12,7 @@ import { failureMessage, failureText } from './failureText';
 import type { T } from '../i18n';
 import { errorReason, startingReasonText } from './lspUnavailableText';
 import { langDisplayName } from './langDisplayName';
+import { modKeyName } from './platform';
 import { errorPreparing, isLspNotReadyError } from './lspStartingText';
 import type { Preparing } from './lspStartingText';
 import type { ToastTone } from './toasts';
@@ -57,8 +58,8 @@ export function pendingStartToast(language: string, preparing: Preparing, t: T):
 
 /** The toast when a pending click gave up waiting (`PENDING_PREPARING_TIMEOUT_MS`). */
 export function pendingGaveUpToast(language: string, t: T, preparing: Preparing = false): PeekToast {
-  if (preparing === 'setup') return { text: t('diff.peek.setupStillRunning'), tone: 'info' };
-  return { text: t('diff.peek.serverStillStarting', { name: langDisplayName(language) }), tone: 'info' };
+  if (preparing === 'setup') return { text: t('diff.peek.setupStillRunning', { key: modKeyName }), tone: 'info' };
+  return { text: t('diff.peek.serverStillStarting', { name: langDisplayName(language), key: modKeyName }), tone: 'info' };
 }
 
 /** The toast for a failed `lsp/definition` that is not "not ready": the reason when the server

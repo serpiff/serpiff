@@ -83,12 +83,31 @@ fn main() -> anyhow::Result<()> {
     //
     // SAFETY: no thread exists yet (the runtime below is the first).
     unsafe { std::env::remove_var("SERPIFF_BOT_ID") };
+    // Windows dev builds only (docs/design.md §109 「開発用ビルドの PATH」, Issue
+    // #1657): before the runtime below spawns any thread, drop cargo's
+    // build-script directories from this process's own `PATH`. `None` on
+    // every other platform, where this never ran at all (not even as a 0);
+    // the count, when there is one, is logged once tracing is up, inside
+    // `run_serve`.
+    let removed_build_dirs: Option<usize> = {
+        #[cfg(windows)]
+        {
+            // SAFETY: still the only thread in the process.
+            Some(unsafe { serpiff_server::cargo_path::apply() })
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     let result = runtime.block_on(async {
         match cli.command {
-            Command::Serve { port, open, token } => run_serve(port, open, token).await,
+            Command::Serve { port, open, token } => {
+                run_serve(port, open, token, removed_build_dirs).await
+            }
         }
     });
     runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
@@ -174,11 +193,28 @@ fn register_exit_on_second_ctrl_c() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn run_serve(port: Option<u16>, open: bool, token: Option<String>) -> anyhow::Result<()> {
+async fn run_serve(
+    port: Option<u16>,
+    open: bool,
+    token: Option<String>,
+    removed_build_dirs: Option<usize>,
+) -> anyhow::Result<()> {
     // Tracing first (synchronous, instant) so the "shutting down" line is
     // never lost; then the counter, before anything slow, so a Ctrl+C during
     // startup is counted too.
     init_tracing();
+    // Logged here, not where `cargo_path::apply` ran in `main`: tracing
+    // isn't initialized yet at that point. docs/design.md §109 「開発用ビルドの
+    // PATH」, Issue #1657. Logged every time on Windows, even when nothing
+    // was removed (a 0 is how a drift in the comparison would surface,
+    // instead of silence); `None` on every other platform, where this never
+    // ran at all, logs nothing.
+    if let Some(removed_build_dirs) = removed_build_dirs {
+        tracing::info!(
+            removed_build_dirs,
+            "dropped cargo build-script directories from PATH (Issue #1657)"
+        );
+    }
     let shutdown = count_ctrl_c()?;
 
     let dirs = serpiff_core::config::dirs();

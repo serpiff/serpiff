@@ -11,6 +11,8 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "set_close_session_enabled",
+            // docs/design.md §57, §109: the page hands over the zoom-in keys the Windows menu cannot match.
+            "zoom_in",
             "quit_app",
             // docs/design.md §64: the page hands its `serpiff-` localStorage to the app.
             "save_local_storage",

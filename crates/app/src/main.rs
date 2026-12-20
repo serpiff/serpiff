@@ -50,7 +50,6 @@ mod hidden_console;
 mod licenses_window;
 #[cfg(unix)]
 mod login_path;
-#[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
 mod open_at_login;
@@ -64,8 +63,8 @@ mod zoom;
 #[cfg(target_os = "macos")]
 mod zoom_key;
 
-/// Enables or disables the macOS `Session > Close Session` item (docs/design.md
-/// §17 「メニュー」). A no-op elsewhere: there is no menu to update.
+/// Enables or disables the `Session > Close Session` item (docs/design.md §17 「メニュー」,
+/// §109).
 ///
 /// The value belongs to the calling window; the menu shows the focused window's (docs/design.md
 /// §89 「ウィンドウの枠」).
@@ -75,7 +74,6 @@ fn set_close_session_enabled(app: AppHandle, window: WebviewWindow, enabled: boo
         return;
     };
     windows::with(&app, |w| w.set_close_session_enabled(slot, enabled));
-    #[cfg(target_os = "macos")]
     menu::apply_window_items(&app);
 }
 
@@ -185,6 +183,7 @@ fn open_new_window(
     }
     #[cfg(not(target_os = "macos"))]
     {
+        // The page does not offer the button there (`Role::can_open_new_window`); this only answers a call that comes anyway.
         Err("a second window is opened on macOS only".to_string())
     }
 }
@@ -197,6 +196,16 @@ fn focus_self(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     let slot = caller_slot(&window)?;
     reveal_window_now(&app, slot, true);
     Ok(())
+}
+
+/// Zooms the view in (the same as the View menu's `Zoom In`): the keys the menu's accelerator cannot match on Windows (`Ctrl++`,
+/// and the `=` of a JIS keyboard, docs/design.md §57 「操作」, §109), which the page catches and hands over. Only a window of the app.
+#[tauri::command]
+fn zoom_in(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    caller_slot(&window)?;
+    let handle = app.clone();
+    app.run_on_main_thread(move || menu::zoom_in_by_key(&handle))
+        .map_err(|e| e.to_string())
 }
 
 /// Quits the app: the consent screen's `同意しない` (docs/design.md §22 「使用許諾契約書と
@@ -311,12 +320,23 @@ static HIDDEN_CONSOLE: std::sync::OnceLock<hidden_console::Outcome> = std::sync:
 #[cfg(unix)]
 static LOGIN_PATH: std::sync::OnceLock<login_path::Outcome> = std::sync::OnceLock::new();
 
+/// How many cargo build-script directories `main`'s call to
+/// `serpiff_server::cargo_path::apply` removed from this process's own
+/// `PATH` before anything else ran (Windows only) — remembered here so
+/// `setup` can log it once logging exists. docs/design.md §109 「開発用ビルドの
+/// PATH」, Issue #1657.
+#[cfg(windows)]
+static REMOVED_BUILD_DIRS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
 /// Whether this process was started by the login item, or by a `serp` run with `SERPIFF_START_HIDDEN=1` (docs/design.md §30,
 /// §107: the same variable; macOS only; always `false` elsewhere):
 /// the windows are built and the pages load, but nothing shows them until a reveal
 /// ([`reveal_windows_now`]). Read once at startup; each window's own first-show state is in
 /// `windows.rs` (docs/design.md §89: per window).
 static LAUNCHED_AT_LOGIN: AtomicBool = AtomicBool::new(false);
+
+/// The variable the login item sets (docs/design.md §17 「常駐とログイン時の起動」, §30).
+pub(crate) const LAUNCHED_AT_LOGIN_ENV: &str = "SERPIFF_LAUNCHED_AT_LOGIN";
 
 /// `SERPIFF_LAUNCHED_AT_LOGIN`'s value: only `1` means a login launch.
 #[cfg(any(target_os = "macos", test))]
@@ -327,18 +347,32 @@ fn is_login_launch(value: Option<&std::ffi::OsStr>) -> bool {
 /// The `SERPIFF_HOME` the dev build (identifier `com.serpiff.dev`) sets for itself so it runs
 /// beside the installed app with its own data (docs/design.md §17 「開発版との同時起動」).
 /// `None` when it should stay as it is: another identifier, `SERPIFF_HOME` already given (an
-/// empty one counts as unset), or no usable `HOME`.
+/// empty one counts as unset), or no usable base. `base` is the `HOME` of Unix (the directory is
+/// `~/.local/share/serpiff-dev`) or, with `windows`, the `LOCALAPPDATA` (`%LOCALAPPDATA%\serpiff-dev`,
+/// docs/design.md §109) — [`DEV_HOME_BASE_ENV`] names which one the caller reads.
 fn dev_serpiff_home(
     identifier: &str,
     serpiff_home: Option<&std::ffi::OsStr>,
-    home: Option<&std::ffi::OsStr>,
+    base: Option<&std::ffi::OsStr>,
+    windows: bool,
 ) -> Option<PathBuf> {
     if identifier != "com.serpiff.dev" || serpiff_home.is_some_and(|v| !v.is_empty()) {
         return None;
     }
-    let home = home.filter(|h| !h.is_empty())?;
-    Some(Path::new(home).join(".local/share/serpiff-dev"))
+    let base = Path::new(base.filter(|h| !h.is_empty())?);
+    Some(if windows {
+        base.join("serpiff-dev")
+    } else {
+        base.join(".local/share/serpiff-dev")
+    })
 }
+
+/// The environment variable [`dev_serpiff_home`]'s `base` is read from.
+const DEV_HOME_BASE_ENV: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "HOME"
+};
 
 /// Managed state: the running server's shutdown token, filled in by
 /// `on_listening` once `serve_with` actually binds. `None` beforehand (a
@@ -403,6 +437,93 @@ const SHOW_FALLBACK: Duration = Duration::from_secs(5);
 /// it just finished loading (see `on_listening`'s `on_page_load`).
 const FIRST_PAINT_GRACE: Duration = Duration::from_millis(120);
 
+/// What the window-state plugin saves: everything but `VISIBLE` (see where the plugin is added). The Windows update saves it by hand
+/// ([`updater`]'s `before_installer_exit`) because `process::exit` skips `RunEvent::Exit`.
+pub(crate) fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
+    tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE
+}
+
+/// The links of a launch: its arguments' ([`links_in_args`]), except those an update's relaunch repeats. The installer starts the
+/// new version with the old process's own arguments (`/ARGS`, tauri-plugin-updater), so a process that a Chrome link started would
+/// open that old link again. `repeated`: the links [`updater::take_relaunch_mark`] named; a different link in the arguments is a
+/// new one (a second launch cannot be told from the relaunch otherwise).
+#[cfg(any(not(target_os = "macos"), test))]
+fn links_for_launch<S: AsRef<std::ffi::OsStr>>(
+    args: impl IntoIterator<Item = S>,
+    repeated: &[String],
+) -> Vec<String> {
+    let mut links = links_in_args(args);
+    links.retain(|link| !repeated.contains(link));
+    links
+}
+
+/// The `serpiff://` links among a process's arguments (docs/design.md §37, §109): Windows starts the app with the link
+/// as an argument (`"serpiff.exe" "%1"`, which is what the scheme's registry entry says), both a first launch and the second
+/// process that single-instance hands over. The scheme is matched without regard to case, as URLs are. The server checks
+/// the rest of each link (a command line can be typed by anyone, so nothing here trusts it more than a link).
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn links_in_args<S: AsRef<std::ffi::OsStr>>(
+    args: impl IntoIterator<Item = S>,
+) -> Vec<String> {
+    // The first argument is the executable.
+    args.into_iter()
+        .skip(1)
+        .filter_map(|arg| arg.as_ref().to_str().map(str::to_owned))
+        .filter(|arg| {
+            arg.get(..SCHEME_PREFIX.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(SCHEME_PREFIX))
+        })
+        .collect()
+}
+
+/// What a `serpiff://` link starts with.
+#[cfg(any(not(target_os = "macos"), test))]
+const SCHEME_PREFIX: &str = "serpiff://";
+
+/// Hands links to the server like macOS's `RunEvent::Opened` does (`OpenLinks`). Fails only when the server task has ended:
+/// quitting.
+#[cfg(not(target_os = "macos"))]
+fn send_links(app: &AppHandle, links: Vec<String>) {
+    let open_links = app.state::<OpenLinks>();
+    for link in links {
+        let _ = open_links.sender.send(link);
+    }
+}
+
+/// Windows: the deep-link plugin, which writes the scheme's registration for a copy the installer did not (`register_scheme`).
+/// The links themselves are read from the arguments ([`links_in_args`]), not from the plugin, whose single-argument rule
+/// would miss a second argument added by the browser.
+#[cfg(windows)]
+fn with_deep_link(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.plugin(tauri_plugin_deep_link::init())
+}
+
+#[cfg(not(windows))]
+fn with_deep_link(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+}
+
+/// Makes this copy the handler of `serpiff://` for the user if it is not yet (Windows; docs/design.md §37, §109). The
+/// NSIS installer writes the registration (HKCU for the per-user install, `plugins.deep-link` in tauri.windows.conf.json); this is for
+/// a copy that was not installed that way (an unpacked release build) or whose key was removed. A debug build never writes it,
+/// so a development run does not take the scheme away from the installed app.
+#[cfg(windows)]
+fn register_scheme(app: &tauri::App) {
+    use tauri_plugin_deep_link::DeepLinkExt;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let links = app.deep_link();
+    match links.is_registered("serpiff") {
+        Ok(true) => {}
+        Ok(false) => match links.register("serpiff") {
+            Ok(()) => tracing::info!("registered the serpiff:// scheme for this copy"),
+            Err(e) => tracing::warn!(error = %e, "failed to register the serpiff:// scheme"),
+        },
+        Err(e) => tracing::warn!(error = %e, "failed to read the serpiff:// registration"),
+    }
+}
+
 fn main() {
     // The pty host (docs/design.md §99): this executable started again to own the
     // terminal's shells. Before anything else, and without Tauri.
@@ -430,11 +551,12 @@ fn main() {
     // below it runs while this is still the only thread of the process.
     #[cfg(target_os = "macos")]
     {
-        let launched =
-            is_login_launch(std::env::var_os(open_at_login::LAUNCHED_AT_LOGIN_ENV).as_deref());
+        let launched = is_login_launch(std::env::var_os(LAUNCHED_AT_LOGIN_ENV).as_deref());
         LAUNCHED_AT_LOGIN.store(launched, Ordering::SeqCst);
-        unsafe { std::env::remove_var(open_at_login::LAUNCHED_AT_LOGIN_ENV) };
     }
+    // Removed on every platform: only macOS acts on it (`LAUNCHED_AT_LOGIN` stays `false` elsewhere, §109), but a
+    // value that came in from the parent must not reach the children (shells, the `serp` the app starts) either way.
+    unsafe { std::env::remove_var(LAUNCHED_AT_LOGIN_ENV) };
 
     // A bot's id (docs/design.md §80) is for the bot's own `claude`, which the chat hub gives it:
     // one in the app's own environment must not reach any child (shells, suggestions, setup
@@ -452,7 +574,8 @@ fn main() {
     if let Some(dir) = dev_serpiff_home(
         &context.config().identifier,
         std::env::var_os("SERPIFF_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
+        std::env::var_os(DEV_HOME_BASE_ENV).as_deref(),
+        cfg!(windows),
     ) {
         unsafe { std::env::set_var("SERPIFF_HOME", dir) };
     }
@@ -474,18 +597,39 @@ fn main() {
     #[cfg(unix)]
     let _ = LOGIN_PATH.set(unsafe { login_path::import() });
 
-    let builder = tauri::Builder::default();
-    // macOS only: Windows/Linux get no menu (a menu there would sit inside the
-    // window), and tauri adds a default menu on macOS alone.
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
-    builder
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+    // Windows dev builds only (docs/design.md §109 「開発用ビルドの PATH」, Issue
+    // #1657): `cargo run` / `tauri dev` push ~130 build-script directories
+    // (whisper-rs-sys) onto this process's own `PATH`, long enough to break
+    // `cmd.exe`'s command lookup (the Storybook build, terminal shims). Drop
+    // them from this process's `PATH` itself, not a child's, so both this
+    // process's own PATH search (language servers, `pwsh`, `tailscale.exe`)
+    // and every child it spawns see the same, shortened `PATH`. Must run
+    // before any other thread exists, same as `login_path::import` above —
+    // nothing above this line spawns one either.
+    //
+    // SAFETY: still the only thread in the process.
+    #[cfg(windows)]
+    let _ = REMOVED_BUILD_DIRS.set(unsafe { serpiff_server::cargo_path::apply() });
+
+    // The macOS application menu, or the menu bar of a Windows window (docs/design.md §17 「メニュー」, §109): a menu
+    // is set explicitly on both, and the one Tauri would add by itself is not wanted.
+    let builder = tauri::Builder::default()
+        .menu(menu::build)
+        .on_menu_event(menu::on_event);
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // A second launch finds the first instance's windows instead of
             // starting a second, independent server (each process binds
             // its own random port and token) — bring the existing windows
             // forward instead (shown if hidden, restored if minimized; the one
             // that had the focus last in front, docs/design.md §89).
+            //
+            // Windows hands a `serpiff://` link over as the second process's argument (macOS as
+            // `RunEvent::Opened`, below; docs/design.md §37, §109).
+            #[cfg(not(target_os = "macos"))]
+            send_links(app, links_in_args(argv));
+            #[cfg(target_os = "macos")]
+            let _ = argv;
             reveal_windows(app);
         }))
         // The plugin only *saves* state for `main` and `second`; restoring is this
@@ -499,21 +643,22 @@ fn main() {
         // left out of what gets saved/restored.
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::all()
-                        - tauri_plugin_window_state::StateFlags::VISIBLE,
-                )
+                .with_state_flags(window_state_flags())
                 .skip_initial_state(windows::Slot::Main.label())
                 .skip_initial_state(windows::Slot::Second.label())
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    // Windows only: registers the `serpiff://` scheme of a release copy the installer did not set up (docs/design.md §37, §109).
+    let builder = with_deep_link(builder);
+    builder
         // Configured by `plugins.updater` in tauri.conf.json; driven from `updater.rs` only (the
         // page's capability does not grant the plugin's commands).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             set_close_session_enabled,
+            zoom_in,
             quit_app,
             save_local_storage,
             save_app_prefs,
@@ -687,6 +832,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         outcome = ?HIDDEN_CONSOLE.get(),
         "hidden console (Windows 11 24H2+; children inherit it instead of opening windows)"
     );
+    // Logged every time on Windows, even when nothing was removed: a 0 here
+    // is how a drift in `cargo_path`'s comparison (a changed `target`
+    // layout, say) would show up, instead of silently logging nothing.
+    // docs/design.md §109 「開発用ビルドの PATH」, Issue #1657.
+    #[cfg(windows)]
+    if let Some(&removed) = REMOVED_BUILD_DIRS.get() {
+        tracing::info!(
+            removed_build_dirs = removed,
+            "dropped cargo build-script directories from PATH (Issue #1657)"
+        );
+    }
     #[cfg(unix)]
     match LOGIN_PATH.get() {
         Some(login_path::Outcome::Imported { path }) => {
@@ -756,6 +912,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Read (and deleted) once per launch, whatever the web does with it (docs/design.md §17
     // 「更新の後の変更点の表示」).
     let whats_new = whats_new::hook(whats_new::take_mark(&dirs.state, env!("CARGO_PKG_VERSION")));
+    // The link that launched the app (Windows hands it over as an argument; macOS as `Opened`). Not the one an update's
+    // relaunch repeats. The mark is taken on every launch so that it never outlives the one it was written for.
+    let repeated = updater::take_relaunch_mark(&dirs.state).unwrap_or_default();
+    #[cfg(not(target_os = "macos"))]
+    send_links(
+        &app_handle,
+        links_for_launch(std::env::args_os(), &repeated),
+    );
+    #[cfg(target_os = "macos")]
+    let _ = repeated;
+    #[cfg(windows)]
+    register_scheme(app);
     // Links that arrived since launch wait in the channel until the server listens.
     let link_receiver = app.state::<OpenLinks>().receiver.lock().unwrap().take();
     // The App menu's `Language` writes `ui_language` through this, bound by the server at
@@ -902,10 +1070,7 @@ fn language_hook(app_handle: AppHandle) -> serpiff_server::LanguageHook {
     Arc::new(move |setting, lang| {
         // Every platform: the native dialogs follow it too (docs/design.md §44).
         ui_lang::set(&app_handle, lang);
-        #[cfg(target_os = "macos")]
         menu::set_language(&app_handle, setting, lang);
-        #[cfg(not(target_os = "macos"))]
-        let _ = (&app_handle, setting);
         // Before consent the web has no SSE stream, so tell it to fetch `/api/language` again.
         // No window yet (the hook also runs at startup, before `on_listening`): nothing to tell.
         let handle = app_handle.clone();
@@ -1029,6 +1194,7 @@ fn on_listening(
             .permission("core:event:allow-listen")
             .permission("core:event:allow-unlisten")
             .permission("allow-set-close-session-enabled")
+            .permission("allow-zoom-in")
             // The window's role and the other window (docs/design.md §89).
             .permission("allow-window-role")
             .permission("allow-window-fixed-mode")
@@ -1136,7 +1302,6 @@ fn on_listening(
     }
     // The titles, the roles and the menu come from the latest state (docs/design.md §89).
     windows::changed(&app_handle);
-    #[cfg(target_os = "macos")]
     menu::sync_zoom(&app_handle);
     // Update checks (docs/design.md §17 「自動更新」): once per process, after a delay that
     // lets the window show first; release builds only.
@@ -1602,9 +1767,23 @@ fn reveal_window_now(app: &AppHandle, slot: Slot, focus: bool) {
     }
 }
 
+/// The Windows update's stop (docs/design.md §109): `Update::install` ends the process right after it starts the installer, so
+/// the server (and with it the chats' and terminals' processes) has to be stopped and awaited before it. The `quit` marks
+/// are not written (the caller wrote the `update` ones) and the terminals' shells are not kept (§99 is macOS only).
+/// Blocking: not for the main thread.
+pub(crate) fn stop_server_for_update(app_handle: &AppHandle) {
+    QUIT_MARK_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+    cancel_server(app_handle);
+    wait_for_server_exit(app_handle);
+}
+
 /// The last window is going away: stops the server. The license and agreement windows must not
 /// keep the process alive.
 fn stop_with_window(app_handle: &AppHandle) {
+    // Before the server stops: the marks tell which conversations are answering by their processes (docs/design.md
+    // §67 "Quit のあとの再開"). On macOS the window's closing hides it and `ExitRequested` does this; where closing the
+    // last window ends the app (Windows) this is the first thing that runs, and `ExitRequested` would be too late.
+    mark_chats_for_quit(app_handle);
     cancel_server(app_handle);
     licenses_window::destroy(app_handle);
 }
@@ -1671,7 +1850,12 @@ fn is_storybook_iframe_url(url: &tauri::Url, storybook_port: u16) -> bool {
 /// `message` is the dictionary entry for the failure (with an `{error}` slot),
 /// `error` the error's own text, which stays untranslated. The language is the
 /// dialogs' (docs/design.md §44): the OS's before the server has reported one.
-fn show_fatal_error_dialog(app_handle: &AppHandle, log_path: &Path, message: Message, error: &str) {
+pub(crate) fn show_fatal_error_dialog(
+    app_handle: &AppHandle,
+    log_path: &Path,
+    message: Message,
+    error: &str,
+) {
     let lang = ui_lang::current(app_handle);
     app_handle
         .dialog()
@@ -1811,6 +1995,85 @@ fn init_logging(dirs: &Dirs) -> PathBuf {
     }
 
     log_path
+}
+
+#[cfg(test)]
+mod links_for_launch_tests {
+    use super::links_for_launch;
+
+    const LINK: &str = "serpiff://open?session=3";
+
+    #[test]
+    fn an_ordinary_launch_opens_its_link() {
+        assert_eq!(links_for_launch(["serpiff.exe", LINK], &[]), [LINK]);
+    }
+
+    #[test]
+    fn the_launch_an_update_made_drops_the_link_it_repeats() {
+        let repeated = [LINK.to_owned()];
+        assert!(links_for_launch(["serpiff.exe", LINK], &repeated).is_empty());
+        assert!(links_for_launch(["serpiff.exe"], &repeated).is_empty());
+    }
+
+    #[test]
+    fn a_link_the_update_did_not_repeat_is_opened() {
+        let repeated = [LINK.to_owned()];
+        let other = "serpiff://open?session=4";
+        assert_eq!(links_for_launch(["serpiff.exe", other], &repeated), [other]);
+    }
+}
+
+#[cfg(test)]
+mod links_in_args_tests {
+    use super::links_in_args;
+    use std::ffi::OsString;
+
+    const LINK: &str = "serpiff://open?session=3";
+
+    #[test]
+    fn a_link_after_the_executable_is_taken() {
+        assert_eq!(links_in_args(["serpiff.exe", LINK]), [LINK]);
+    }
+
+    #[test]
+    fn the_executable_is_never_a_link() {
+        assert!(links_in_args([LINK]).is_empty());
+    }
+
+    #[test]
+    fn no_arguments_and_other_arguments_give_none() {
+        assert!(links_in_args(["serpiff.exe"]).is_empty());
+        assert!(
+            links_in_args(["serpiff.exe", "--flag", "C:\\x\\y", "https://example.com/"]).is_empty()
+        );
+        assert!(
+            links_in_args(["serpiff.exe", "serpiff:", "serpiff:/x", "xserpiff://a"]).is_empty()
+        );
+    }
+
+    #[test]
+    fn the_scheme_is_matched_without_regard_to_case_and_the_link_is_kept_as_it_is() {
+        assert_eq!(
+            links_in_args(["serpiff.exe", "SERPIFF://Open?Session=3"]),
+            ["SERPIFF://Open?Session=3"]
+        );
+    }
+
+    #[test]
+    fn every_link_is_taken_and_the_rest_ignored() {
+        assert_eq!(
+            links_in_args(["serpiff.exe", "--x", LINK, "serpiff://open?session=4"]),
+            [LINK, "serpiff://open?session=4"]
+        );
+    }
+
+    #[test]
+    fn an_argument_that_is_not_utf8_or_is_short_does_not_stop_the_scan() {
+        // A multi-byte character at the prefix's length must not panic a byte slice.
+        assert!(links_in_args(["serpiff.exe", "日本語日本語日本語", "s"]).is_empty());
+        let args: Vec<OsString> = vec!["serpiff.exe".into(), LINK.into()];
+        assert_eq!(links_in_args(args), [LINK]);
+    }
 }
 
 #[cfg(test)]
@@ -1993,46 +2256,92 @@ mod dev_home_tests {
 
     const DEV: &str = "com.serpiff.dev";
 
+    /// What the dev build's directory is under a Unix home, whatever the OS the test runs on.
+    fn unix_dir(home: &str) -> Option<PathBuf> {
+        Some(Path::new(home).join(".local/share/serpiff-dev"))
+    }
+
     #[test]
     fn dev_without_serpiff_home_gets_the_dev_dir() {
-        let got = dev_serpiff_home(DEV, None, Some(OsStr::new("/Users/x")));
+        let got = dev_serpiff_home(DEV, None, Some(OsStr::new("/Users/x")), false);
+        assert_eq!(got, unix_dir("/Users/x"));
+    }
+
+    #[test]
+    fn dev_on_windows_gets_a_dir_under_local_app_data() {
+        let local = "C:\\Users\\x\\AppData\\Local";
+        let got = dev_serpiff_home(DEV, None, Some(OsStr::new(local)), true);
+        assert_eq!(got, Some(Path::new(local).join("serpiff-dev")));
+    }
+
+    /// The real thing, on the OS that has it: `%LOCALAPPDATA%\serpiff-dev`, with Windows' own separators.
+    #[cfg(windows)]
+    #[test]
+    fn dev_on_windows_is_spelled_with_backslashes() {
+        let got = dev_serpiff_home(
+            DEV,
+            None,
+            Some(OsStr::new("C:\\Users\\x\\AppData\\Local")),
+            cfg!(windows),
+        );
         assert_eq!(
             got,
-            Some(PathBuf::from("/Users/x/.local/share/serpiff-dev"))
+            Some(PathBuf::from("C:\\Users\\x\\AppData\\Local\\serpiff-dev"))
         );
+        assert_eq!(DEV_HOME_BASE_ENV, "LOCALAPPDATA");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn dev_off_windows_reads_home() {
+        assert_eq!(DEV_HOME_BASE_ENV, "HOME");
     }
 
     #[test]
     fn dev_with_an_empty_serpiff_home_counts_as_unset() {
-        let got = dev_serpiff_home(DEV, Some(OsStr::new("")), Some(OsStr::new("/Users/x")));
-        assert_eq!(
-            got,
-            Some(PathBuf::from("/Users/x/.local/share/serpiff-dev"))
-        );
+        for windows in [false, true] {
+            let got = dev_serpiff_home(
+                DEV,
+                Some(OsStr::new("")),
+                Some(OsStr::new("/Users/x")),
+                windows,
+            );
+            assert!(got.is_some(), "windows: {windows}");
+        }
     }
 
     #[test]
     fn dev_with_a_given_serpiff_home_keeps_it() {
-        let got = dev_serpiff_home(
-            DEV,
-            Some(OsStr::new("/tmp/h")),
-            Some(OsStr::new("/Users/x")),
-        );
-        assert_eq!(got, None);
+        for windows in [false, true] {
+            let got = dev_serpiff_home(
+                DEV,
+                Some(OsStr::new("/tmp/h")),
+                Some(OsStr::new("/Users/x")),
+                windows,
+            );
+            assert_eq!(got, None, "windows: {windows}");
+        }
     }
 
     #[test]
     fn the_release_identifier_sets_nothing() {
-        assert_eq!(
-            dev_serpiff_home("com.serpiff", None, Some(OsStr::new("/Users/x"))),
-            None
-        );
+        for windows in [false, true] {
+            assert_eq!(
+                dev_serpiff_home("com.serpiff", None, Some(OsStr::new("/Users/x")), windows),
+                None
+            );
+        }
     }
 
     #[test]
-    fn no_home_or_an_empty_one_sets_nothing() {
-        assert_eq!(dev_serpiff_home(DEV, None, None), None);
-        assert_eq!(dev_serpiff_home(DEV, None, Some(OsStr::new(""))), None);
+    fn no_base_or_an_empty_one_sets_nothing() {
+        for windows in [false, true] {
+            assert_eq!(dev_serpiff_home(DEV, None, None, windows), None);
+            assert_eq!(
+                dev_serpiff_home(DEV, None, Some(OsStr::new("")), windows),
+                None
+            );
+        }
     }
 }
 

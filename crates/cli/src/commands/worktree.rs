@@ -1587,11 +1587,17 @@ mod tests {
             message: "server text".into(),
             body,
         };
+        // The clone is joined with `Path::join`, so the separators are the OS's.
+        let fix_path = Path::new("/dev")
+            .join("serpiff")
+            .join("fix")
+            .display()
+            .to_string();
         let msg =
             |f| develop_failure(f, Lang::En, &r, ("fix", "noi/fix", Path::new("/x/y"))).message();
         assert_eq!(
             msg(failure(409, json!({ "code": "path_exists" }))),
-            "/dev/serpiff/fix already exists. Choose another name with --name"
+            format!("{fix_path} already exists. Choose another name with --name")
         );
         assert_eq!(
             msg(failure(
@@ -1637,7 +1643,7 @@ Remove it first: `serp session remove 4 --type id`"
                 ("fix", "noi/fix", Path::new("/x"))
             )
             .message(),
-            "/dev/serpiff/fixは既に存在します。--nameで別の名前を指定してください"
+            format!("{fix_path}は既に存在します。--nameで別の名前を指定してください")
         );
     }
 
@@ -1702,9 +1708,23 @@ Stop it in serpiff to start a new conversation"
         assert_eq!(bot_id_from_env(Some("\t\n ")), Ok(None));
         let huge = "99999999999999999999";
         assert_eq!(bot_id_from_env(Some(huge)), Err(huge.to_string()));
-        use std::os::unix::ffi::OsStrExt;
-        let bad = std::ffi::OsStr::from_bytes(&[0x66, 0xff]);
-        assert_eq!(bot_id_from_os(Some(bad)), Err("f\u{fffd}".to_string()));
+        // A value that is not valid text, built the way each OS has one.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let bad = std::ffi::OsStr::from_bytes(&[0x66, 0xff]);
+            assert_eq!(bot_id_from_os(Some(bad)), Err("f\u{fffd}".to_string()));
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            // A lone surrogate is invalid UTF-16.
+            let bad = std::ffi::OsString::from_wide(&[0x66, 0xD800]);
+            assert_eq!(
+                bot_id_from_os(Some(bad.as_os_str())),
+                Err("f\u{fffd}".to_string())
+            );
+        }
         assert_eq!(bot_id_from_os(None), Ok(None));
         assert_eq!(bot_id_from_env(Some("0")), Err("0".to_string()));
         assert_eq!(bot_id_from_env(Some("-3")), Err("-3".to_string()));

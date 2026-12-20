@@ -33,16 +33,19 @@ let container: HTMLDivElement;
 let root: Root;
 let usage: ClaudeUsage;
 let keepAwakeOn = false;
+let keepAwakeSupported: boolean | undefined;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(NOW);
   useAppStore.setState({ language: 'en' });
   keepAwakeOn = false;
+  keepAwakeSupported = undefined;
   apiGet.mockReset();
   apiPut.mockReset();
   apiGet.mockImplementation(async (path) => {
     if (path === '/api/claude/usage') return usage;
+    if (path === '/api/features') return { keep_awake: keepAwakeSupported ?? true };
     if (path === '/api/keep-awake') return { on: keepAwakeOn };
     throw new Error(`unexpected GET ${path}`);
   });
@@ -246,6 +249,14 @@ describe('UsageFooter', () => {
       expect(keepAwake()!.getAttribute('aria-pressed')).toBe('false');
       expect(tooltip()).toBe('Keep the Mac awake');
       expect(keepAwake()!.querySelector('[data-steam]')).toBeNull();
+    });
+
+    it('is not drawn where the server says it cannot (Windows, docs/design.md §109)', async () => {
+      keepAwakeSupported = false;
+      await mount();
+      expect(keepAwake()).toBeNull();
+      // Not even asked: the server has no state to tell.
+      expect(apiGet.mock.calls.some(([p]) => p === '/api/keep-awake')).toBe(false);
     });
 
     it('is pressed with its own tooltip and the steam when the server already holds the Mac awake', async () => {

@@ -56,7 +56,7 @@ fn has_console() -> bool {
 /// (inherit) when it does — see this module's doc for why inheriting is
 /// the better of the two whenever it's possible.
 #[cfg(windows)]
-fn creation_flags() -> u32 {
+pub(crate) fn creation_flags() -> u32 {
     if has_console() { 0 } else { CREATE_NO_WINDOW }
 }
 

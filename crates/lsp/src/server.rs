@@ -873,8 +873,18 @@ impl LspServer {
 
         let mut item = item;
         let mut calls = self.outgoing_of(&session, &item).await?;
+        if self.config.outgoing_via_definition {
+            tracing::debug!(
+                uri = item.uri.as_str(),
+                range = ?item.range,
+                sites = ?calls.iter().map(|c| &c.from_ranges).collect::<Vec<_>>(),
+                "lsp: outgoing calls of a C++ item"
+            );
+            drop_sites_outside(&mut calls, item.range);
+        }
         // docs/design.md §8 "C++" → "Calls（§12）": clangd answers a
-        // declaration's outgoing calls without any call site; the
+        // declaration's outgoing calls without any call site (clangd 20 with
+        // the definition's sites, which `drop_sites_outside` removes); the
         // definition's item has them.
         let hop = self.config.outgoing_via_definition
             && !calls.is_empty()
@@ -3564,20 +3574,16 @@ async fn spawn_and_initialize(
         ),
     );
 
-    let canonical_root = config
-        .root
-        .canonicalize()
-        .map_err(|e| Error::Unavailable(format!("root {:?} is not usable: {e}", config.root)))?;
-    // On Windows, `canonicalize` returns the `\\?\C:\...` "verbatim"
-    // form; strip it back to `C:\...` so this matches the plain form
+    // On Windows, `dunce::canonicalize` gives `C:\...`, not the `\\?\C:\...`
+    // "verbatim" form `canonicalize` returns, so this matches the plain form
     // `convert::uri_to_path` produces for gopls' response locations —
     // otherwise every `strip_prefix` against this root would fail and
     // `normalize_definition` would report every location as absolute
     // instead of root-relative. `path_to_file_uri` below renders either
     // form identically either way, so this is purely for the
-    // `strip_prefix` comparisons later. See `convert::strip_verbatim_prefix`.
-    #[cfg(windows)]
-    let canonical_root = convert::strip_verbatim_prefix(&canonical_root);
+    // `strip_prefix` comparisons later.
+    let canonical_root = dunce::canonicalize(&config.root)
+        .map_err(|e| Error::Unavailable(format!("root {:?} is not usable: {e}", config.root)))?;
     // Only registered when this language actually speaks a readiness signal
     // at all — see [`NotificationHandler`]'s doc, [`apply_server_status`],
     // and [`apply_intellij_notification`]; gopls/tsc never send either
@@ -3750,9 +3756,7 @@ async fn spawn_and_initialize(
     if !folders.is_empty() {
         let mut workspace_folders = Vec::with_capacity(folders.len());
         for folder in folders {
-            let canonical = folder.canonicalize().unwrap_or_else(|_| folder.clone());
-            #[cfg(windows)]
-            let canonical = convert::strip_verbatim_prefix(&canonical);
+            let canonical = dunce::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
             let uri = convert::path_to_file_uri(&canonical).map_err(|e| {
                 Error::Unavailable(format!("workspace folder {folder:?} is not usable: {e}"))
             })?;
@@ -3943,10 +3947,7 @@ async fn spawn_and_initialize(
 /// back to the path as given). Blocking: `std::fs`.
 fn canonical_project_open(open: ProjectOpen) -> ProjectOpen {
     fn canonical(path: PathBuf) -> PathBuf {
-        let canonical = path.canonicalize().unwrap_or(path);
-        #[cfg(windows)]
-        let canonical = convert::strip_verbatim_prefix(&canonical);
-        canonical
+        dunce::canonicalize(&path).unwrap_or(path)
     }
     match open {
         ProjectOpen::Solution(path) => ProjectOpen::Solution(canonical(path)),
@@ -4027,6 +4028,22 @@ async fn call_target_from_item(
 /// [`LspConfig::limit_outgoing_to_item_range`]: keeps the call sites whose
 /// start lies in `range` (`start` included, `end` excluded, line and
 /// column) and drops a callee with none left.
+/// The call sites of an item's outgoing calls are inside the item's own `range` (a function's
+/// body holds its calls). When one is not, the server has put in positions of another file
+/// (clangd 20 answers a declaration with its definition's sites): they mean nothing for this
+/// item's file, so all of them are dropped, and the definition is asked for.
+fn drop_sites_outside(calls: &mut [lsp_types::CallHierarchyOutgoingCall], range: lsp_types::Range) {
+    let outside = calls
+        .iter()
+        .flat_map(|call| &call.from_ranges)
+        .any(|r| r.start < range.start || r.end > range.end);
+    if outside {
+        for call in calls {
+            call.from_ranges.clear();
+        }
+    }
+}
+
 fn limit_calls_to_range(
     calls: Vec<lsp_types::CallHierarchyOutgoingCall>,
     range: lsp_types::Range,
@@ -5724,6 +5741,9 @@ import sys, json, threading, time
 
 LOG_PATH = "{log_path_str}"
 REPORT = {report}
+# Like clangd 20: the outgoing calls of the declaration come with call sites (positions
+# in the definition's file) when this file exists.
+DECL_SITES = __import__("os").path.exists(LOG_PATH + ".declsites")
 
 def read_message():
     headers = {{}}
@@ -5750,7 +5770,9 @@ def rng(line, c0, c1):
     return {{"start": {{"line": line, "character": c0}}, "end": {{"line": line, "character": c1}}}}
 
 def item(name, uri, line, end_line):
-    return {{"name": name, "kind": 12, "uri": uri, "range": rng(line, 0, 30), "selectionRange": rng(line, 4, 4 + len(name))}}
+    r = rng(line, 0, 30)
+    r["end"]["line"] = max(line, end_line)
+    return {{"name": name, "kind": 12, "uri": uri, "range": r, "selectionRange": rng(line, 4, 4 + len(name))}}
 
 def index():
     time.sleep(0.05)
@@ -5785,11 +5807,11 @@ while True:
         uri = msg["params"]["textDocument"]["uri"]
         line = msg["params"]["position"]["line"]
         name = "f"
-        write_message({{"jsonrpc": "2.0", "id": msg["id"], "result": [item(name, uri, 1 if uri.endswith("decl.h") else 3, 0)]}})
+        write_message({{"jsonrpc": "2.0", "id": msg["id"], "result": [item(name, uri, 1 if uri.endswith("decl.h") else 3, 1 if uri.endswith("decl.h") else 6)]}})
     elif method == "callHierarchy/outgoingCalls":
         uri = msg["params"]["item"]["uri"]
         callee = item("g", uri.rsplit("/", 1)[0] + "/other.h", 8, 0)
-        sites = [] if uri.endswith("decl.h") else [rng(4, 8, 9)]
+        sites = [] if uri.endswith("decl.h") and not DECL_SITES else [rng(4, 8, 9)]
         write_message({{"jsonrpc": "2.0", "id": msg["id"], "result": [{{"to": callee, "fromRanges": sites}}]}})
     elif method == "shutdown":
         write_message({{"jsonrpc": "2.0", "id": msg["id"], "result": None}})
@@ -6184,6 +6206,7 @@ while True:
 
     /// A `Launch::AfterPreparation` that waits for `gate` and answers `outcome`;
     /// `dropped` is set when the future goes away.
+    #[cfg(unix)]
     fn gated_preparation(
         gate: Arc<tokio::sync::Notify>,
         outcome: std::result::Result<Vec<String>, String>,
@@ -6521,6 +6544,67 @@ while True:
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].from_ranges.len(), 1);
         server.stop().await;
+    }
+
+    /// clangd 20 answers a declaration's outgoing calls with the call sites of the definition,
+    /// positions in another file. They are not the declaration's, so none is returned.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sites_of_another_file_in_a_declarations_first_answer_are_dropped() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let root = dir.path().canonicalize().unwrap();
+        let log_path = root.join("messages.log");
+        std::fs::write(root.join("messages.log.declsites"), "").unwrap();
+        let script = write_fake_clangd(&root, &log_path, false);
+        for file in ["decl.h", "def.cpp", "other.h"] {
+            std::fs::write(root.join(file), "x\n".repeat(12)).unwrap();
+        }
+        let mut config = clangd_config(&root, &script);
+        config.readiness_signal = None;
+        config.outgoing_via_definition = true;
+        let pos = Position {
+            line: 1,
+            character: 4,
+        };
+        let server = LspServer::new(config);
+        let calls = server
+            .outgoing_calls(Path::new("decl.h"), pos)
+            .await
+            .unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "g");
+        assert!(
+            calls[0].from_ranges.is_empty(),
+            "{:?}",
+            calls[0].from_ranges
+        );
+        // The definition's own sites are inside its range and stay.
+        let calls = server
+            .outgoing_calls(
+                Path::new("def.cpp"),
+                Position {
+                    line: 3,
+                    character: 4,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(calls[0].from_ranges.len(), 1);
+        server.stop().await;
+    }
+
+    #[test]
+    fn drop_sites_outside_keeps_the_sites_of_a_body_and_drops_all_of_foreign_ones() {
+        let range = lsp_types::Range {
+            start: lsp_pos(3, 0),
+            end: lsp_pos(6, 30),
+        };
+        let mut inside = vec![outgoing("a", &[(4, 8)]), outgoing("b", &[(5, 1)])];
+        drop_sites_outside(&mut inside, range);
+        assert!(inside.iter().all(|c| c.from_ranges.len() == 1));
+        let mut foreign = vec![outgoing("a", &[(4, 8)]), outgoing("b", &[(40, 1)])];
+        drop_sites_outside(&mut foreign, range);
+        assert!(foreign.iter().all(|c| c.from_ranges.is_empty()));
     }
 
     /// `implementation` goes through `definition`'s normalization: a
@@ -9600,18 +9684,20 @@ while True:
     fn roslyn_load_failure_path_is_relative_through_a_symlinked_location() {
         // The root is the canonicalized worktree (as `spawn_and_initialize`
         // passes it); the logged path may be spelled through a symlink
-        // (macOS `/var` → `/private/var`).
+        // (macOS `/var` → `/private/var`). `dunce`, as `spawn_and_initialize`
+        // uses, so that on Windows the root is the plain `C:\...` form, not the
+        // verbatim one `canonicalize` gives.
         let dir = tempfile::TempDir::new().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("X")).unwrap();
         let csproj = dir.path().join("X/X.csproj");
         std::fs::write(&csproj, "").unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
         let state = fresh_state_inner(LspState::Ready);
         roslyn_error(&state, &root, &csproj.to_string_lossy(), "boom");
         roslyn_error(
             &state,
             &root,
-            &csproj.canonicalize().unwrap().to_string_lossy(),
+            &dunce::canonicalize(&csproj).unwrap().to_string_lossy(),
             "again",
         );
         assert_eq!(

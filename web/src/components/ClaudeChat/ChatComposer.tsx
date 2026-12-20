@@ -73,6 +73,8 @@ interface Props {
   fill?: { seq: number; text: string } | null;
   /** Told whenever the box goes from empty to filled or back (the rewind dialog warns about replacing it). */
   onFilledChange?: (filled: boolean) => void;
+  /** The messages the Up key goes back through, oldest first (docs/design.md §110). Called when going back starts, so it is not computed on each render. */
+  history?: () => readonly string[];
   /** Files dropped on the chat (the chat's area is the drop target, §63); each new `seq` is a drop to attach. */
   dropped?: { seq: number; files: File[] } | null;
   /** Called once the files of `restored` are in the row (the state can drop them). */
@@ -113,6 +115,16 @@ interface Props {
  * at the caret (`useVoiceInput` holds the states; the box only draws them and inserts).
  */
 const NO_FILES: ChatAttachment[] = [];
+/**
+ * Going back through earlier input with the Up key (docs/design.md §110). `list` is the order when it started and is used until
+ * it ends; `draft` is what was in the box (its caret was at the start); `moved` is set once the caret was moved by hand (then Up / Down are the
+ * browser's again, except Up at the start and Down at the end). */
+interface Recall {
+  list: readonly string[];
+  index: number;
+  draft: string;
+  moved: boolean;
+}
 /** The text area stops growing at this height (px) and scrolls. */
 const MAX_INPUT_HEIGHT = 160;
 /** The narrow screen's box width (px) from which model, mode and effort are one row above the text (docs/design.md §98); narrower, they are in the `Settings` sheet. */
@@ -148,6 +160,7 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   prefill = null,
   fill = null,
   onFilledChange,
+  history,
   dropped = null,
   onRestoredTaken,
   initialAttachments = NO_FILES,
@@ -185,6 +198,12 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   const runTitle = inRun ? t(chat.scheduledRun?.trigger === 'worker' ? 'claudeChat.run.selectsLockedWorker' : chat.scheduledRun?.trigger === 'github' ? 'claudeChat.run.selectsLockedGithub' : chat.scheduledRun?.trigger === 'look_around' ? 'claudeChat.run.selectsLockedLookAround' : 'claudeChat.run.selectsLocked') : undefined;
   const [kept] = useState(() => (draftKey === undefined ? undefined : mergeDrafts(readDraft(draftKey), draftFallbackKey === undefined ? undefined : readDraft(draftFallbackKey))));
   const [text, setText] = useState(kept?.text ?? initialText);
+  const [recall, setRecall] = useState<Recall | null>(null);
+  // For the callbacks that cannot depend on it (voice input); not read while rendering.
+  const recallingRef = useRef(false);
+  useEffect(() => {
+    recallingRef.current = recall !== null;
+  });
   // The completion of skills and commands (docs/design.md §73), below.
   const [caret, setCaret] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -202,11 +221,24 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   // When the key or the fallback key changes (a Develop chat whose row has appeared, or that became the first one), what is
   // kept under them is put together with what is in the box (kept first), then the box moves to the new key. What is
   // under the key the box already had is the box's own, so it is not read again. Nothing is cleared before it is merged in.
+  const [seenRestore, setSeenRestore] = useState(restored?.seq ?? 0);
+  // Bumped when the draft came back while the caret is the draft's (the start): the text area's caret is put there too (below).
+  const [homeSeq, setHomeSeq] = useState(0);
+  const seenHome = useRef(0);
   const [seenKey, setSeenKey] = useState(draftKey);
   const [seenFallback, setSeenFallback] = useState(draftFallbackKey);
   // The attachments that were merged in at the front of the row: the ref of the reads takes them in the effect (once each).
   const [mergedIn, setMergedIn] = useState<ChatAttachment[] | null>(null);
   const takenMergedIn = useRef<ChatAttachment[] | null>(null);
+  // A key change or a restore while going back (§110): the draft comes back first (once, here, before the merges below that work on it
+  // by updaters), the going back ends.
+  if (recall !== null && (draftKey !== seenKey || draftFallbackKey !== seenFallback || (restored !== null && restored.seq !== seenRestore))) {
+    setRecall(null);
+    setText(recall.draft);
+    // The draft's own caret was at the start. What is put in front of it below sets the caret to the end (null) again.
+    setCaret(0);
+    setHomeSeq((n) => n + 1);
+  }
   if (draftKey !== seenKey || draftFallbackKey !== seenFallback) {
     setSeenKey(draftKey);
     setSeenFallback(draftFallbackKey);
@@ -216,7 +248,8 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
       const stored = mergeDrafts(own, fallback);
       if (stored !== undefined) {
         // Updater functions, like a restore: an update still waiting (a file just read) is not overwritten.
-        setCaret(null);
+        // Only what is put in front of the text moves the caret to the end; attachments alone leave the draft's (while going back, the start).
+        if (stored.text.trim() !== '' || recall === null) setCaret(null);
         setText((prev) => mergeDrafts(stored, { text: prev, attachments: [], at: Infinity })?.text ?? prev);
         setAttachments((prev) => [...stored.attachments, ...prev]);
         setMergedIn([...stored.attachments]);
@@ -234,12 +267,13 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
       current.current = [...mergedIn, ...current.current];
     }
     if (draftFallbackKey !== undefined && draftFallbackKey !== draftKey) clearDraft(draftFallbackKey);
-    if (draftKey !== undefined) writeDraft(draftKey, text, attachments);
-  }, [draftKey, draftFallbackKey, text, attachments, mergedIn]);
-  const [seenRestore, setSeenRestore] = useState(restored?.seq ?? 0);
+    // Going back (§110): what is kept is the draft, not the message that is shown.
+    if (draftKey !== undefined) writeDraft(draftKey, recall === null ? text : recall.draft, attachments);
+  }, [draftKey, draftFallbackKey, text, recall, attachments, mergedIn]);
   if (restored !== null && restored.seq !== seenRestore) {
     setSeenRestore(restored.seq);
-    setCaret(null);
+    // A blank text puts nothing in front of the draft: its caret (set above while going back) stays.
+    if (restored.text.trim() !== '' || recall === null) setCaret(null);
     setText((prev) => (prev === '' ? restored.text : restored.text.trim() === '' ? prev : `${restored.text}\n\n${prev}`));
     if (restored.attachments !== undefined && restored.attachments.length > 0) {
       const back = restored.attachments;
@@ -294,12 +328,14 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   if (prefill !== null && prefill.seq !== seenPrefill) {
     setSeenPrefill(prefill.seq);
     setText(prefill.text);
+    setRecall(null);
     setCaret(null);
   }
   const [seenFill, setSeenFill] = useState(fill?.seq ?? 0);
   if (fill !== null && fill.seq !== seenFill) {
     setSeenFill(fill.seq);
     setText(fill.text);
+    setRecall(null);
     setCaret(null);
   }
   const prefillSeq = (prefill?.seq ?? 0) + (fill?.seq ?? 0);
@@ -356,9 +392,11 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   const listId = useId();
   const word = commandWord(text, Math.min(caret ?? text.length, text.length));
   const triggered = word !== null;
-  // Closed by Esc stays closed until the text no longer starts with `/` (moving the caret out of the word and back does not open it again).
-  if (!text.startsWith('/') && dismissed) setDismissed(false);
-  const shown = triggered && focused && !dismissed && asking == null;
+  // While going back (§110) a message that starts with `/` opens nothing and asks for nothing (it would start `claude`); editing it ends the going back and opens it.
+  const recalling = recall !== null;
+  // Closed by Esc stays closed until the text no longer starts with `/` (moving the caret out of the word and back does not open it again). Going back does not change it: the draft's text decides.
+  if (!(recall === null ? text : recall.draft).startsWith('/') && dismissed) setDismissed(false);
+  const shown = triggered && !recalling && focused && !dismissed && asking == null;
   const commands = chat.commands;
   const matches = shown && commands.status === 'ready' ? filterCommands(commands.list, word.query) : [];
   const popup: 'list' | 'loading' | null = !shown ? null : commands.status === 'loading' ? 'loading' : matches.length > 0 ? 'list' : null;
@@ -371,11 +409,12 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   useEffect(() => {
     // A failure is asked again only when the `/` word was just started or the connection just became ready: not each time the
     // focus comes back (every ask starts `claude`).
-    const again = (triggered && !wasTriggered.current) || (ready && !wasReady.current);
-    wasTriggered.current = triggered;
+    const again = (triggered && !recalling && !wasTriggered.current) || (ready && !wasReady.current);
+    // A message gone back to that starts with `/` is a new start when it is edited (§110); the draft's caret is at the start, so it was no `/` word.
+    wasTriggered.current = triggered && !recalling;
     wasReady.current = ready;
-    if (triggered && focused && ready) onListCommands?.(again);
-  }, [triggered, focused, ready, onListCommands]);
+    if (triggered && !recalling && focused && ready) onListCommands?.(again);
+  }, [triggered, recalling, focused, ready, onListCommands]);
   useEffect(() => {
     if (popup !== 'list') return;
     // The list's own scroll only (scrollIntoView would scroll the ancestors too).
@@ -388,10 +427,23 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
   }, [popup, active]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
+    if (seenHome.current === homeSeq) return;
+    seenHome.current = homeSeq;
+    const el = inputRef.current;
+    if (caret !== 0 || el === null) return;
+    el.setSelectionRange(0, 0);
+    // The draft is shown from its start (the message gone back to may have scrolled the box).
+    el.scrollTop = 0;
+  }, [homeSeq, caret]);
+  // The caret at the end of a long message that was gone back to is brought into view (setSelectionRange does not scroll).
+  const pendingScroll = useRef<'start' | 'end' | null>(null);
+  useLayoutEffect(() => {
     const el = inputRef.current;
     if (pendingCaret.current === null || el === null) return;
     el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    if (pendingScroll.current !== null) el.scrollTop = pendingScroll.current === 'end' ? el.scrollHeight : 0;
     pendingCaret.current = null;
+    pendingScroll.current = null;
   });
   // Voice input (§82). The text is put where the caret is when it arrives (the box may have changed while the reader spoke),
   // by an updater like `restored` and `prefill`, so nothing typed meanwhile is overwritten; nothing is added around it.
@@ -415,6 +467,11 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
       return prev.slice(0, a) + spoken + prev.slice(b);
     });
     setCaret(at + spoken.length);
+    // An edit ends the going back (§110): the draft is dropped, and the completion opens (an Esc before does not count).
+    if (recallingRef.current) {
+      setRecall(null);
+      setDismissed(false);
+    }
     pendingCaret.current = at + spoken.length;
     // The button had the focus (a click): the caret goes back to the box, ready to send. Somewhere else it stays.
     const active = document.activeElement;
@@ -492,6 +549,66 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
     inputRef.current?.focus();
   }
 
+  // The caret as the text area has it. Where it is not at the end of the shown text, it was moved by hand (the caret this box puts at the end of what it shows
+  // is not a move, so the `select` that follows it does not count), and Up / Down are the browser's again (§110).
+  function noteCaret(el: HTMLTextAreaElement) {
+    // This box is about to put the caret itself (the key that did it is in the same batch as the `select` it brings, with the old
+    // closure and the old caret): not a move, and not to be written over what that key set.
+    if (pendingCaret.current !== null) return;
+    setCaret(el.selectionStart);
+    if (recall !== null && !recall.moved && (el.selectionStart !== el.value.length || el.selectionEnd !== el.value.length)) {
+      // Only for the very going back this was seen in: a step taken in the same batch wins.
+      setRecall((r) => (r === recall ? { ...recall, moved: true } : r));
+    }
+  }
+  /**
+   * Up / Down for going back through earlier input (docs/design.md §110). Returns whether the key was taken (the browser's move is then
+   * not wanted); with no history, or the caret elsewhere, it is not.
+   */
+  function goThroughHistory(el: HTMLTextAreaElement, up: boolean): boolean {
+    const collapsed = el.selectionStart === el.selectionEnd;
+    if (!collapsed) return false;
+    const at = el.selectionStart;
+    const end = at === el.value.length;
+    if (recall === null) {
+      if (!up || at !== 0) return false;
+      const list = history?.() ?? [];
+      const last = list.length - 1;
+      if (last < 0) return false;
+      show(list[last] ?? '');
+      setRecall({ list, index: last, draft: text, moved: false });
+      return true;
+    }
+    if (up) {
+      // At the end of what was just put in the box (the caret not moved by hand) or at the start; otherwise the browser's move.
+      if (!(at === 0 || (end && !recall.moved))) return false;
+      if (recall.index > 0) {
+        show(recall.list[recall.index - 1] ?? '');
+        setRecall({ ...recall, index: recall.index - 1, moved: false });
+      }
+      return true;
+    }
+    if (!end) return false;
+    if (recall.index + 1 < recall.list.length) {
+      show(recall.list[recall.index + 1] ?? '');
+      setRecall({ ...recall, index: recall.index + 1, moved: false });
+    } else {
+      // Past the newest: the draft is back, with the caret where it was (it was at the start).
+      setText(recall.draft);
+      setCaret(0);
+      pendingCaret.current = 0;
+      pendingScroll.current = 'start';
+      setRecall(null);
+    }
+    return true;
+  }
+  function show(message: string) {
+    setText(message);
+    setCaret(message.length);
+    pendingCaret.current = message.length;
+    pendingScroll.current = 'end';
+  }
+
   const filled = text.trim() !== '';
   useEffect(() => {
     onFilledChange?.(filled);
@@ -506,6 +623,7 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
       return;
     }
     if (onSend(text.trim() === '' ? '' : text, attachments)) {
+      setRecall(null);
       if (draftKey !== undefined) clearDraft(draftKey);
       if (draftFallbackKey !== undefined) clearDraft(draftFallbackKey);
       setText('');
@@ -673,15 +791,19 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
           aria-controls={popup === 'list' ? listId : undefined}
           aria-activedescendant={popup === 'list' ? optionId(active) : undefined}
           onChange={(e) => {
+            if (recall !== null) {
+              setRecall(null);
+              setDismissed(false);
+            }
             setText(e.target.value);
             // A whole text replaced by a `/` (select all, type) is a new start, whatever Esc closed before.
             if (e.target.value === '/') setDismissed(false);
             setCaret(e.target.selectionStart ?? e.target.value.length);
           }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onSelect={(e) => noteCaret(e.currentTarget)}
           // `select` alone is not heard for every move of the caret: the keys and the click say it too.
-          onKeyUp={(e) => setCaret(e.currentTarget.selectionStart)}
-          onClick={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyUp={(e) => noteCaret(e.currentTarget)}
+          onClick={(e) => noteCaret(e.currentTarget)}
           onCompositionStart={() => (composing.current = true)}
           onCompositionEnd={endComposition}
           onFocus={() => setFocused(true)}
@@ -719,6 +841,10 @@ export function ChatComposer({ asking, busy, ready, onSend, onInterrupt, onListC
                 }
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) setDismissed(true);
               }
+            }
+            if (!composing && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && goThroughHistory(e.currentTarget, e.key === 'ArrowUp')) {
+              e.preventDefault();
+              return;
             }
             if (isSendKey({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, cmdEnterOnly)) {
               e.preventDefault();

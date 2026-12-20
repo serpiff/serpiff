@@ -215,7 +215,9 @@ fn msbuild_path(path: &Path) -> String {
     out
 }
 
-#[cfg(test)]
+// Unity is not offered on Windows (docs/design.md §109), and these tests build
+// Unix paths and file names.
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
 

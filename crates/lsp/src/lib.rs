@@ -69,10 +69,7 @@ pub use error::{Error, Result};
 /// `canonicalize` adds (the form paths from language servers and compilation
 /// databases use). `path` itself when it can't be canonicalized.
 pub fn canonical_path(path: &std::path::Path) -> std::path::PathBuf {
-    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    #[cfg(windows)]
-    let canonical = convert::strip_verbatim_prefix(&canonical);
-    canonical
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 pub use position::{char_index_from_position, position_from_char};
 pub use priority::{BACKGROUND_LIMIT, BackgroundSlot, ForegroundGuard};
@@ -80,7 +77,10 @@ pub use resolve::{
     command_is_on_path, find_command, resolve_command, resolve_command_with_fallback_dir,
 };
 pub use server::{LspServer, MAX_CONSECUTIVE_START_FAILURES, spawned_path};
-pub use tool::{ToolCommand, resolve_plain_tool_command, resolve_tool_command};
+pub use tool::{
+    ToolCommand, explain_batch_spawn_error, resolve_claude_command, resolve_plain_tool_command,
+    resolve_tool_command,
+};
 pub use types::{
     CallTarget, DEFAULT_READY_ESCAPE_HATCH, ExitClassifier, ExitInfo, FallbackDirFuture,
     FallbackDirResolver, Hover, Launch, LaunchResolver, Location, LspConfig, LspState, LspWarning,

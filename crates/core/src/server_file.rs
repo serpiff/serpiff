@@ -288,16 +288,14 @@ mod tests {
 
     #[test]
     fn sibling_serp_candidate_for_a_bundle_and_a_plain_directory() {
+        let name = if cfg!(windows) { "serp.exe" } else { "serp" };
         assert_eq!(
             sibling_serp_candidate(Path::new(
                 "/Applications/serpiff.app/Contents/MacOS/serpiff"
             )),
-            Some(PathBuf::from(
-                "/Applications/serpiff.app/Contents/MacOS/serp"
-            ))
+            Some(Path::new("/Applications/serpiff.app/Contents/MacOS").join(name))
         );
         let plain = sibling_serp_candidate(Path::new("/x/target/debug/serpiffd")).unwrap();
-        let name = if cfg!(windows) { "serp.exe" } else { "serp" };
         assert_eq!(plain, Path::new("/x/target/debug").join(name));
         // Inside `.app` but not in `Contents/MacOS`: the plain rule.
         let res =

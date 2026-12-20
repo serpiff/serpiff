@@ -14,7 +14,7 @@ const TEMPLATES: Record<FeedbackKind, string> = {
 export interface FeedbackInfo {
   /** serpiff's version; left out when unknown (`GET /api/about` not read yet, or failed). */
   version?: string | null;
-  /** The macOS version; left out when unknown. */
+  /** The OS version (macOS or Windows); left out when unknown. */
   os?: string | null;
   /** Whether serpiff runs as the app (`launch=app`) or as `serpiffd serve`. */
   app: boolean;

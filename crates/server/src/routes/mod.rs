@@ -20,6 +20,7 @@ mod consent;
 mod details;
 mod develop;
 mod emojis;
+mod features;
 mod hover_doc;
 mod keep_awake;
 mod lsp;
@@ -149,6 +150,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/repos/clone/{job}/cancel", post(repos::clone_cancel))
         .route("/api/git-toplevel", get(repos::git_toplevel))
         .route("/api/emojis", get(emojis::emojis))
+        .route("/api/features", get(features::get))
         .route("/api/keep-awake", get(keep_awake::get).put(keep_awake::put))
         .route(
             "/api/voice/model",
@@ -887,6 +889,8 @@ pub(crate) fn remote_router() -> Router<AppState> {
             get(sessions::snapshot_diffs),
         )
         .route("/api/emojis", get(emojis::emojis))
+        // What this machine can do (docs/design.md §109): a read-only value that says nothing private.
+        .route("/api/features", get(features::get))
         .route("/api/settings", get(settings::get_settings))
         .route("/api/language", get(settings::get_language))
         .route("/api/consent", get(consent::get_consent))

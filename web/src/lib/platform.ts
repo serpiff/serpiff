@@ -19,6 +19,9 @@ function detectMac(): boolean {
 
 export const isMac = detectMac();
 
+/** The modifier key's name as the user sees it in a hint: `⌘` on macOS, `Ctrl` elsewhere (`{key}+Enter`, `{key}+Click`). */
+export const modKeyName = isMac ? '⌘' : 'Ctrl';
+
 /**
  * Whether a click/mouse event's modifier matches this platform's own
  * "open a peek" convention: Cmd (`metaKey`) on macOS, Ctrl (`ctrlKey`)

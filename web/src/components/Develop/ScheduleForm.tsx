@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { BotSchedule, ScheduleBody } from '../../api/types';
 import { useT } from '../../i18n';
 import { isConversationSubmitKeydown } from '../../lib/conversation';
+import { modKeyName } from '../../lib/platform';
 import {
   emptyScheduleForm,
   formOfSchedule,
@@ -188,7 +189,7 @@ export function ScheduleForm({ schedule, busy, error, onSubmit, onCancel, onEdit
         />
         <div className={botStyles.hintRow}>
           <span id="schedule-prompt-hint" className={formStyles.hint}>
-            {t('schedules.form.promptHint')}
+            {t('schedules.form.promptHint', { key: modKeyName })}
           </span>
           <span id="schedule-prompt-count" className={over ? botStyles.countOver : botStyles.count}>
             {showCount ? `${length}/${SCHEDULE_PROMPT_MAX}` : ''}

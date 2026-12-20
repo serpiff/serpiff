@@ -4,8 +4,9 @@
 
 ## インストールと初回起動
 
-配布物は `serpiff/serpiff` の Releases にある macOS（Apple Silicon）の `.dmg`。無償で一般に公開していて、
-入れ方は 2 つある。`gh` で入れる（次の「gh で入れる」）か、serpiff.com のダウンロードから `.dmg` を落とす
+配布物は `serpiff/serpiff` の Releases にある macOS（Apple Silicon）の `.dmg`。無償で一般に公開している。
+Windows（x64 の Windows 11）の `.exe`（NSIS のインストーラー。下の「Windows に入れる」）もあるが、試験的な
+扱いで、サイト（serpiff.com）には案内が無く、版によっては Windows の分が無いことがある。macOS の入れ方は 2 つある。`gh` で入れる（次の「gh で入れる」）か、serpiff.com のダウンロードから `.dmg` を落とす
 （その場合は、下の「このまま開く」の手順が要る）。開発者が自分でビルドする
 ときは `make app-build`（ビルド方法は [development.md](development.md) 参照）で、出力は `target/release/bundle/dmg/serpiff_<版>_<arch>.dmg`。
 アプリを使わずブラウザで開く場合は、単一バイナリの `serpiffd serve --open` でも動く（こちらのビルド方法も development.md）。
@@ -57,6 +58,44 @@ serpiff が起動していると、スクリプトは止まる。終了してか
 3. 確認のダイアログでもう一度**「このまま開く」**を押し、管理者のパスワードを入力する
 
 2 回目以降は普通に起動する。app を右クリック →「開く」で抜けられるのは macOS 14 以前だけ。
+
+### Windows に入れる
+
+試験的な扱い（上の「インストールと初回起動」）。Releases の `serpiff_<版>_x64-setup.exe` を落として実行する。
+
+- 管理者の権限は要らない。入る場所は `%LOCALAPPDATA%\serpiff`（`C:\Users\<ユーザー>\AppData\Local\serpiff`）。
+  `serpiff.exe` と `serp.exe` が並ぶ。アンインストールは「設定 → アプリ」から
+- コードの署名をしていないので、初回は SmartScreen の「Windows によって PC が保護されました」が出る。
+  **「詳細情報」を押し、出てきた「実行」を押す**。2 回目以降は普通に起動する
+- インストーラーは `%LOCALAPPDATA%\serpiff` をユーザーの PATH に足す。**開き直したターミナル**で `serp` が使える
+  （すでに開いているターミナルには反映されない）。アンインストールで外す
+- PATH が長すぎる（足したあとが 1000 文字を超える）か読めないときは、壊さないように足さない。このときは
+  手で足す: 「システムのプロパティ → 環境変数」（スタートで「環境変数」を検索）で、ユーザーの環境変数 `Path` に
+  `%LOCALAPPDATA%\serpiff` を足し、ターミナルを開き直す
+- 更新はアプリが自動で確認する（メニューの Help ▸ Check for Updates… からも確認できる）。ダイアログで知らせたら
+  Update Now で入れ替わる。ただし版によっては Windows のビルドが落ち、その版に Windows の分が無いことがある
+  （上の「インストールと初回起動」）。その版を使っている間は、次に Windows の分がある版が出るまで自動の更新は
+  届かない（失敗はログに残るだけ）。Help ▸ Check for Updates… から手で確認したときは、その間は
+  確認の失敗のダイアログになる（Windows の分が無い版には「次の版」が無いため）。手で入れ直したいときは、
+  新しい `serpiff_<版>_x64-setup.exe` を落として実行し直す（NSIS が前の
+  インストール先を引き継ぐので、設定やデータは残る）
+- 前提: `git` と `gh`（Git for Windows、GitHub CLI）が PATH にあること。セットアップスクリプト（§39）は Git for Windows の
+  `sh.exe`（`git` のインストール先の `bin\sh.exe`）で動くので、スクリプトは POSIX の sh のまま書く。見つからなければ
+  その旨のエラーになる
+- メニューはウィンドウの上のメニューバー（File / Session / View / Help）。macOS の App メニューの項目（About、言語、
+  Check for Updates…）は File と Help に入っている。ショートカットは Ctrl（Close Session は `Ctrl+W`、
+  ズームは `Ctrl+0` / `Ctrl+=` / `Ctrl+-`）
+- Chrome 拡張から開く `serpiff://` は、インストールで登録される
+
+**Windows では使えない機能**（画面には出ない）:
+
+- 常駐とログイン時の起動（ウィンドウを閉じるとアプリが終わる）
+- 2 つ目のウィンドウ
+- Mac をスリープさせない（keep-awake）
+- アプリの更新をまたいでターミナルとチャットのプロセスを残すこと（更新でアプリが終わると止まる。チャットは再開の印で続きから始められる）
+- Unity の検出（C#）と Xcode のプロジェクト（Swift）
+- Orca のプラグイン
+- Dock のバッジ
 
 ### 旧アプリ（sabumiru）からの移行
 
@@ -250,7 +289,7 @@ Tab のたびに `serp` 自身が候補を返すので、`serp` を更新して�
 - PowerShell: `$PROFILE` に `serp completion powershell | Out-String | Invoke-Expression`
 - Elvish: `~/.config/elvish/rc.elv` に `eval (serp completion elvish | slurp)`
 
-**PATH への導入**: インストーラーは PATH を変えない。
+**PATH への導入**: macOS のインストーラーは PATH を変えない（Windows は上の「Windows に入れる」のとおり、インストーラーが足す）。
 
 - macOS: `~/.local/bin` にシンボリックリンクを置く（sudo が要らない）:
   `mkdir -p ~/.local/bin && ln -sf /Applications/serpiff.app/Contents/MacOS/serp ~/.local/bin/serp`。
@@ -673,7 +712,7 @@ PR は Approve / Request changes できない** — これは serpiff の制限�
 不具合の報告や機能のリクエストは、serpiff の中から送れる（設計書 §13）。Review の左のレールの下のほう、スマホのボタンの上にある吹き出しのボタン（ホバーで「フィードバックを送る」）を押す。Develop では、ワークツリーの一覧の左下にある同じボタンを押す。
 
 1. 「不具合を報告」か「機能をリクエスト」を選ぶ
-2. ブラウザで GitHub の Issue の新規作成の画面（`serpiff/serpiff`）が開く。serpiff の版、macOS の版、起動の形（アプリか `serpiffd serve` か）が入力欄にあらかじめ入っているので、残りを書いて送信する
+2. ブラウザで GitHub の Issue の新規作成の画面（`serpiff/serpiff`）が開く。serpiff の版、OS の版、起動の形（アプリか `serpiffd serve` か）が入力欄にあらかじめ入っているので、残りを書いて送信する
 
 serpiff が GitHub に送るものはない（ブラウザで開くだけで、投稿するのはあなたが送信を押したとき）。ログ・リポジトリ名・パスは入らず、入るのは上の 3 つだけで、送る前に画面で直せる。投稿には GitHub のアカウントが要る。このボタンはスマホからの画面と狭い画面には出ない。
 

@@ -212,6 +212,8 @@ pub(super) struct PipeProc {
     chat: ChatId,
     kind: PipeKind,
     pid: u32,
+    /// What kills the process and what it started.
+    tree: crate::proc_tree::Tree,
     cwd: PathBuf,
     kill: CancellationToken,
     /// `true` once the child was reaped and its group killed.
@@ -369,7 +371,8 @@ pub(super) struct Spawned {
 fn spawn_error(e: std::io::Error, program: &str) -> ResponseBody {
     ResponseBody::PipeSpawnFailed {
         not_found: e.kind() == std::io::ErrorKind::NotFound,
-        why: format!("failed to start `{program}`: {e}"),
+        why: serpiff_lsp::explain_batch_spawn_error(std::path::Path::new(program), &e)
+            .unwrap_or_else(|| format!("failed to start `{program}`: {e}")),
     }
 }
 
@@ -411,10 +414,10 @@ impl Pipes {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        // Its own process group, so a kill takes the tools it started with it.
-        #[cfg(unix)]
-        cmd.process_group(0);
-        let mut child = cmd.spawn().map_err(|e| spawn_error(e, &spec.program))?;
+        // Its own process group (Windows: a Job Object), so a kill takes the tools it started
+        // with it.
+        let (mut child, tree) =
+            crate::proc_tree::Tree::spawn(&mut cmd).map_err(|e| spawn_error(e, &spec.program))?;
         let pid = child.id().unwrap_or(0);
         let stdin = child.stdin.take().expect("stdin was piped");
         let stdout = child.stdout.take().expect("stdout was piped");
@@ -429,6 +432,7 @@ impl Pipes {
             chat: spec.chat,
             kind: spec.kind,
             pid,
+            tree,
             cwd: spec.cwd.clone(),
             kill: CancellationToken::new(),
             reaped: reaped_rx,
@@ -676,7 +680,7 @@ impl Pipes {
         };
         let mut reaped = proc.reaped.clone();
         if !*reaped.borrow() {
-            kill_group(proc.pid);
+            proc.tree.kill();
         }
         proc.kill.cancel();
         let _ = tokio::time::timeout(STOP_TIMEOUT, reaped.wait_for(|reaped| *reaped)).await;
@@ -702,7 +706,7 @@ impl Pipes {
         let procs: Vec<_> = self.procs().drain().map(|(_, proc)| proc).collect();
         for proc in procs {
             if !*proc.reaped.borrow() {
-                kill_group(proc.pid);
+                proc.tree.kill();
             }
             proc.kill.cancel();
         }
@@ -716,7 +720,7 @@ impl Pipes {
         let waits = procs.iter().map(|proc| async move {
             let mut reaped = proc.reaped.clone();
             if !*reaped.borrow() {
-                kill_group(proc.pid);
+                proc.tree.kill();
             }
             proc.kill.cancel();
             let _ = tokio::time::timeout(STOP_TIMEOUT, reaped.wait_for(|reaped| *reaped)).await;
@@ -798,14 +802,14 @@ impl Spawned {
             let status = tokio::select! {
                 status = child.wait() => status,
                 _ = proc.kill.cancelled() => {
-                    kill_group(proc.pid);
+                    proc.tree.kill();
                     let _ = child.start_kill();
                     child.wait().await
                 }
             };
             // Whatever the tools it started left running goes too (they would
             // stay in the worktree, which may go to another session).
-            kill_group(proc.pid);
+            proc.tree.kill();
             let _ = reaped_tx.send(true);
             // What it said last is sent before the exit; a reader still
             // waiting after that (a pipe held open) is given up.
@@ -888,19 +892,6 @@ fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
 #[cfg(not(unix))]
 fn signal_of(_: &std::process::ExitStatus) -> Option<i32> {
     None
-}
-
-/// Kills the process group of `pid` (the process started with its own).
-fn kill_group(pid: u32) {
-    #[cfg(unix)]
-    if pid > 1 {
-        // SAFETY: a plain signal to a process group this host created.
-        unsafe {
-            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = pid;
 }
 
 #[cfg(test)]

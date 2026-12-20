@@ -17,9 +17,9 @@ use tauri::{AppHandle, Manager};
 /// What the plist's `Label` is made of: the bundle identifier plus this.
 const LABEL_SUFFIX: &str = "open-at-login";
 
-/// The environment variable `ProgramArguments` sets; `main` reads it and removes it before any
-/// thread exists.
-pub const LAUNCHED_AT_LOGIN_ENV: &str = "SERPIFF_LAUNCHED_AT_LOGIN";
+// The environment variable `ProgramArguments` sets; `main` reads it and removes it before any
+// thread exists (its definition is in `main.rs`, which removes it on every platform).
+use crate::LAUNCHED_AT_LOGIN_ENV;
 
 /// `<bundle id>.open-at-login`; the plist's file stem and `Label`.
 fn label(bundle_id: &str) -> String {

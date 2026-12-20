@@ -259,6 +259,12 @@
   font-size: 12px;
   font-weight: 600;
 }
+/* The label (or the count) is centred on its cap height and baseline, not on its line box: Segoe UI and the
+ * Japanese fallbacks on Windows have a taller ascent than descent, so the line box put the text low in the
+ * 22px button (§109). Same trim as BranchPrBadge's number; macOS's fonts are balanced, so it barely moves there. */
+.reviewButton > span {
+  text-box: trim-both cap alphabetic;
+}
 .reviewButton:hover {
   filter: brightness(1.06);
 }

@@ -37,7 +37,7 @@ app-dev-config: ## Copy the installed app's config.toml into the dev app's data 
 	if [ -e "$$dst" ]; then echo "already exists: $$dst (remove it and run again)" >&2; exit 1; fi; \
 	mkdir -p "$$(dirname "$$dst")" && cp "$$src" "$$dst" && echo "copied $$src -> $$dst"
 
-app-build: web-deps ## Build the release app and installer (target/release/bundle/macos, bundle/dmg)
+app-build: web-deps ## Build the release app and installer (target/release/bundle/macos, bundle/dmg; Windows: bundle/nsis)
 	cd web && npm run app:build
 
 check: web-deps ## Run every check the PR needs (fmt, clippy, tests, typecheck, vitest, lint, Storybook build)

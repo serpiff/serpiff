@@ -173,6 +173,7 @@ export const REMOTE_ALLOWED: readonly (readonly [RemoteMethod, string])[] = [
   ['POST', '/api/lsp/{lang}/retry'],
   ['POST', '/api/sessions/{id}/lsp/{lang}/retry'],
   ['GET', '/api/emojis'],
+  ['GET', '/api/features'],
   ['GET', '/api/settings'],
   ['GET', '/api/language'],
   ['GET', '/api/consent'],

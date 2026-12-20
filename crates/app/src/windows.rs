@@ -22,6 +22,12 @@ pub const WINDOWS_CHANGED_EVENT: &str = "serpiff:windows-changed";
 /// caller passed, as it is.
 pub const OPEN_IN_WINDOW_EVENT: &str = "serpiff:open-in-window";
 
+/// Whether the app opens a second window (docs/design.md §89, §109): macOS only.
+pub const CAN_OPEN_NEW_WINDOW: bool = cfg!(target_os = "macos");
+
+/// Whether the app has a Dock badge (docs/design.md §34, §109): macOS only.
+pub const CAN_SET_DOCK_BADGE: bool = cfg!(target_os = "macos");
+
 /// One of the two window slots; its label is the window's label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -68,6 +74,11 @@ pub struct Role {
     /// so the page must not apply the CLI open request the server still holds (§89 「CLI から開く要求」).
     /// A window made at startup, and a page that asks again (a reload), get `false`.
     pub fresh: bool,
+    /// Whether this app can open a second window ([`CAN_OPEN_NEW_WINDOW`]): the page draws its `Open … in New Window` button only
+    /// where it can. The app says it itself because the page may be in a browser on another OS than the app's (§90, §109).
+    pub can_open_new_window: bool,
+    /// Whether the app has an icon badge to set ([`CAN_SET_DOCK_BADGE`]); the page calls `setBadgeCount` only then.
+    pub can_set_dock_badge: bool,
     /// What the other window handed over (`open_in_other_window`) before this page asked for its role, so before it listened
     /// to `serpiff:open-in-window`: only in the answer of the page's own `window_role` (the latest one if several came).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -263,6 +274,7 @@ impl Windows {
     }
 
     /// The slot a new window takes: `main` if free, else `second`; `None` when both are open.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn free_slot(&self) -> Option<Slot> {
         Slot::ALL.into_iter().find(|s| !self.slot(*s).open)
     }
@@ -290,6 +302,8 @@ impl Windows {
             label: slot.label(),
             fixed_mode: (self.open_count() >= 2).then(|| self.mode_of(slot).as_str()),
             fresh: self.slot(slot).fresh,
+            can_open_new_window: CAN_OPEN_NEW_WINDOW,
+            can_set_dock_badge: CAN_SET_DOCK_BADGE,
             pending: None,
         }
     }
@@ -353,6 +367,7 @@ impl Windows {
     }
 
     /// `slot` was opened from the menu: its page's first `window_role` answer is `fresh`.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn mark_fresh(&mut self, slot: Slot) {
         self.slot_mut(slot).fresh = true;
     }
@@ -605,7 +620,6 @@ pub fn any_visible(app: &AppHandle) -> bool {
 /// The focus moved.
 pub fn on_focus(app: &AppHandle, slot: Slot, focused: bool) {
     with(app, |w| w.focus_changed(slot, focused));
-    #[cfg(target_os = "macos")]
     crate::menu::apply_window_items(app);
 }
 
@@ -633,7 +647,6 @@ fn changed_now(app: &AppHandle) {
         }
     }
     sync_titles(app);
-    #[cfg(target_os = "macos")]
     crate::menu::apply_window_items(app);
     if let Some(value) = saved {
         save(app, value);
@@ -790,6 +803,22 @@ mod tests {
     }
 
     #[test]
+    fn only_macos_offers_a_second_window() {
+        assert_eq!(CAN_OPEN_NEW_WINDOW, cfg!(target_os = "macos"));
+        let w = one(Slot::Main);
+        assert_eq!(w.role(Slot::Main).can_open_new_window, CAN_OPEN_NEW_WINDOW);
+        let json = serde_json::to_value(w.role(Slot::Main)).unwrap();
+        assert_eq!(
+            json["can_open_new_window"],
+            serde_json::json!(CAN_OPEN_NEW_WINDOW)
+        );
+        assert_eq!(
+            json["can_set_dock_badge"],
+            serde_json::json!(cfg!(target_os = "macos"))
+        );
+    }
+
+    #[test]
     fn the_role_is_fixed_only_with_two_windows() {
         let mut w = one(Slot::Main);
         assert_eq!(
@@ -798,6 +827,8 @@ mod tests {
                 label: "main",
                 fixed_mode: None,
                 fresh: false,
+                can_open_new_window: CAN_OPEN_NEW_WINDOW,
+                can_set_dock_badge: CAN_SET_DOCK_BADGE,
                 pending: None
             }
         );
@@ -890,16 +921,21 @@ mod tests {
 
     #[test]
     fn the_role_serialises_with_the_documented_names() {
+        let features = format!(
+            r#""can_open_new_window":{},"can_set_dock_badge":{}"#,
+            cfg!(target_os = "macos"),
+            cfg!(target_os = "macos")
+        );
         let w = two(WindowMode::Develop, WindowMode::Review);
         let json = serde_json::to_string(&w.role(Slot::Main)).unwrap();
         assert_eq!(
             json,
-            r#"{"label":"main","fixed_mode":"develop","fresh":false}"#
+            format!(r#"{{"label":"main","fixed_mode":"develop","fresh":false,{features}}}"#)
         );
         let json = serde_json::to_string(&one(Slot::Second).role(Slot::Second)).unwrap();
         assert_eq!(
             json,
-            r#"{"label":"second","fixed_mode":null,"fresh":false}"#
+            format!(r#"{{"label":"second","fixed_mode":null,"fresh":false,{features}}}"#)
         );
     }
 

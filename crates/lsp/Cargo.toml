@@ -10,6 +10,7 @@ name = "serpiff_lsp"
 path = "src/lib.rs"
 
 [dependencies]
+dunce.workspace = true
 lsp-types.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true

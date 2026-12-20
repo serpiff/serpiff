@@ -39,7 +39,6 @@
       "icons/icon.ico",
       "icons/icon.icon"
     ],
-    "targets": "all",
     "macOS": {
       "files": {
         "Resources/en.lproj/InfoPlist.strings": "lproj/en.lproj/InfoPlist.strings",

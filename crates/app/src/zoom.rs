@@ -1,6 +1,6 @@
 //! The view zoom of the app's webviews (docs/design.md §57 「表示の拡大・縮小」): the current
-//! percentage, and applying it to a window. The choosing (the View menu, `menu.rs`) is
-//! macOS-only; the startup application and the extra windows are not.
+//! percentage, and applying it to a window. The choosing is the View menu (`menu.rs`, on
+//! macOS and in the Windows menu bar) and, on macOS, the ⌘= key (`zoom_key.rs`).
 
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +21,6 @@ impl Default for ZoomState {
 }
 
 /// Whether the saved zoom has been read ([`load_saved`]). False when the state is not managed.
-#[cfg(target_os = "macos")]
 pub fn is_loaded(app: &AppHandle) -> bool {
     app.try_state::<ZoomState>()
         .is_some_and(|state| state.0.lock().unwrap().1)

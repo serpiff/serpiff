@@ -1,6 +1,8 @@
-//! The macOS application menu (docs/design.md §17 「メニュー」).
+//! The app's menus (docs/design.md §17 「メニュー」, §109): the macOS application menu, and the
+//! menu bar of a Windows window (`bar.rs`; File / Session / View / Help, built from the same ids,
+//! texts and handlers).
 //!
-//! Tauri's default menu (`Menu::default`, tauri 2.12.1 `menu/menu.rs`) is
+//! macOS: Tauri's default menu (`Menu::default`, tauri 2.12.1 `menu/menu.rs`) is
 //! reproduced item for item, with two differences: a `Session` submenu sits
 //! between View and Window, and `Close Window` moves from ⌘W to ⇧⌘W (a
 //! `PredefinedMenuItem` can't change its accelerator, so it is a plain
@@ -22,23 +24,32 @@ use std::sync::{Arc, Mutex};
 use serpiff_core::ui_zoom;
 use serpiff_i18n::{Lang, Message, UiLanguage};
 use serpiff_server::{LanguageControl, ZoomControl};
-use tauri::menu::{
-    AboutMetadata, CheckMenuItem, HELP_SUBMENU_ID, Menu, MenuEvent, MenuItem, PredefinedMenuItem,
-    Submenu, WINDOW_SUBMENU_ID,
-};
+#[cfg(target_os = "macos")]
+use tauri::menu::Menu;
+#[cfg(target_os = "macos")]
+use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, PredefinedMenuItem, WINDOW_SUBMENU_ID};
+use tauri::menu::{CheckMenuItem, MenuEvent, MenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::licenses_window::{self, Page};
+#[cfg(target_os = "macos")]
 use crate::open_at_login;
 use crate::updater::{self, MenuState, Origin};
 use crate::windows;
 use crate::zoom;
 
+/// Compiled on macOS too, so that its layout is tested (and checked by clippy) there; only Windows builds the bar.
+mod bar;
+#[cfg(not(target_os = "macos"))]
+pub use bar::build;
+
 const CLOSE_SESSION_ID: &str = "session-close";
 const CHECK_UPDATES_ID: &str = "app-check-for-updates";
 /// Debug builds only (docs/design.md §67): restarts the way an update does, marking the
 /// conversations to resume.
+#[cfg(target_os = "macos")]
 const RESTART_AND_RESUME_ID: &str = "debug-restart-and-resume";
+#[cfg(target_os = "macos")]
 const OPEN_AT_LOGIN_ID: &str = "app-open-at-login";
 const LANGUAGE_AUTO_ID: &str = "app-language-auto";
 const LANGUAGE_EN_ID: &str = "app-language-en";
@@ -48,10 +59,13 @@ const ZOOM_IN_ID: &str = "view-zoom-in";
 const ZOOM_OUT_ID: &str = "view-zoom-out";
 /// What `Zoom In` is built with: physical `=` with ⇧⌘ (muda's own default for the predefined
 /// item). `zoom_key::show_plus_on_zoom_in` looks for exactly this and replaces it.
+#[cfg(target_os = "macos")]
 pub(crate) const ZOOM_IN_PLACEHOLDER_ACCELERATOR: &str = "CmdOrCtrl+Shift+Equal";
 const CLOSE_WINDOW_ID: &str = "window-close";
+/// The Window menu's copy of `Close Window` (macOS; the Windows menu bar has no Window menu).
 const CLOSE_WINDOW_WINDOW_ID: &str = "window-close-in-window-menu";
 /// `Window > Open Develop in New Window` / `Open Review in New Window` (docs/design.md §89).
+#[cfg(target_os = "macos")]
 const OPEN_NEW_WINDOW_ID: &str = "window-open-new";
 const THIRD_PARTY_LICENSES_ID: &str = "help-third-party-licenses";
 const LICENSE_AGREEMENT_ID: &str = "help-license-agreement";
@@ -94,10 +108,12 @@ pub struct UpdaterItem(MenuItem<Wry>);
 
 /// The `Open … in New Window` item (docs/design.md §89), kept so its text and enabled state
 /// follow the focused window's mode, the number of windows and the language.
+#[cfg(target_os = "macos")]
 pub struct NewWindowItem(MenuItem<Wry>);
 
 /// The `Open at Login` item (docs/design.md §17 「常駐とログイン時の起動」), kept so its check
 /// can be set from the LaunchAgent file after every toggle.
+#[cfg(target_os = "macos")]
 pub struct OpenAtLoginItem(CheckMenuItem<Wry>);
 
 /// The three `serpiff > Language` items (docs/design.md §44 「メニュー」), kept so their checks
@@ -153,6 +169,7 @@ enum Target {
     Item(MenuItem<Wry>),
     Check(CheckMenuItem<Wry>),
     Sub(Submenu<Wry>),
+    #[cfg(target_os = "macos")]
     Predefined(PredefinedMenuItem<Wry>),
 }
 
@@ -162,6 +179,7 @@ impl Target {
             Target::Item(i) => i.set_text(text),
             Target::Check(i) => i.set_text(text),
             Target::Sub(i) => i.set_text(text),
+            #[cfg(target_os = "macos")]
             Target::Predefined(i) => i.set_text(text),
         }
     }
@@ -198,6 +216,66 @@ fn track<T: Clone>(
     entries.push((target(item.clone()), message));
 }
 
+/// The `Language` submenu (docs/design.md §44 「メニュー」; `serpiff > Language` on macOS, `File > Language` on
+/// Windows) and the [`LanguageMenu`] state that keeps its checks. Auto is checked until the server reports the
+/// setting (its default). The submenu's title and Auto follow the display language (they are put in `entries`);
+/// the two language names are shown in their own language and never change.
+fn language_submenu(
+    app: &AppHandle,
+    text: &impl Fn(Message) -> String,
+    entries: &mut Vec<(Target, Message)>,
+) -> tauri::Result<Submenu<Wry>> {
+    let language_auto = CheckMenuItem::with_id(
+        app,
+        LANGUAGE_AUTO_ID,
+        text(Message::MenuAppLanguageAuto),
+        true,
+        true,
+        None::<&str>,
+    )?;
+    track(
+        entries,
+        Target::Check,
+        &language_auto,
+        Message::MenuAppLanguageAuto,
+    );
+    let language_en = CheckMenuItem::with_id(
+        app,
+        LANGUAGE_EN_ID,
+        LANGUAGE_NAME_EN,
+        true,
+        false,
+        None::<&str>,
+    )?;
+    let language_ja = CheckMenuItem::with_id(
+        app,
+        LANGUAGE_JA_ID,
+        LANGUAGE_NAME_JA,
+        true,
+        false,
+        None::<&str>,
+    )?;
+    let language_menu = Submenu::with_items(
+        app,
+        text(Message::MenuAppLanguage),
+        true,
+        &[&language_auto, &language_en, &language_ja],
+    )?;
+    track(
+        entries,
+        Target::Sub,
+        &language_menu,
+        Message::MenuAppLanguage,
+    );
+    app.manage(LanguageMenu {
+        items: [language_auto, language_en, language_ja],
+        reported: Mutex::new(UiLanguage::Auto),
+        clicks: AtomicU64::new(0),
+    });
+    Ok(language_menu)
+}
+
+#[cfg(target_os = "macos")]
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let pkg_info = app.package_info();
     let config = app.config();
@@ -266,56 +344,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     );
     app.manage(OpenAtLoginItem(open_at_login.clone()));
 
-    // `serpiff > Language` (docs/design.md §44 「メニュー」): Auto is checked until the server
-    // reports the setting (its default). The submenu's title and Auto follow the display
-    // language; the two language names are shown in their own language and never change.
-    let language_auto = CheckMenuItem::with_id(
-        app,
-        LANGUAGE_AUTO_ID,
-        text(Message::MenuAppLanguageAuto),
-        true,
-        true,
-        None::<&str>,
-    )?;
-    track(
-        &mut entries,
-        Target::Check,
-        &language_auto,
-        Message::MenuAppLanguageAuto,
-    );
-    let language_en = CheckMenuItem::with_id(
-        app,
-        LANGUAGE_EN_ID,
-        LANGUAGE_NAME_EN,
-        true,
-        false,
-        None::<&str>,
-    )?;
-    let language_ja = CheckMenuItem::with_id(
-        app,
-        LANGUAGE_JA_ID,
-        LANGUAGE_NAME_JA,
-        true,
-        false,
-        None::<&str>,
-    )?;
-    let language_menu = Submenu::with_items(
-        app,
-        text(Message::MenuAppLanguage),
-        true,
-        &[&language_auto, &language_en, &language_ja],
-    )?;
-    track(
-        &mut entries,
-        Target::Sub,
-        &language_menu,
-        Message::MenuAppLanguage,
-    );
-    app.manage(LanguageMenu {
-        items: [language_auto, language_en, language_ja],
-        reported: Mutex::new(UiLanguage::Auto),
-        clicks: AtomicU64::new(0),
-    });
+    let language_menu = language_submenu(app, &text, &mut entries)?;
 
     // The default menu has `close_window` in both File and Window; only one
     // may own ⇧⌘W (a duplicate key equivalent is ambiguous), so File keeps
@@ -711,21 +740,26 @@ fn apply_language(app: &AppHandle, setting: UiLanguage, lang: Lang) {
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
-    // A license / agreement window (docs/design.md §22) in front: ⌘W / ⇧⌘W close it, not an app window.
-    if (id == CLOSE_WINDOW_ID || id == CLOSE_WINDOW_WINDOW_ID || id == CLOSE_SESSION_ID)
-        && licenses_window::close_if_focused(app)
-    {
+    // A license / agreement window (docs/design.md §22) in front: ⌘W / ⇧⌘W close it, not an app window (on Windows it has no menu, so Alt+F4 / × close it).
+    if (is_close_window(id) || id == CLOSE_SESSION_ID) && licenses_window::close_if_focused(app) {
         return;
     }
-    if id == CLOSE_WINDOW_ID || id == CLOSE_WINDOW_WINDOW_ID {
+    #[cfg(target_os = "macos")]
+    if on_macos_only_event(app, id) {
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    if bar::on_event(app, id) {
+        return;
+    }
+    if id == CLOSE_WINDOW_ID {
         if let Some(window) = windows::target_window(app) {
             // `close` (not `destroy`) so `CloseRequested` runs, as it does for the
             // title-bar button: with one window on macOS that only hides it (the app stays
-            // resident, the server keeps running); with two it destroys this one (§89).
+            // resident, the server keeps running); with two it destroys this one (§89); on
+            // Windows the last window closing ends the app.
             let _ = window.close();
         }
-    } else if id == OPEN_NEW_WINDOW_ID {
-        crate::open_additional_window(app, None);
     } else if id == THIRD_PARTY_LICENSES_ID {
         licenses_window::open(app, Page::ThirdPartyLicenses);
     } else if id == LICENSE_AGREEMENT_ID {
@@ -734,8 +768,6 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         licenses_window::open(app, Page::PrivacyPolicy);
     } else if id == CHROME_EXTENSION_ID {
         open_chrome_web_store();
-    } else if id == OPEN_AT_LOGIN_ID {
-        toggle_open_at_login(app);
     } else if let Some(language) = language_for_id(id) {
         choose_language(app, language);
     } else if let Some(change) = zoom_change_for_id(id) {
@@ -743,14 +775,37 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     } else if id == CHECK_UPDATES_ID {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { updater::check(&app, Origin::Menu).await });
-    } else if id == RESTART_AND_RESUME_ID && cfg!(debug_assertions) {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { updater::restart_and_resume(&app).await });
     } else if let Some((_, name)) = WEB_ITEMS.iter().find(|(item, _)| *item == id)
         && let Some(label) = windows::target_slot(app).map(windows::Slot::label)
     {
         let _ = app.emit_to(label, name, ());
     }
+}
+
+/// Whether `id` is a `Close Window` item (the Window menu has a second one on macOS).
+fn is_close_window(id: &str) -> bool {
+    id == CLOSE_WINDOW_ID || (cfg!(target_os = "macos") && id == CLOSE_WINDOW_WINDOW_ID)
+}
+
+/// The macOS menu's own items: the Window menu's `Close Window` and `Open … in New Window`, `Open at Login` and the
+/// debug restart. Whether `id` was one of them.
+#[cfg(target_os = "macos")]
+fn on_macos_only_event(app: &AppHandle, id: &str) -> bool {
+    if id == CLOSE_WINDOW_WINDOW_ID {
+        if let Some(window) = windows::target_window(app) {
+            let _ = window.close();
+        }
+    } else if id == OPEN_NEW_WINDOW_ID {
+        crate::open_additional_window(app, None);
+    } else if id == OPEN_AT_LOGIN_ID {
+        toggle_open_at_login(app);
+    } else if id == RESTART_AND_RESUME_ID && cfg!(debug_assertions) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { updater::restart_and_resume(&app).await });
+    } else {
+        return false;
+    }
+    true
 }
 
 /// What a View zoom item asks for.
@@ -811,7 +866,8 @@ fn change_zoom(app: &AppHandle, change: ZoomChange) {
     });
 }
 
-/// ⌘= (the US layout's plain key for "+"; `zoom_key.rs`). Main thread.
+/// ⌘= (the US layout's plain key for "+"; `zoom_key.rs`) on macOS; on Windows the keys the accelerator cannot match, handed over
+/// by the page (`zoom_in` in `main.rs`). Main thread.
 pub fn zoom_in_by_key(app: &AppHandle) {
     change_zoom(app, ZoomChange::In);
 }
@@ -829,6 +885,7 @@ pub fn sync_zoom(app: &AppHandle) {
     let scheduled = app.run_on_main_thread(move || {
         sync_zoom_items(&handle, zoom::current(&handle));
         // The menu is installed by now: `Zoom In` gets its ⌘+ (called once, at startup).
+        #[cfg(target_os = "macos")]
         if let Some(mtm) = objc2::MainThreadMarker::new()
             && !crate::zoom_key::show_plus_on_zoom_in(mtm)
         {
@@ -855,6 +912,7 @@ fn open_chrome_web_store() {
 /// the file is toggled (the file's state, not the check, says what "on" was) and the check is
 /// set again from the file afterwards, so a failure leaves it as it really is. Main thread (menu
 /// event).
+#[cfg(target_os = "macos")]
 fn toggle_open_at_login(app: &AppHandle) {
     let enable = !open_at_login::is_enabled(app);
     if let Err(message) = open_at_login::set_enabled(app, enable) {
@@ -934,7 +992,7 @@ pub fn set_updater_item(app: &AppHandle, state: MenuState) {
 }
 
 /// Puts the values of the window the menu follows (the focused one, docs/design.md §89) on the
-/// `Close Session` and `Open … in New Window` items: what each page sent is kept
+/// `Close Session` and (macOS) `Open … in New Window` items: what each page sent is kept
 /// per window, so this runs when a page sends one, when the focus moves, and when the windows or
 /// the language change. Any thread: a call off the main thread hops to it (muda's menu items).
 pub fn apply_window_items(app: &AppHandle) {
@@ -952,6 +1010,7 @@ fn apply_window_items_now(app: &AppHandle) {
     if let Some(item) = app.try_state::<CloseSessionItem>() {
         let _ = item.0.set_enabled(values.close_session_enabled);
     }
+    #[cfg(target_os = "macos")]
     if let Some(item) = app.try_state::<NewWindowItem>() {
         let lang = app
             .try_state::<MenuLocale>()
@@ -966,6 +1025,7 @@ fn apply_window_items_now(app: &AppHandle) {
 
 /// Adds the Debug menu before Window, which sits second to
 /// last (then Help). Called for a debug build only.
+#[cfg(target_os = "macos")]
 fn add_debug(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let restart = MenuItem::with_id(
         app,
@@ -1004,7 +1064,7 @@ mod tests {
         for language in [UiLanguage::Auto, UiLanguage::En, UiLanguage::Ja] {
             assert_eq!(language_for_id(id_for_language(language)), Some(language));
         }
-        assert_eq!(language_for_id(OPEN_AT_LOGIN_ID), None);
+        assert_eq!(language_for_id(CLOSE_SESSION_ID), None);
     }
 
     #[test]
@@ -1012,7 +1072,7 @@ mod tests {
         assert_eq!(zoom_change_for_id(ZOOM_ACTUAL_ID), Some(ZoomChange::Actual));
         assert_eq!(zoom_change_for_id(ZOOM_IN_ID), Some(ZoomChange::In));
         assert_eq!(zoom_change_for_id(ZOOM_OUT_ID), Some(ZoomChange::Out));
-        assert_eq!(zoom_change_for_id(OPEN_AT_LOGIN_ID), None);
+        assert_eq!(zoom_change_for_id(CLOSE_SESSION_ID), None);
     }
 
     #[test]
@@ -1028,11 +1088,14 @@ mod tests {
     #[test]
     fn the_zoom_accelerators_are_valid() {
         // Tauri drops an accelerator string it cannot parse without a word.
-        for accelerator in [
-            "CmdOrCtrl+0",
-            "CmdOrCtrl+Minus",
-            ZOOM_IN_PLACEHOLDER_ACCELERATOR,
-        ] {
+        #[cfg(target_os = "macos")]
+        let placeholder = [ZOOM_IN_PLACEHOLDER_ACCELERATOR];
+        #[cfg(not(target_os = "macos"))]
+        let placeholder: [&str; 0] = [];
+        for accelerator in ["CmdOrCtrl+0", "CmdOrCtrl+Minus"]
+            .into_iter()
+            .chain(placeholder)
+        {
             assert!(
                 accelerator
                     .parse::<muda::accelerator::Accelerator>()

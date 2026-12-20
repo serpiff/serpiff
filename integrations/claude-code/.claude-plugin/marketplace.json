@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "serpiff",
-      "source": "./integrations/claude-code",
+      "source": "./",
       "description": "Use serpiff, a local code review tool, from Claude Code sessions."
     }
   ]

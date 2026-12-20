@@ -134,25 +134,40 @@ async fn run_claude_stdout(req: &ClaudeCall<'_>) -> Result<String, String> {
         .tempdir()
         .map_err(|e| format!("could not create a working directory: {e}"))?;
 
-    let mut child = serpiff_lsp::process::tokio_command(req.command)
+    // Windows: `claude.cmd` is run as the node script it starts (not through cmd.exe), and the
+    // process is in a Job Object from its first instruction, so a timeout or a cancel takes the
+    // tools it started along (docs/design.md §109).
+    let resolved = serpiff_lsp::resolve_claude_command(req.command);
+    let mut command = serpiff_lsp::process::tokio_command(&resolved.program);
+    command
+        .args(&resolved.leading_args)
         .args(claude_args(req))
         .current_dir(workdir.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                format!(
-                    "claude not found: `{}` is not on PATH (install Claude Code, or set \
-                     {} in config.toml)",
-                    req.command, req.command_setting
-                )
-            } else {
-                one_line(&format!("failed to start `{}`: {e}", req.command))
-            }
-        })?;
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    let spawned = serpiff_lsp::process_tree::spawn_windows_job(&mut command);
+    #[cfg(not(windows))]
+    let spawned = command.spawn();
+    let spawned = spawned.map_err(|e| {
+        if let Some(why) = serpiff_lsp::explain_batch_spawn_error(&resolved.program, &e) {
+            one_line(&why)
+        } else if e.kind() == std::io::ErrorKind::NotFound {
+            format!(
+                "claude not found: `{}` is not on PATH (install Claude Code, or set \
+                 {} in config.toml)",
+                req.command, req.command_setting
+            )
+        } else {
+            one_line(&format!("failed to start `{}`: {e}", req.command))
+        }
+    })?;
+    #[cfg(windows)]
+    let (mut child, _job) = spawned;
+    #[cfg(not(windows))]
+    let mut child = spawned;
 
     // The input can be hundreds of KB; write it from its own task so a
     // child that prints before it has read everything cannot deadlock us.

@@ -587,6 +587,16 @@ pub(crate) fn truncate(mut s: String, max_len: usize) -> String {
     s
 }
 
+/// The `Error::Github` message for a response body: trailing whitespace is
+/// dropped, then it is bounded by [`MAX_GITHUB_ERROR_MESSAGE_LEN`]. The message
+/// is usually embedded in a sentence (`github api error (N): {message}`), where
+/// a trailing newline only breaks the line. Inner newlines are kept: they
+/// separate the lines of a multi-line body.
+pub(crate) fn bounded_error_message(mut message: String) -> String {
+    message.truncate(message.trim_end().len());
+    truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN)
+}
+
 // == GraphQL (M4: GitHub Viewed sync) ==================================
 //
 // docs/design.md §16 "GitHub 連携": everything below is GraphQL-only (the
@@ -679,7 +689,7 @@ pub(crate) async fn graphql_at(
         let message = response.text().await.unwrap_or_default();
         return Err(Error::Github {
             status: status.as_u16(),
-            message: truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN),
+            message: bounded_error_message(message),
         });
     }
 
@@ -5418,7 +5428,7 @@ pub async fn lfs_batch_download_at(
         let message = read_bounded_error_body(&mut response).await;
         return Err(Error::Github {
             status: status.as_u16(),
-            message: truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN),
+            message: bounded_error_message(message),
         });
     }
 
@@ -5528,7 +5538,7 @@ pub async fn download_lfs_object(
         let message = read_bounded_error_body(&mut response).await;
         return Err(Error::Github {
             status: status.as_u16(),
-            message: truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN),
+            message: bounded_error_message(message),
         });
     }
     let capacity_hint = usize::try_from(expected_size).unwrap_or(0);
@@ -6153,7 +6163,7 @@ fn interpret_merge_async(status: u16, body: &str) -> Result<(MergeAsyncStatus, b
     }
     Err(Error::Github {
         status,
-        message: truncate(github_error_message(body), MAX_GITHUB_ERROR_MESSAGE_LEN),
+        message: bounded_error_message(github_error_message(body)),
     })
 }
 
@@ -7218,7 +7228,7 @@ pub async fn remove_review_requests_at(
         let message = github_error_message(&text);
         return Err(Error::Github {
             status: status.as_u16(),
-            message: truncate(message, MAX_GITHUB_ERROR_MESSAGE_LEN),
+            message: bounded_error_message(message),
         });
     }
     rest_state::note_response(base_url, status.as_u16(), &headers, "");
@@ -11676,6 +11686,23 @@ mod tests {
             .await
             .expect_err("error");
         assert!(matches!(err, Error::Github { status: 403, .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_plain_text_503_message_has_no_trailing_newline() {
+        let base =
+            spawn_one_shot_http_server(503, "text/plain", b"Service Unavailable\n".to_vec()).await;
+        let err = get_branch_tip_at(&base, "tok", "o", "r", "main")
+            .await
+            .expect_err("error");
+        match &err {
+            Error::Github {
+                status: 503,
+                message,
+            } => assert_eq!(message, "Service Unavailable"),
+            other => panic!("expected a 503 Github error, got {other:?}"),
+        }
+        assert!(!err.to_string().ends_with('\n'), "{err}");
     }
 
     // -- A minimal one-request-per-connection HTTP mock server ------------

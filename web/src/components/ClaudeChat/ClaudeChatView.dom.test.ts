@@ -385,3 +385,32 @@ describe('ClaudeChatView controls', () => {
     expect(chat()).not.toBeNull();
   });
 });
+
+// docs/design.md §110: the box's Up key goes back through what this conversation was sent (items, in flight, queued), as the view hands it over.
+describe('ClaudeChatView input history', () => {
+  it('hands the conversation\'s messages to the box', () => {
+    const state = {
+      ...initialChatState(),
+      ready: true,
+      items: [{ kind: 'user' as const, id: 1, text: 'first', attachments: [] }, { kind: 'user' as const, id: 2, text: 'second', attachments: [] }],
+      inFlight: [{ text: 'sending', attachments: [] }],
+      queued: [{ text: 'queued', attachments: [] }],
+    };
+    act(() =>
+      root.render(
+        createElement(ClaudeChatView, {
+          state, notice: null, model: 'opus', effort: 'medium', mode: 'manual', sessions: [], onSend: () => true, onAnswer: vi.fn(), onInterrupt: vi.fn(), onEnd: vi.fn(), onSelectConversation: vi.fn(),
+          onModel: vi.fn(), onEffort: vi.fn(), onMode: vi.fn(), onDismissError: vi.fn(), onReconnect: vi.fn(),
+        }),
+      ),
+    );
+    const ta = container.querySelector('textarea') as HTMLTextAreaElement;
+    const up = () => act(() => void ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })));
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      up();
+      seen.push(ta.value);
+    }
+    expect(seen).toEqual(['queued', 'sending', 'second', 'first']);
+  });
+});
