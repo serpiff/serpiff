@@ -1,5 +1,5 @@
 // The Tailscale row of 「スマホからの接続」 (docs/design.md §91 「tailscale serve の実行」): what `tailscale serve` is doing for 443 now, and the
-// button that runs it for the user (or takes it off again). Read when the dialog is opened; nothing is overwritten that is not ours.
+// button that runs it for the user (or takes it off again). Read when the dialog is opened and when the window is back; nothing is overwritten that is not ours.
 
 import { ApiError } from '../../api/client';
 import { useStartTailscaleServe, useStopTailscaleServe, useTailscaleStatus } from '../../api/remote';
@@ -21,6 +21,10 @@ interface Props {
   onUseUrl: (url: string) => void;
   /** The URL is being saved. */
   savingUrl: boolean;
+  /** A pairing QR is on show: the QR of the URL (and its note) is hidden, so there is one. */
+  hideUrlQr: boolean;
+  /** `Stop forwarding` succeeded (whatever state came back). */
+  onStopped: () => void;
 }
 
 /** Two URLs as the server compares them: the host in lower case, a trailing `/` ignored. */
@@ -29,14 +33,14 @@ function sameUrl(a: string | null, b: string | null): boolean {
   return norm(a) === norm(b);
 }
 
-export function TailscaleRow({ settings, onUseUrl, savingUrl }: Props) {
+export function TailscaleRow({ settings, onUseUrl, savingUrl, hideUrlQr, onStopped }: Props) {
   const t = useT();
   const status = useTailscaleStatus();
   return (
     <div className={formStyles.field} data-testid="tailscale-row">
       <div className={formStyles.label}>{t('remote.ts.label')}</div>
       {status.data !== undefined ? (
-        <Body status={status.data} settings={settings} onUseUrl={onUseUrl} savingUrl={savingUrl} />
+        <Body status={status.data} settings={settings} onUseUrl={onUseUrl} savingUrl={savingUrl} hideUrlQr={hideUrlQr} onStopped={onStopped} />
       ) : status.isError ? (
         <div className={formStyles.error} role="alert">
           {t('remote.ts.loadFailed', { message: status.error.message })}
@@ -50,7 +54,7 @@ export function TailscaleRow({ settings, onUseUrl, savingUrl }: Props) {
   );
 }
 
-function Body({ status, settings, onUseUrl, savingUrl }: Props & { status: TailscaleStatus }) {
+function Body({ status, settings, onUseUrl, savingUrl, hideUrlQr, onStopped }: Props & { status: TailscaleStatus }) {
   const t = useT();
   const start = useStartTailscaleServe();
   const stop = useStopTailscaleServe();
@@ -90,14 +94,14 @@ function Body({ status, settings, onUseUrl, savingUrl }: Props & { status: Tails
             disabled={running}
             onClick={() => {
               start.reset();
-              stop.mutate();
+              stop.mutate(undefined, { onSuccess: onStopped });
             }}
           >
             {stop.isPending ? t('remote.ts.stopping') : t('remote.ts.stop')}
           </Button>
         </div>
       )}
-      {status.state === 'serving' && status.url !== null && (
+      {status.state === 'serving' && status.url !== null && !hideUrlQr && (
         <div className={styles.pairing}>
           <QrCode value={status.url} label={t('remote.ts.qr')} />
           <div className={formStyles.hint}>{t('remote.ts.scan')}</div>

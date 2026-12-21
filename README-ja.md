@@ -14,13 +14,21 @@ GitHubのPull Requestをローカルで効率的にレビューするための�
 
 ## インストール
 
-Appleシリコンを搭載したMac（macOS 27.0以降）が対象です。`git`と`gh`がインストールされPATHが通っていて、`gh auth login`でログインしている必要があります。ターミナルで次のコマンドを実行します。
+Appleシリコンを搭載したMac（macOS 27.0以降）と、x64のWindows 11が対象です。`git`と`gh`がインストールされPATHが通っていて、`gh auth login`でログインしている必要があります。
+
+macOSでは、ターミナルで次のコマンドを実行します。
 
 ```
 gh release download -R serpiff/serpiff -p install.sh -O - | sh
 ```
 
-dmgを手動でインストールする手順など、詳しくは[serpiff.com](https://serpiff.com/#install)をご覧ください。
+Windowsでは、PowerShellで次のコマンドを実行します。
+
+```
+gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex
+```
+
+macOSでdmgを手動でインストールする手順など、詳しくは[serpiff.com](https://serpiff.com/#install)をご覧ください。Windowsのインストーラー（`serpiff_<バージョン>_x64-setup.exe`）は[Releases](https://github.com/serpiff/serpiff/releases/latest)からもダウンロードできます。コードの署名をしていないため、SmartScreenの警告が出たら「詳細情報」から「実行」を選んでください。
 
 ## 名前の由来
 
@@ -173,7 +181,7 @@ GitHubのPull Requestのページで、ツールバーのボタンか、ヘッ�
 
 ## Orcaのプラグイン
 
-Orcaのコマンドパレットかステータスバーから、Orcaで見ているワークスペースを、ターミナルの横のOrcaのブラウザのタブに、serpiffのReviewとして開けます。serpiff 0.5.6以降が必要です。Orcaには最初はコミュニティカタログが入っていないので、一度だけ足して（設定のPlugins、Add marketplace、URLは`https://github.com/stablyai/orca-community-plugins.git`、Refは`main`）、`serpiff`を検索して入れてください（ページは[orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)）。カタログを使わず、`orca plugin install serpiff/orca-plugin`で入れることもできます。詳しくは[serpiff/orca-plugin](https://github.com/serpiff/orca-plugin)のREADMEをご覧ください。
+Orcaのコマンドパレットかステータスバーから、Orcaで見ているワークスペースを、ターミナルの横のOrcaのブラウザのタブに、serpiffのReviewとして開けます。serpiff 0.5.6以降が必要です。macOSだけで使えます。Orcaには最初はコミュニティカタログが入っていないので、一度だけ足して（設定のPlugins、Add marketplace、URLは`https://github.com/stablyai/orca-community-plugins.git`、Refは`main`）、`serpiff`を検索して入れてください（ページは[orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)）。カタログを使わず、`orca plugin install serpiff/orca-plugin`で入れることもできます。詳しくは[serpiff/orca-plugin](https://github.com/serpiff/orca-plugin)のREADMEをご覧ください。
 
 ## 問い合わせ
 

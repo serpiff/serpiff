@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { TailscaleState, TailscaleStatus } from '../api/remote';
 import {
+  addDeviceGate,
   defaultDeviceName,
   formatPairingCode,
   isRemoteBlockedPath,
   isRemoteForbidden,
   isRemoteMode,
   normalizePairingCode,
+  pairingVerdict,
   overrideRemoteModeForStory,
   pairingFailure,
   parsePairingFragment,
@@ -218,6 +221,57 @@ describe('remote_forbidden', () => {
     }
     for (const p of ['/api/repos', '/api/sessions', '/api/sessions/3', '/api/sessions/3/files', '/api/sessions/3/diffs', '/api/sessions/3/review', '/api/settings', '/api/language', '/api/consent', '/api/review-requests?refresh=1', '/api/remote/push', '/api/emojis', '/api/sessions/3/events', '/api/sessions/3/details', '/api/sessions/3/reviewers', '/api/sessions/3/checks/annotations', '/api/sessions/3/lsp/status?commit=abc', '/api/sessions/3/call-marks?path=a', '/api/sessions/3/lsp/hover', '/api/sessions/3/source/a.ts', '/api/sessions/3/token-kind', '/api/develop/status', '/api/sessions/3/claude', '/api/sessions/3/claude/sessions', '/api/sessions/3/worktree-changes/a/b/files']) {
       expect(isRemoteBlockedPath(p), p).toBe(false);
+    }
+  });
+});
+
+describe('addDeviceGate (Issue #1678)', () => {
+  const read = (state: TailscaleState): { data: TailscaleStatus; isFetched: boolean } => ({ data: { state, cli: null, host: null, url: null, target: null, message: null }, isFetched: true });
+  const URL_PLAIN = 'https://my-mac.tail1.ts.net';
+  const kinds = (states: TailscaleState[], url: string | null | undefined) => states.map((s) => addDeviceGate(read(s), url).kind);
+
+  it('allows serving, not_found and error; blocks the rest', () => {
+    expect(kinds(['serving', 'not_found', 'error'], URL_PLAIN)).toEqual(['allowed', 'allowed', 'allowed']);
+    expect(kinds(['off', 'not_running', 'no_https', 'funnel', 'conflict'], URL_PLAIN)).toEqual(Array(5).fill('blocked'));
+  });
+
+  it('only off asks to run serve first', () => {
+    const states: TailscaleState[] = ['serving', 'not_found', 'error', 'off', 'not_running', 'no_https', 'funnel', 'conflict'];
+    expect(states.filter((s) => addDeviceGate(read(s), URL_PLAIN).needsServe)).toEqual(['off']);
+  });
+
+  it('a port other than 443 in the saved URL lets off and conflict through, only those', () => {
+    const url = `${URL_PLAIN}:8443`;
+    expect(kinds(['off', 'conflict'], url)).toEqual(['allowed', 'allowed']);
+    expect(kinds(['not_running', 'no_https', 'funnel'], url)).toEqual(Array(3).fill('blocked'));
+    expect(addDeviceGate(read('off'), url).needsServe).toBe(false);
+  });
+
+  it('443, no URL and a URL that does not parse have no port', () => {
+    for (const url of [`${URL_PLAIN}:443`, null, undefined, 'not a url', '']) expect(kinds(['off', 'conflict'], url), String(url)).toEqual(['blocked', 'blocked']);
+  });
+
+  it('with nothing read: a failed read allows (also while it is read again), none yet is checking', () => {
+    expect(addDeviceGate({ data: undefined, isFetched: true }, URL_PLAIN)).toEqual({ kind: 'allowed', needsServe: false });
+    expect(addDeviceGate({ data: undefined, isFetched: false }, URL_PLAIN)).toEqual({ kind: 'checking', needsServe: false });
+  });
+});
+
+describe('pairingVerdict', () => {
+  const dev = { id: 3, name: 'Pixel 9' };
+  it('the same code used with a device: added', () => {
+    expect(pairingVerdict('ABCD2345', { code: 'ABCD2345', state: 'used', device: dev })).toEqual({ kind: 'added', name: 'Pixel 9' });
+  });
+  it('the same code active, or used while the device is being saved: wait', () => {
+    expect(pairingVerdict('ABCD2345', { code: 'ABCD2345', state: 'active', device: null })).toEqual({ kind: 'wait' });
+    expect(pairingVerdict('ABCD2345', { code: 'ABCD2345', state: 'used', device: null })).toEqual({ kind: 'wait' });
+  });
+  it('none: unusable', () => {
+    expect(pairingVerdict('ABCD2345', { code: null, state: 'none', device: null })).toEqual({ kind: 'unusable' });
+  });
+  it('another code, whatever its state: unusable', () => {
+    for (const state of ['active', 'used'] as const) {
+      expect(pairingVerdict('ABCD2345', { code: 'WXYZ6789', state, device: state === 'used' ? dev : null }), state).toEqual({ kind: 'unusable' });
     }
   });
 });

@@ -1,5 +1,5 @@
 // Remote access from a phone (docs/design.md §91): the management API of the Mac's own window
-// (`GET`/`PUT /api/remote/settings`, `POST /api/remote/pairing-code`, `GET /api/remote/devices`,
+// (`GET`/`PUT /api/remote/settings`, `GET`/`POST`/`DELETE /api/remote/pairing-code`, `GET /api/remote/devices`,
 // `DELETE /api/remote/devices/{id}`), the `tailscale serve` control (`GET` / `POST` / `DELETE /api/remote/tailscale[/serve]`, §91
 // 「tailscale serve の実行」) and the phone's `POST /api/remote/pair`.
 
@@ -121,6 +121,8 @@ export const remoteKeys = {
   settings: () => ['remote', 'settings'] as const,
   tailscale: () => ['remote', 'tailscale'] as const,
   devices: () => ['remote', 'devices'] as const,
+  /** One query per code on show: an answer read for the code before it is never taken for the one after. */
+  pairingCode: (code: string) => ['remote', 'pairing-code', code] as const,
 };
 
 export function remoteSettingsQueryOptions() {
@@ -148,13 +150,33 @@ export function useUpdateRemoteSettings() {
   });
 }
 
-/** `refetchIntervalMs`: ask again at this interval (while a pairing code is showing, so the new device appears on its own). */
-export function useRemoteDevices(refetchIntervalMs: number | false = false) {
+export function useRemoteDevices() {
   return useQuery({
     queryKey: remoteKeys.devices(),
     queryFn: async () => (await apiGet<{ devices: RemoteDevice[] }>('/api/remote/devices')).devices,
     staleTime: 0,
-    refetchInterval: refetchIntervalMs,
+  });
+}
+
+/** How often the state of the code on show is asked (docs/design.md §91 「ペアリングのコードの状態」). */
+export const PAIRING_STATE_POLL_MS = 3000;
+
+/** `GET /api/remote/pairing-code`: what became of the last code the server made. `device` is set once the device is saved. */
+export interface PairingCodeState {
+  code: string | null;
+  state: 'active' | 'used' | 'none';
+  device: { id: number; name: string } | null;
+}
+
+/** Asks for the state of the code on show, every 3 s and when the window is back. `enabled` is false when no code is on show or it has run out. */
+export function usePairingCodeState(code: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: remoteKeys.pairingCode(code ?? ''),
+    queryFn: () => apiGet<PairingCodeState>('/api/remote/pairing-code'),
+    enabled: enabled && code !== null,
+    staleTime: 0,
+    refetchInterval: PAIRING_STATE_POLL_MS,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -171,6 +193,11 @@ export function postPairingCode(): Promise<PairingCode> {
   return apiPost<PairingCode>('/api/remote/pairing-code');
 }
 
+/** `DELETE /api/remote/pairing-code`: the issued code stops working (204, also when there is none). */
+export function deletePairingCode(): Promise<void> {
+  return apiDelete<void>('/api/remote/pairing-code');
+}
+
 /** `POST /api/remote/pair` (the phone): the code and a name for the device, answered with the device token. */
 export function postPair(code: string, deviceName: string): Promise<{ token: string }> {
   return apiPost<{ token: string }>('/api/remote/pair', { code, device_name: deviceName });
@@ -180,8 +207,10 @@ export function useTailscaleStatus() {
   return useQuery({
     queryKey: remoteKeys.tailscale(),
     queryFn: () => apiGet<TailscaleStatus>('/api/remote/tailscale'),
-    // Tailscale changes outside serpiff (the app quit, a serve set in a terminal): read again whenever the dialog is opened.
+    // Tailscale changes outside serpiff (the app quit, a serve set in a terminal): read again whenever the dialog is opened,
+    // and when the window is back (the app's default is off, `api/queryDefaults.ts`). Not on a timer.
     staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -193,6 +222,8 @@ export function useStartTailscaleServe() {
     // Settings first, so the saved URL is in before the new state is: no flash of a "detected URL".
     onSuccess: async (status) => {
       await qc.invalidateQueries({ queryKey: remoteKeys.settings() });
+      // Drop a read that is on its way (it started before this result): it would put an older state over it.
+      await qc.cancelQueries({ queryKey: remoteKeys.tailscale() });
       qc.setQueryData(remoteKeys.tailscale(), status);
     },
     onError: () => qc.invalidateQueries({ queryKey: remoteKeys.tailscale() }),
@@ -204,7 +235,10 @@ export function useStopTailscaleServe() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => apiDelete<TailscaleStatus>('/api/remote/tailscale/serve'),
-    onSuccess: (status) => qc.setQueryData(remoteKeys.tailscale(), status),
+    onSuccess: async (status) => {
+      await qc.cancelQueries({ queryKey: remoteKeys.tailscale() });
+      qc.setQueryData(remoteKeys.tailscale(), status);
+    },
     onError: () => qc.invalidateQueries({ queryKey: remoteKeys.tailscale() }),
   });
 }

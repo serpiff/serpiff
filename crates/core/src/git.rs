@@ -328,7 +328,12 @@ pub fn parse_github_remote(url: &str) -> Option<GithubRemote> {
     ];
     let lower = url.to_ascii_lowercase();
     let prefix_len = PREFIXES.iter().find(|p| lower.starts_with(*p))?.len();
-    let rest = &url[prefix_len..];
+    owner_and_name(&url[prefix_len..])
+}
+
+/// Splits the path part of a remote URL (`o/r`, `o/r.git`, `o/r/`) into a
+/// [`GithubRemote`]; `None` if owner or name is empty or the name has a `/`.
+fn owner_and_name(rest: &str) -> Option<GithubRemote> {
     let rest = rest.strip_suffix('/').unwrap_or(rest);
     let rest = rest.strip_suffix(".git").unwrap_or(rest);
     let (owner, name) = rest.split_once('/')?;
@@ -339,6 +344,153 @@ pub fn parse_github_remote(url: &str) -> Option<GithubRemote> {
         owner: owner.to_string(),
         name: name.to_string(),
     })
+}
+
+/// How long `ssh -G` may take before it is given up on.
+const SSH_G_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Like [`parse_github_remote`], but also resolves an ssh `Host` alias from
+/// `~/.ssh/config` (`git@github-mirr:o/r.git`): for an ssh URL that
+/// [`parse_github_remote`] does not accept, runs `ssh -G` and accepts the
+/// result if its `hostname` is `github.com` or `ssh.github.com`. Otherwise
+/// (not an ssh URL, a host outside ASCII letters, digits, `.`, `-` and `_`,
+/// or `ssh` failing or timing out) `None`. See docs/design.md §1 "ssh の
+/// Host エイリアス" (Issue #1682).
+pub fn resolve_github_remote(url: &str) -> Option<GithubRemote> {
+    resolve_github_remote_with(url, |host| ssh_hostname(host, None))
+}
+
+/// [`resolve_github_remote`] with the `ssh -G` lookup injected; `lookup` is
+/// called only for an ssh URL that [`parse_github_remote`] did not accept.
+fn resolve_github_remote_with(
+    url: &str,
+    lookup: impl FnOnce(&str) -> Option<String>,
+) -> Option<GithubRemote> {
+    if let Some(remote) = parse_github_remote(url) {
+        return Some(remote);
+    }
+    let (host, path) = ssh_host_and_path(url)?;
+    let hostname = lookup(host)?;
+    if !(hostname.eq_ignore_ascii_case("github.com")
+        || hostname.eq_ignore_ascii_case("ssh.github.com"))
+    {
+        return None;
+    }
+    owner_and_name(path)
+}
+
+/// The host and path of an ssh remote URL: scp form `[user@]host:path` or
+/// `ssh://[user@]host[:port]/path`. `None` for every other URL (https, local
+/// paths, `file://`, a Windows drive letter like `C:foo`, IPv6 literals) and
+/// for a host `ssh` must not be given (empty, leading `-`, whitespace or
+/// control characters).
+fn ssh_host_and_path(url: &str) -> Option<(&str, &str)> {
+    let is_url =
+        url.len() >= 6 && url.is_char_boundary(6) && url[..6].eq_ignore_ascii_case("ssh://");
+    let (authority, path) = if is_url {
+        url[6..].split_once('/')?
+    } else if url.contains("://") {
+        return None;
+    } else {
+        // git's rule: scp form only if no `/` comes before the first `:`.
+        // git treats a one-character host as a drive letter only on Windows,
+        // but a one-character alias is unrealistic, so every OS rejects it
+        // conservatively.
+        let (before, path) = url.split_once(':')?;
+        if before.contains('/') || before.chars().count() == 1 {
+            return None;
+        }
+        (before, path)
+    };
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if is_url {
+        match host_port.rsplit_once(':') {
+            Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            Some(_) => return None,
+            None => host_port,
+        }
+    } else {
+        host_port
+    };
+    // An allow list: nothing else is ever handed to `ssh`.
+    let ok = !host.is_empty()
+        && !host.starts_with('-')
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    ok.then_some((host, path))
+}
+
+/// The value of the `hostname` line of `ssh -G` output.
+fn parse_ssh_g_hostname(output: &str) -> Option<&str> {
+    output.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next()? == "hostname")
+            .then(|| words.next())
+            .flatten()
+    })
+}
+
+/// Runs `ssh -G -- <host>` (with `-F <config>` when given) and returns the
+/// resolved `hostname`. `None` if `ssh` is missing, fails or exceeds
+/// [`SSH_G_TIMEOUT`].
+fn ssh_hostname(host: &str, config: Option<&Path>) -> Option<String> {
+    let mut args: Vec<OsString> = Vec::new();
+    if let Some(config) = config {
+        args.push("-F".into());
+        args.push(config.into());
+    }
+    args.extend(["-G", "--", host].map(OsString::from));
+    let out = run_with_timeout("ssh", &args, SSH_G_TIMEOUT)?;
+    parse_ssh_g_hostname(&String::from_utf8_lossy(&out)).map(str::to_string)
+}
+
+/// Runs `program` and returns its stdout if it exits successfully within
+/// `timeout`. On timeout the child is killed and reaped. The stdout reader
+/// runs in a thread that reports through a channel; after the child has
+/// ended the wait for it is bounded (a grandchild may still hold the pipe),
+/// and a late reader is left detached, so the whole call stays within
+/// `timeout` plus a short grace period.
+fn run_with_timeout<S: AsRef<OsStr>>(
+    program: &str,
+    args: &[S],
+    timeout: std::time::Duration,
+) -> Option<Vec<u8>> {
+    use std::time::{Duration, Instant};
+    let mut cmd = command(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    let start = Instant::now();
+    let deadline = start + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let status = status?;
+    let remaining = timeout.saturating_sub(start.elapsed());
+    let buf = rx
+        .recv_timeout(remaining.max(Duration::from_secs(1)))
+        .ok()?;
+    status.success().then_some(buf)
 }
 
 /// A GitHub owner or repository name: letters, digits, `-`, `_` and `.`.
@@ -4608,6 +4760,132 @@ e\0linguist-generated\0true\0f\0linguist-generated\0yes\0";
         let upper_host = parse_github_remote("HTTPS://GitHub.com/o/r").unwrap();
         assert_eq!(upper_host.owner, "o");
         assert_eq!(upper_host.name, "r");
+    }
+
+    #[test]
+    fn ssh_host_and_path_forms() {
+        assert_eq!(
+            ssh_host_and_path("git@alias:o/r.git"),
+            Some(("alias", "o/r.git"))
+        );
+        assert_eq!(ssh_host_and_path("alias:o/r"), Some(("alias", "o/r")));
+        assert_eq!(
+            ssh_host_and_path("git@gh.work:o/r"),
+            Some(("gh.work", "o/r"))
+        );
+        assert_eq!(
+            ssh_host_and_path("git@my_host:o/r"),
+            Some(("my_host", "o/r"))
+        );
+        assert_eq!(
+            ssh_host_and_path("ssh://git@alias/o/r.git"),
+            Some(("alias", "o/r.git"))
+        );
+        assert_eq!(
+            ssh_host_and_path("ssh://git@alias:2222/o/r.git"),
+            Some(("alias", "o/r.git"))
+        );
+        assert_eq!(
+            ssh_host_and_path("SSH://alias:22/o/r"),
+            Some(("alias", "o/r"))
+        );
+        for none in [
+            "https://alias/o/r.git",
+            "file:///tmp/r",
+            "/path/to/repo",
+            "./x:y",
+            "../repo",
+            "C:\\Users\\r",
+            "C:foo",
+            "c:/foo",
+            "-oProxyCommand=x:o/r",
+            "git@-bad:o/r",
+            "ssh://-bad/o/r",
+            "ssh://git@alias:x/o/r",
+            "ssh://[::1]/o/r",
+            "git@[::1]:o/r",
+            "ssh://alias",
+            ":o/r",
+            "git@:o/r",
+            "a b:o/r",
+            "a;b:o/r",
+            "a$(x):o/r",
+            "a'b:o/r",
+            "a\u{7}b:o/r",
+            "plain",
+        ] {
+            assert_eq!(ssh_host_and_path(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn parse_ssh_g_hostname_line() {
+        let out = "user git\nhostname github.com\nport 22\n";
+        assert_eq!(parse_ssh_g_hostname(out), Some("github.com"));
+        assert_eq!(parse_ssh_g_hostname("port 22\nhostnamex a\n"), None);
+        assert_eq!(parse_ssh_g_hostname("hostname\n"), None);
+    }
+
+    #[test]
+    fn resolve_skips_lookup_when_parse_succeeds_or_not_ssh() {
+        let never = |_: &str| -> Option<String> { panic!("ssh must not run") };
+        assert!(resolve_github_remote_with("git@github.com:o/r.git", never).is_some());
+        assert!(resolve_github_remote_with("https://example.com/o/r", never).is_none());
+        assert!(resolve_github_remote_with("/tmp/x", never).is_none());
+        assert!(resolve_github_remote_with("C:foo", never).is_none());
+    }
+
+    #[test]
+    fn resolve_with_lookup_results() {
+        let gh = |_: &str| Some("GitHub.com".to_string());
+        let r = resolve_github_remote_with("git@alias:o/r.git", gh).unwrap();
+        assert_eq!((r.owner.as_str(), r.name.as_str()), ("o", "r"));
+        let ssh_gh = |_: &str| Some("ssh.github.com".to_string());
+        assert!(resolve_github_remote_with("ssh://git@alias:443/o/r/", ssh_gh).is_some());
+        assert!(resolve_github_remote_with("git@alias:o/r/x", gh).is_none());
+        assert!(resolve_github_remote_with("git@alias:o", gh).is_none());
+        let other = |_: &str| Some("gitlab.com".to_string());
+        assert!(resolve_github_remote_with("git@alias:o/r.git", other).is_none());
+        assert!(resolve_github_remote_with("git@alias:o/r.git", |_| None).is_none());
+    }
+
+    #[test]
+    fn ssh_hostname_with_real_ssh() {
+        if command("ssh").arg("-V").output().is_err() {
+            return;
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = dir.path().join("config");
+        std::fs::write(
+            &config,
+            "Host github-alias\n  HostName github.com\nHost ssh-alias\n  HostName ssh.github.com\nHost other-alias\n  HostName gitlab.com\n",
+        )
+        .unwrap();
+        let lookup = |host: &str| ssh_hostname(host, Some(&config));
+        let r = resolve_github_remote_with("git@github-alias:o/r.git", lookup).unwrap();
+        assert_eq!((r.owner.as_str(), r.name.as_str()), ("o", "r"));
+        assert!(resolve_github_remote_with("ssh://git@github-alias:22/o/r.git", lookup).is_some());
+        assert!(resolve_github_remote_with("git@ssh-alias:o/r.git", lookup).is_some());
+        assert!(resolve_github_remote_with("git@other-alias:o/r.git", lookup).is_none());
+        assert!(resolve_github_remote_with("git@unknown-host:o/r.git", lookup).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_with_timeout_kills_a_slow_child() {
+        let start = std::time::Instant::now();
+        let out = run_with_timeout(
+            "sh",
+            &["-c", "sleep 30"],
+            std::time::Duration::from_millis(200),
+        );
+        assert!(out.is_none());
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        let ok = run_with_timeout("sh", &["-c", "echo hi"], std::time::Duration::from_secs(5));
+        assert_eq!(ok.as_deref(), Some(&b"hi\n"[..]));
+        assert!(
+            run_with_timeout("sh", &["-c", "exit 1"], std::time::Duration::from_secs(5)).is_none()
+        );
     }
 
     #[test]

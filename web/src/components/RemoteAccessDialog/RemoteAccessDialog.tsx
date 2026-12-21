@@ -4,14 +4,17 @@
 // store's `remoteAccessOpen` (`RemoteAccessHost` in `App` draws it); never drawn in remote mode, whose listener does not serve the
 // management API.
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
 
-import { postPairingCode, useRemoteDevices, useRemoteSettings, useRevokeRemoteDevice, useUpdateRemoteSettings } from '../../api/remote';
+import { deletePairingCode, postPairingCode, remoteKeys, usePairingCodeState, useRemoteDevices, useRemoteSettings, useRevokeRemoteDevice, useTailscaleStatus, useUpdateRemoteSettings } from '../../api/remote';
 import type { PairingCode, RemoteDevice, RemoteSettings } from '../../api/remote';
 import { useT } from '../../i18n';
 import { confirmAction } from '../../lib/tauri';
 import { devicePushLabel } from '../../lib/webPush';
-import { formatPairingCode } from '../../lib/remoteAccess';
+import { addDeviceGate, formatPairingCode, pairingVerdict } from '../../lib/remoteAccess';
+import type { AddDeviceGate } from '../../lib/remoteAccess';
 import { relativeTime } from '../../lib/relativeTime';
 import { Button } from '../Button/Button';
 import { ButtonRow } from '../Button/ButtonRow';
@@ -27,8 +30,6 @@ const PORT_ID = 'remote-access-port';
 const URL_ID = 'remote-access-url';
 const MIN_PORT = 1024;
 const MAX_PORT = 65535;
-/** How often the device list is read again while a pairing code is showing, so the new device appears by itself. */
-const DEVICES_POLL_MS = 3000;
 
 interface Props {
   onClose: () => void;
@@ -47,28 +48,52 @@ export function RemoteAccessDialog({ onClose, initialPairing }: Props) {
   const settings = useRemoteSettings();
   const update = useUpdateRemoteSettings();
   const enableRef = useRef<HTMLInputElement>(null);
-  // The code on show, with the ids of the devices that were paired when it was made (`null` until the list is read): a device that
-  // appears after that is the one the code was for.
-  const [shown, setShown] = useState<{ code: PairingCode; known: number[] | null } | null>(initialPairing === undefined ? null : { code: initialPairing, known: null });
+  const qc = useQueryClient();
+  // The code on show.
+  const [pairing, setShown] = useState<PairingCode | null>(initialPairing ?? null);
   const [added, setAdded] = useState<string | null>(null);
-  const pairing = shown?.code ?? null;
+  // The code on show was closed because the server no longer takes it (docs/design.md §91 「ペアリングのコードの状態」).
+  const [unusable, setUnusable] = useState(false);
+  // Counts the stops of the forwarding: a code asked for before one that arrives after it is dropped.
+  const stopCount = useRef(0);
+  // Requests of `Add a device` and `Cancel` on their way: a `none` read meanwhile is the server's answer to the very code we are making or
+  // cancelling, so it is not taken for a code that stopped working.
+  const requests = useRef(0);
   const now = useNow(pairing !== null);
-  // No polling once the code has run out.
+  // The server is not asked once the code has run out.
   const waiting = pairing !== null && Date.parse(pairing.expires_at) > now;
-  const devices = useRemoteDevices(waiting ? DEVICES_POLL_MS : false);
-  if (shown !== null && devices.data !== undefined) {
-    if (shown.known === null) setShown({ ...shown, known: devices.data.map((d) => d.id) });
-    else {
-      const paired = devices.data.find((d) => !shown.known!.includes(d.id));
-      if (paired !== undefined) {
-        setShown(null);
-        setAdded(paired.name);
-      }
-    }
+  const devices = useRemoteDevices();
+  // One query per code (`remoteKeys.pairingCode`): an answer read before this code was made is never taken for this one's.
+  const pairingState = usePairingCodeState(pairing?.code ?? null, waiting);
+  const answer = pairingState.data;
+  useEffect(() => {
+    if (pairing === null || !waiting || answer === undefined) return;
+    // The server reads a code past its expiry as `none`, while `waiting` follows a clock that ticks once a second: leave that to the expiry note.
+    if (Date.parse(pairing.expires_at) <= Date.now()) return;
+    const verdict = pairingVerdict(pairing.code, answer);
+    if (verdict.kind === 'wait') return;
+    // Dropped, not kept: the next read (every 3 s) judges again.
+    if (verdict.kind === 'unusable' && requests.current > 0) return;
+    closeIfShown(pairing);
+    if (verdict.kind === 'added') setAdded(verdict.name);
+    else setUnusable(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `closeIfShown` only uses the state setter
+  }, [answer, pairingState.dataUpdatedAt, pairing, waiting, qc]);
+  // Whenever the code on show goes away or is replaced by another (added, unusable, a stop, Cancel, Close, the forwarding gone, a URL saved,
+  // turned off, `Add a device` pressed again), the device list is read again: it is not polled, and the phone may have paired with
+  // the earlier code just before, unseen by the read of the state.
+  const prevPairing = useRef(pairing);
+  useEffect(() => {
+    if (prevPairing.current !== null && pairing !== prevPairing.current) void qc.invalidateQueries({ queryKey: remoteKeys.devices() });
+    prevPairing.current = pairing;
+  }, [pairing, qc]);
+  function closeIfShown(p: PairingCode) {
+    setShown((s) => (s === p ? null : s));
   }
   function onPairing(p: PairingCode | null) {
     setAdded(null);
-    setShown(p === null ? null : { code: p, known: devices.data?.map((d) => d.id) ?? null });
+    setUnusable(false);
+    setShown(p);
   }
 
   // The text of the two fields while they are edited; `null` follows the saved value.
@@ -87,7 +112,16 @@ export function RemoteAccessDialog({ onClose, initialPairing }: Props) {
     setSeenUrl(data.url);
     setUrlDraft(null);
     // A code made while no URL was set has no QR; now that one is saved, drop it so `Add a device` makes one with the QR.
-    if (shown?.code.pair_url === null && data.url !== null) setShown(null);
+    if (pairing?.pair_url === null && data.url !== null) setShown(null);
+  }
+  // `Add a device` needs the forwarding to be up (docs/design.md §91): when the state read says it is not, the code on show is closed.
+  // Not during the first read of the state, nor before the settings are read (a read again follows the last state). The server's code is left to run out, as when the dialog is closed.
+  const tailscale = useTailscaleStatus();
+  const gate = addDeviceGate(tailscale, data?.url);
+  if (data !== undefined && gate.kind === 'blocked') {
+    if (pairing !== null) setShown(null);
+    // The "unusable" note says to press `Add a device`, which cannot be pressed now: the gate's own note says what to do.
+    if (unusable) setUnusable(false);
   }
   const dirty = data !== undefined && ((portDraft !== null && portDraft.trim() !== String(data.port)) || (urlDraft !== null && urlDraft.trim() !== (data.url ?? '')));
 
@@ -181,9 +215,19 @@ export function RemoteAccessDialog({ onClose, initialPairing }: Props) {
           </Button>
         </ButtonRow>
 
-        <TailscaleRow settings={data} onUseUrl={(url) => save({ url })} savingUrl={update.isPending} />
+        <TailscaleRow
+          settings={data}
+          onUseUrl={(url) => save({ url })}
+          savingUrl={update.isPending}
+          // One QR at a time: the pairing one hides the one of the Tailscale URL while it can be scanned.
+          hideUrlQr={waiting && pairing.pair_url !== null}
+          onStopped={() => {
+            stopCount.current += 1;
+            onPairing(null);
+          }}
+        />
 
-        <AddDevice settings={data} pairing={pairing} added={added} now={now} onPairing={onPairing} />
+        <AddDevice settings={data} gate={gate} pairing={pairing} added={added} unusable={unusable} now={now} stopCount={stopCount} onRequest={(delta) => (requests.current += delta)} onClearUnusable={() => setUnusable(false)} onPairing={onPairing} closeIfShown={closeIfShown} />
 
         <div className={formStyles.field}>
           <div className={formStyles.label}>{t('remote.devices')}</div>
@@ -225,21 +269,76 @@ function useNow(active: boolean): number {
   return now;
 }
 
-function AddDevice({ settings, pairing, added, now, onPairing }: { settings: RemoteSettings | undefined; pairing: PairingCode | null; added: string | null; now: number; onPairing: (p: PairingCode | null) => void }) {
+interface AddDeviceProps {
+  settings: RemoteSettings | undefined;
+  gate: AddDeviceGate;
+  pairing: PairingCode | null;
+  added: string | null;
+  unusable: boolean;
+  now: number;
+  stopCount: MutableRefObject<number>;
+  /** Counts the requests of `Add a device` and `Cancel` on their way (+1 at the start, -1 at the end). */
+  onRequest: (delta: 1 | -1) => void;
+  onClearUnusable: () => void;
+  onPairing: (p: PairingCode | null) => void;
+  /** Closes the box if this very code is still on show. */
+  closeIfShown: (p: PairingCode) => void;
+}
+
+function AddDevice({ settings, gate, pairing, added, unusable, now, stopCount, onRequest, onClearUnusable, onPairing, closeIfShown }: AddDeviceProps) {
   const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // `Cancel` and `Add a device` exclude each other while one is on its way: a code made now could be cancelled by that
+  // request, and a code made by the one in flight could be the one cancelled.
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const enabled = settings?.enabled === true;
+  // The button that closed the box gives the focus back to `Add a device` (the button that had it is gone).
+  const addRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  // The mark is cleared on any change of the box, so one left by a Cancel whose box had already closed does not move the focus later.
+  useEffect(() => {
+    if (pairing === null && refocus.current) addRef.current?.focus();
+    refocus.current = false;
+  }, [pairing]);
+
+  function cancel(p: PairingCode) {
+    setCancelling(true);
+    setCancelError(null);
+    onRequest(1);
+    deletePairingCode().then(
+      () => {
+        onRequest(-1);
+        refocus.current = true;
+        // Only if this code is still the one on show (a stop or a device added closed it meanwhile).
+        closeIfShown(p);
+        setCancelling(false);
+      },
+      (e: unknown) => {
+        onRequest(-1);
+        setCancelError(t('remote.add.cancelFailed', { message: e instanceof Error ? e.message : '' }));
+        setCancelling(false);
+      },
+    );
+  }
 
   function add() {
     setPending(true);
     setError(null);
+    setCancelError(null);
+    onClearUnusable();
+    onRequest(1);
+    const stops = stopCount.current;
     postPairingCode().then(
       (p) => {
-        onPairing(p);
+        onRequest(-1);
+        // The forwarding was stopped while this was on its way: the phone could not reach it anyway.
+        if (stops === stopCount.current) onPairing(p);
         setPending(false);
       },
       (e: unknown) => {
+        onRequest(-1);
         setError(t('remote.add.failed', { message: e instanceof Error ? e.message : '' }));
         setPending(false);
       },
@@ -252,11 +351,12 @@ function AddDevice({ settings, pairing, added, now, onPairing }: { settings: Rem
   return (
     <div className={formStyles.field}>
       <div>
-        <Button onClick={add} busy={pending} disabled={!enabled}>
+        <Button ref={addRef} onClick={add} busy={pending} disabled={!enabled || gate.kind !== 'allowed' || cancelling}>
           {t('remote.add')}
         </Button>
       </div>
       {!enabled && <div className={formStyles.hint}>{t('remote.add.needsEnabled')}</div>}
+      {enabled && gate.needsServe && <div className={formStyles.hint}>{t('remote.add.needsServe')}</div>}
       {error !== null && (
         <div className={formStyles.error} role="alert">
           {error}
@@ -267,12 +367,30 @@ function AddDevice({ settings, pairing, added, now, onPairing }: { settings: Rem
           {t('remote.add.added', { name: added })}
         </div>
       )}
+      {unusable && (
+        <div className={formStyles.hint} role="status">
+          {t('remote.add.unusable')}
+        </div>
+      )}
       {pairing !== null && (
         <div className={styles.pairing} data-expired={expired ? 'true' : undefined}>
           {expired ? (
-            <div className={formStyles.hint} role="status">
-              {t('remote.add.expired')}
-            </div>
+            <>
+              <div className={formStyles.hint} role="status">
+                {t('remote.add.expired')}
+              </div>
+              <div>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    refocus.current = true;
+                    onPairing(null);
+                  }}
+                >
+                  {t('common.close')}
+                </Button>
+              </div>
+            </>
           ) : (
             <>
               {pairing.pair_url !== null ? (
@@ -284,6 +402,16 @@ function AddDevice({ settings, pairing, added, now, onPairing }: { settings: Rem
               <output className={styles.code}>{formatPairingCode(pairing.code)}</output>
               <div className={formStyles.hint}>{t('remote.add.expires', { time: t('time.minutesSeconds', { m: Math.floor(secs / 60), s: String(secs % 60).padStart(2, '0') }) })}</div>
               {pairing.pair_url !== null && <div className={formStyles.hint}>{t('remote.add.scan')}</div>}
+              {cancelError !== null && (
+                <div className={formStyles.error} role="alert">
+                  {cancelError}
+                </div>
+              )}
+              <div>
+                <Button size="sm" busy={cancelling} disabled={pending} onClick={() => cancel(pairing)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
             </>
           )}
         </div>

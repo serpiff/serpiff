@@ -28,7 +28,7 @@ use crate::error::{Error, Result};
 use crate::generated::{Decision, content_rule, decide_without_content, is_generated_change};
 use crate::git::{
     BranchInfo, ChangeKind, ChangedFile, CommitEntry, EMPTY_TREE_SHA, GithubRemote, Repo, Sha,
-    WorktreeChanges, WorktreeEntry, parse_github_remote,
+    WorktreeChanges, WorktreeEntry, resolve_github_remote,
 };
 use crate::github::ReviewDecision;
 use crate::hash::content_hash;
@@ -1234,7 +1234,7 @@ fn remove_cargo_target_dir(path: &Path) {
 /// [`Error::NotGithubRemote`] if it is not a GitHub URL.
 fn read_origin_github(repo: &Repo) -> Result<GithubRemote> {
     let remote = repo.remote_url("origin")?;
-    parse_github_remote(&remote).ok_or(Error::NotGithubRemote(remote))
+    resolve_github_remote(&remote).ok_or(Error::NotGithubRemote(remote))
 }
 
 /// What [`SessionService::relocate_repo`] did.

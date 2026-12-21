@@ -67,7 +67,7 @@ case "$*" in
   cp "$d/after_bg.json" "$d/serve.json" ;;
 "serve --https=443 --set-path=/ off")
   if [ -f "$d/fail" ]; then echo "boom: off failed" >&2; exit 1; fi
-  echo '{}' > "$d/serve.json" ;;
+  if [ -f "$d/garbage_after_off" ]; then echo 'not json' > "$d/serve.json"; else echo '{}' > "$d/serve.json"; fi ;;
 *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
 "#;
@@ -518,4 +518,99 @@ async fn post_with_a_saved_url_keeps_the_pairing_code_while_access_is_off() {
     )
     .await;
     assert!(paired["token"].is_string(), "{paired}");
+}
+
+const REMOTE_HEADERS: [(&str, &str); 2] =
+    [("host", HOST), ("tailscale-user-login", "me@example.com")];
+
+async fn issue_code(e: &Env) -> Value {
+    let (status, issued) = main_call(e, "POST", "/api/remote/pairing-code").await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    issued["code"].clone()
+}
+
+async fn pair_with(e: &Env, code: &Value) -> (StatusCode, Value) {
+    call(
+        &e.remote,
+        "POST",
+        "/api/remote/pair",
+        &REMOTE_HEADERS,
+        Some(json!({"code": code, "device_name": "iPhone"})),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn delete_drops_the_pairing_code_but_keeps_paired_devices() {
+    let fake = Fake::new();
+    let e = env(Some(&fake.cli()));
+    fake.set("serve.json", &serving(3940));
+
+    // A device paired before stays after the stop.
+    let (status, paired) = pair_with(&e, &issue_code(&e).await).await;
+    assert_eq!(status, StatusCode::OK, "{paired}");
+    let token = paired["token"].as_str().unwrap().to_string();
+
+    let code = issue_code(&e).await;
+    let (status, body) = main_call(&e, "DELETE", "/api/remote/tailscale/serve").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = pair_with(&e, &code).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "invalid_pairing_code");
+    // The stop also clears the state of the code.
+    let (_, state) = main_call(&e, "GET", "/api/remote/pairing-code").await;
+    assert_eq!(
+        state,
+        json!({"code": null, "state": "none", "device": null})
+    );
+
+    let (_, devices) = main_call(&e, "GET", "/api/remote/devices").await;
+    assert_eq!(devices["devices"].as_array().unwrap().len(), 1, "{devices}");
+    let headers = [
+        REMOTE_HEADERS[0],
+        REMOTE_HEADERS[1],
+        ("x-serpiff-token", &token),
+    ];
+    let (status, _) = call(&e.remote, "GET", "/api/emojis", &headers, None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn delete_keeps_the_pairing_code_on_a_409() {
+    let fake = Fake::new();
+    let e = env(Some(&fake.cli()));
+    let code = issue_code(&e).await;
+    let (status, _) = main_call(&e, "DELETE", "/api/remote/tailscale/serve").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, body) = pair_with(&e, &code).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn delete_keeps_the_pairing_code_on_a_502() {
+    let fake = Fake::new();
+    let e = env(Some(&fake.cli()));
+    fake.set("serve.json", &serving(3940));
+    let code = issue_code(&e).await;
+    fake.fail();
+    let (status, _) = main_call(&e, "DELETE", "/api/remote/tailscale/serve").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    let (status, body) = pair_with(&e, &code).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn delete_drops_the_pairing_code_even_when_the_reread_is_an_error() {
+    let fake = Fake::new();
+    let e = env(Some(&fake.cli()));
+    fake.set("serve.json", &serving(3940));
+    std::fs::write(fake.dir.path().join("garbage_after_off"), "").unwrap();
+    let code = issue_code(&e).await;
+    let (status, body) = main_call(&e, "DELETE", "/api/remote/tailscale/serve").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "error", "{body}");
+    let (status, body) = pair_with(&e, &code).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "invalid_pairing_code");
 }

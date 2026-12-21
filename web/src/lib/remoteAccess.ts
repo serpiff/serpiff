@@ -2,6 +2,8 @@
 // pure helpers of the pairing screen. The server enforces the security (the outward listener's own
 // router, the Host check, the device token); everything here is only for what is shown.
 
+import type { PairingCodeState, TailscaleStatus } from '../api/remote';
+
 /** The page is the phone's: opened through `tailscale serve`, so its host is `<Mac>.<tailnet>.ts.net`.
  * Read from `location` on each call (cheap), so a test can stub it; the answer never changes within a
  * page's life. The desktop UI (the app window, `serpiffd serve` on 127.0.0.1) is never `.ts.net`. */
@@ -23,6 +25,50 @@ export function overrideRemoteModeForStory(value: boolean | undefined): () => vo
   return () => {
     remoteModeOverride = before;
   };
+}
+
+// -- 「端末を追加」 and tailscale serve (docs/design.md §91, Issue #1678) ------------------------------
+
+/** Whether `Add a device` may be pressed (on top of "accept connections" being on): `allowed`, `blocked` (`needsServe`: the reason is that
+ * nothing is serving, so the dialog says to run it first; the other states say why on the Tailscale row), or `checking` (the first read). */
+export interface AddDeviceGate {
+  kind: 'allowed' | 'blocked' | 'checking';
+  needsServe: boolean;
+}
+
+/** The port in the saved Tailscale URL when it is not 443 (the state only looks at 443; a serve by hand on another port is let in by the
+ * Host check). `null` for none, for 443 and for a URL that does not parse. */
+function savedUrlPort(url: string | null | undefined): string | null {
+  if (url === null || url === undefined) return null;
+  try {
+    const port = new URL(url).port;
+    return port === '' ? null : port;
+  } catch {
+    return null;
+  }
+}
+
+/** `status`: the Tailscale query (`data` is the last good read, kept while it is read again and after a failed read; `isFetched`: a read
+ * has ended, either way, so it stays true when a first failed read is read again, which puts the query back to pending). `savedUrl`: the
+ * saved one, not a draft in the field. */
+export function addDeviceGate(status: { data: TailscaleStatus | undefined; isFetched: boolean }, savedUrl: string | null | undefined): AddDeviceGate {
+  const allowed: AddDeviceGate = { kind: 'allowed', needsServe: false };
+  const blocked = (needsServe: boolean): AddDeviceGate => ({ kind: 'blocked', needsServe });
+  if (status.data === undefined) return status.isFetched ? allowed : { kind: 'checking', needsServe: false };
+  switch (status.data.state) {
+    case 'serving':
+    case 'not_found':
+    case 'error':
+      return allowed;
+    case 'off':
+      return savedUrlPort(savedUrl) !== null ? allowed : blocked(true);
+    case 'conflict':
+      return savedUrlPort(savedUrl) !== null ? allowed : blocked(false);
+    case 'not_running':
+    case 'no_https':
+    case 'funnel':
+      return blocked(false);
+  }
 }
 
 // -- the pairing screen --------------------------------------------------------------------------
@@ -224,4 +270,14 @@ export function isRemoteBlockedPath(path: string, method = 'GET'): boolean {
   if (COMPILED_FORBIDDEN.some((re) => re.test(pathname))) return true;
   const m = method.toUpperCase();
   return !COMPILED_ALLOWED.some(([allowed, re]) => (allowed === m || (allowed === 'GET' && m === 'HEAD')) && re.test(pathname));
+}
+
+/** What the dialog does with the answer for the code on show (docs/design.md §91 「ペアリングのコードの状態」). */
+export type PairingVerdict = { kind: 'wait' } | { kind: 'added'; name: string } | { kind: 'unusable' };
+
+/** Used with a device: closed as added. Active, or used while the device is still being saved: waits. None, or another code (made in another window): unusable. */
+export function pairingVerdict(shownCode: string, answer: PairingCodeState): PairingVerdict {
+  if (answer.state === 'none' || answer.code !== shownCode) return { kind: 'unusable' };
+  if (answer.state === 'used' && answer.device !== null) return { kind: 'added', name: answer.device.name };
+  return { kind: 'wait' };
 }

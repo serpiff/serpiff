@@ -4,6 +4,21 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.7.1] - 2026-12-21
+
+### Added
+
+- On Windows, you can now install serpiff by running `gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex` in PowerShell. It downloads the latest installer, checks its digest and starts it. Every release from now on comes with the Windows build
+
+### Changed
+
+- In the "Connect from phone" dialog, "Add a device" can no longer be pressed while tailscale serve is not running, because a phone cannot reach the app then. Stopping it with "Stop forwarding" also invalidates the pairing code on screen. A code on screen can now be withdrawn with "Cancel"
+
+### Fixed
+
+- A repository whose origin uses a Host alias from `~/.ssh/config` (such as `git@github-alias:owner/repo.git`) was rejected with "not a github remote" when adding it or running `serp session add`. If the alias points to github.com, it is now treated as a GitHub remote
+- Closing the code right after pairing could make the next code show "added" by mistake. Codes the server had invalidated (five wrong attempts, a stop in another window, and so on) also stayed on screen until they expired; they now show that the code can no longer be used
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

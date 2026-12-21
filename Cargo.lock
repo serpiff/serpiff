@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4796,7 +4796,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-app"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "block2",
@@ -4828,7 +4828,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-cli"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -4850,7 +4850,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "ammonia",
  "base64 0.22.1",
@@ -4887,7 +4887,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-i18n"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4896,7 +4896,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-lang"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "blake3",
  "comrak",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-lsp"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "dunce",
  "libc",
@@ -4937,7 +4937,7 @@ dependencies = [
 
 [[package]]
 name = "serpiff-server"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "axum",

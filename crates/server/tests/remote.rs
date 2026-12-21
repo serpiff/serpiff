@@ -269,6 +269,113 @@ async fn four_wrong_codes_leave_the_code_alive() {
 }
 
 #[tokio::test]
+async fn deleting_the_pairing_code_invalidates_it_and_is_204_without_one() {
+    let e = env();
+    let (status, _) = call(&e.main, "DELETE", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, issued) = call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    let (status, _) = call(&e.main, "DELETE", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, body) = remote(
+        &e,
+        "POST",
+        "/api/remote/pair",
+        None,
+        Some(json!({"code": issued["code"], "device_name": "x"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "invalid_pairing_code");
+}
+
+async fn code_state(e: &Env) -> Value {
+    let (status, body) = call(&e.main, "GET", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+async fn pair_with_code(e: &Env, code: &str, name: &str) -> (StatusCode, Value) {
+    remote(
+        e,
+        "POST",
+        "/api/remote/pair",
+        None,
+        Some(json!({"code": code, "device_name": name})),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_pairing_code_state_follows_the_code() {
+    let e = env();
+    let none = json!({"code": null, "state": "none", "device": null});
+    assert_eq!(code_state(&e).await, none);
+
+    let (_, issued) = call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    let code = issued["code"].as_str().unwrap().to_string();
+    assert_eq!(
+        code_state(&e).await,
+        json!({"code": code, "state": "active", "device": null})
+    );
+
+    let (status, _) = pair_with_code(&e, &code, "iPhone").await;
+    assert_eq!(status, StatusCode::OK);
+    let id = e.state.service.store().list_remote_devices().unwrap()[0].id;
+    assert_eq!(
+        code_state(&e).await,
+        json!({"code": code, "state": "used", "device": {"id": id, "name": "iPhone"}})
+    );
+    // Used up: a second pair with it is refused and does not change the result.
+    let (status, body) = pair_with_code(&e, &code, "again").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "invalid_pairing_code");
+    assert_eq!(code_state(&e).await["device"]["name"], "iPhone");
+
+    // A new code clears the result.
+    let (_, second) = call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(
+        code_state(&e).await,
+        json!({"code": second["code"], "state": "active", "device": null})
+    );
+
+    // Cancel.
+    call(&e.main, "DELETE", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(code_state(&e).await, none);
+
+    // Used, then cancel: also none.
+    let (_, third) = call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    pair_with_code(&e, third["code"].as_str().unwrap(), "x").await;
+    call(&e.main, "DELETE", "/api/remote/pairing-code", &[], None).await;
+    assert_eq!(code_state(&e).await, none);
+}
+
+#[tokio::test]
+async fn five_wrong_codes_make_the_state_none() {
+    let e = env();
+    call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    for _ in 0..5 {
+        let (status, _) = pair_with_code(&e, "AAAAAAAA", "x").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(code_state(&e).await["state"], "none");
+}
+
+#[tokio::test]
+async fn turning_remote_access_off_makes_the_state_none() {
+    let e = env();
+    call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
+    call(
+        &e.main,
+        "PUT",
+        "/api/remote/settings",
+        &[],
+        Some(json!({"enabled": false})),
+    )
+    .await;
+    assert_eq!(code_state(&e).await["state"], "none");
+}
+
+#[tokio::test]
 async fn a_new_code_replaces_the_old_one() {
     let e = env();
     let (_, first) = call(&e.main, "POST", "/api/remote/pairing-code", &[], None).await;
@@ -544,7 +651,9 @@ async fn management_is_on_the_main_router_only() {
     for (method, uri) in [
         ("GET", "/api/remote/settings"),
         ("PUT", "/api/remote/settings"),
+        ("GET", "/api/remote/pairing-code"),
         ("POST", "/api/remote/pairing-code"),
+        ("DELETE", "/api/remote/pairing-code"),
         ("GET", "/api/remote/devices"),
         ("DELETE", "/api/remote/devices/1"),
     ] {

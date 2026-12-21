@@ -84,7 +84,7 @@ export const ListenerError: Story = {
   },
 };
 
-/** `Add a device` pressed with the Tailscale URL set: a QR code of the pairing URL, the code in large type, and the time left. */
+/** `Add a device` pressed while forwarding: the QR code of the pairing URL (the only QR; the one of the Tailscale URL is hidden meanwhile), the code in large type, the time left, and `Cancel` (the code is cancelled on the server and the box closes). */
 export const AddingADevice: Story = {
   args: {
     initialPairing: {
@@ -95,21 +95,31 @@ export const AddingADevice: Story = {
   },
 };
 
-/** No Tailscale URL yet: no QR code, only the code and a note to set the URL. */
+/** Forwarding, but no Tailscale URL is saved yet: no pairing QR, only the code and a note to set the URL (the QR of the detected URL stays, and `Use this URL` is offered). */
 export const AddingADeviceWithoutUrl: Story = {
   args: { initialPairing: { code: 'K7QX3MWD', expires_at: '2099-01-01T00:10:00Z', pair_url: null } },
-  parameters: {
-    queryData: [
-      [remoteKeys.settings(), { ...SETTINGS, url: null }],
-      [remoteKeys.devices(), []],
-      [remoteKeys.tailscale(), { ...TS_BASE, state: 'off' }],
-    ],
-  },
+  parameters: tailscale({ state: 'serving' }, { ...SETTINGS, url: null }),
 };
 
-/** The code ran out before the phone used it. */
+/** Nothing is forwarding yet (`off`): `Add a device` is disabled, with a note to run `tailscale serve` first (docs/design.md §91). */
+export const AddingNeedsServe: Story = { parameters: tailscale({ state: 'off' }) };
+
+/** The code ran out before the phone used it: the note and `Close` (it only hides the box). */
 export const CodeExpired: Story = {
   args: { initialPairing: { code: 'K7QX3MWD', expires_at: '2020-01-01T00:00:00Z', pair_url: null } },
+};
+
+/** The server no longer takes the code on show (five wrong tries, stopped or remade in another window): the box is closed, the URL QR is back, and a note says to press `Add a device` again. */
+export const CodeUnusable: Story = {
+  args: { initialPairing: { code: 'K7QX3MWD', expires_at: '2099-01-01T00:10:00Z', pair_url: 'https://my-mac.tail1234.ts.net/pair#code=K7QX3MWD' } },
+  parameters: {
+    queryData: [
+      [remoteKeys.settings(), SETTINGS],
+      [remoteKeys.devices(), DEVICES],
+      [remoteKeys.tailscale(), { ...TS_BASE, state: 'serving' }],
+      [remoteKeys.pairingCode('K7QX3MWD'), { code: null, state: 'none', device: null }],
+    ],
+  },
 };
 
 /** The settings could not be read (a failed query). */
@@ -123,7 +133,7 @@ export const LoadFailed: Story = {
   },
 };
 
-/** Tailscale: nothing forwards 443 yet, so `Run tailscale serve` is offered. */
+/** Tailscale: nothing forwards 443 yet, so `Run tailscale serve` is offered (and `Add a device` waits for it). */
 export const TailscaleOff: Story = { parameters: tailscale({ state: 'off' }, { ...SETTINGS, url: null }) };
 
 /** Tailscale: forwarding to our port; a QR code of the Tailscale URL is shown under the line. */
