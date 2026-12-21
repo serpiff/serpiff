@@ -113,6 +113,30 @@ pub(crate) async fn post_pairing_code(
     })))
 }
 
+/// `DELETE /api/remote/pairing-code`: invalidates the issued code (the dialog's Cancel). 204,
+/// also when there is no code.
+pub(crate) async fn delete_pairing_code(State(state): State<AppState>) -> StatusCode {
+    state.remote.drop_code();
+    StatusCode::NO_CONTENT
+}
+
+/// `GET /api/remote/pairing-code`: the last code and what became of it (docs/design.md §91
+/// 「ペアリングのコードの状態」): `{ code, state: "active" | "used" | "none", device }`. `device` is
+/// `{ id, name }` once a device was saved with the code (`used` before that: `null`); `none` has
+/// neither `code` nor `device`.
+pub(crate) async fn get_pairing_code(State(state): State<AppState>) -> Json<Value> {
+    use crate::remote::CodeStatus;
+    Json(match state.remote.code_status() {
+        CodeStatus::None => json!({ "code": null, "state": "none", "device": null }),
+        CodeStatus::Active { code } => json!({ "code": code, "state": "active", "device": null }),
+        CodeStatus::Used { code, device } => json!({
+            "code": code,
+            "state": "used",
+            "device": device.map(|(id, name)| json!({ "id": id, "name": name })),
+        }),
+    })
+}
+
 /// `GET /api/remote/devices`: `{ devices: [{ id, name, created_at, last_used_at }] }`.
 pub(crate) async fn list_devices(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let devices = blocking(&state.service, |s| s.store().list_remote_devices()).await?;
@@ -239,7 +263,9 @@ pub(crate) async fn post_tailscale_serve(
 }
 
 /// `DELETE /api/remote/tailscale/serve`: `tailscale serve --https=443 --set-path=/ off` when the
-/// state is `serving` (409 / 502 as for `POST`). Answers like `GET`, read again.
+/// state is `serving` (409 / 502 as for `POST`). Answers like `GET`, read again. A success also
+/// drops the issued pairing code, whatever port the saved URL has; a failure or a 409 keeps it.
+/// Paired devices stay.
 pub(crate) async fn delete_tailscale_serve(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, ApiError> {
@@ -248,6 +274,7 @@ pub(crate) async fn delete_tailscale_serve(
     crate::tailscale::serve_off(&run.cli, timeout)
         .await
         .map_err(tailscale_failed)?;
+    state.remote.drop_code();
     Ok(Json(json!(
         crate::tailscale::read_state(Some(&run.cli), timeout, run.port).await
     )))
@@ -262,19 +289,21 @@ pub(crate) struct PairBody {
 }
 
 /// `POST /api/remote/pair` `{ code, device_name }` → `{ token }`: the only route of the outward
-/// listener that needs no token (`remote::require_device_token` lets exactly it through). The code is used up by a success; five wrong ones in a row
-/// invalidate it. A wrong, used, expired or invalidated code all answer 400 `invalid_pairing_code`.
+/// listener that needs no token (`remote::require_device_token` lets exactly it through). The code is used up by a success
+/// (and remembered with the saved device for `GET /api/remote/pairing-code`, docs/design.md §91
+/// 「ペアリングのコードの状態」); five wrong ones in a row invalidate it. A wrong, used, expired or
+/// invalidated code all answer 400 `invalid_pairing_code`.
 pub(crate) async fn pair(
     State(state): State<AppState>,
     AppJson(body): AppJson<PairBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if !state.remote.redeem_code(&body.code) {
+    let Some(serial) = state.remote.redeem_code(&body.code) else {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "the pairing code is wrong or expired",
         )
         .with_code("invalid_pairing_code"));
-    }
+    };
     let name: String = body
         .device_name
         .chars()
@@ -295,12 +324,38 @@ pub(crate) async fn pair(
     };
     let token = crate::remote::new_token();
     let hash = crate::remote::hash_token(&token);
-    // The code is already used up: a failure here needs a new one.
-    blocking(&state.service, move |s| {
-        s.store().add_remote_device(&name, &hash)
-    })
-    .await
-    .map_err(|e| {
+    // The code is already used up: a failure here needs a new one (and reads as `none`). Saving and
+    // recording the result run in a spawned task, so that a request cut off meanwhile (its future
+    // dropped) cannot leave the code `Saving` forever; a panic of the task counts as a failure.
+    let service = state.service.clone();
+    let remote = state.remote.clone();
+    let saved = name.clone();
+    let task = tokio::spawn(async move {
+        match crate::blocking_core(&service, move |s| {
+            s.store().add_remote_device(&saved, &hash)
+        })
+        .await
+        {
+            Ok(id) => {
+                remote.finish_pairing(serial, id, name);
+                Ok(())
+            }
+            Err(e) => {
+                remote.fail_pairing(serial);
+                Err(e)
+            }
+        }
+    });
+    let saved = match task.await {
+        Ok(result) => result,
+        Err(join_err) => {
+            state.remote.fail_pairing(serial);
+            Err(serpiff_core::Error::Internal(format!(
+                "pairing task failed: {join_err}"
+            )))
+        }
+    };
+    saved.map_err(|e| {
         tracing::error!(error = ?e, "could not store the paired device");
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

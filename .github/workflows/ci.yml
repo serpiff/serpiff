@@ -5,15 +5,16 @@
 # and the export moves it to .github/workflows/ci.yml.
 #
 # Required checks (set in the ruleset of main; the names are the `name:` of the jobs):
-#   - `macos`, `chrome-tag`, `release-check`: required.
-#   - `windows`: NOT required yet (docs/design.md §109). release.yml's build-windows
-#     builds the Windows installer for real; this job only runs `cargo clippy` and
-#     `cargo test` on windows-latest, to catch a broken Windows build in the pull
-#     request instead of after the merge. Raise it to required once it has been seen
-#     passing a few times (the private repository had no CI, so nothing has run on
-#     Windows here before).
-#   - There is no job for Linux: out of scope for now (2026-12-20). Put it back
-#     when it is in scope again, not required until it has been seen passing.
+#   - `macos`, `chrome-tag`, `release-check`, `windows`: required. `windows`
+#     (docs/design.md §109) only runs `cargo clippy` and `cargo test` on
+#     windows-latest, to catch a broken Windows build in the pull request instead of
+#     after the merge, where release.yml's build-windows would stop the release.
+#   - `web`: to be added to the required checks once it has passed on the first
+#     release pull request that has it (.claude/docs/release.md in the private
+#     repository, b6). Until then a failure here does not block the merge.
+#   - There is no job that builds or tests serpiff for Linux: out of scope for now
+#     (2026-12-20; `web` only uses Linux as the runner). Put it back when it is in
+#     scope again, not required until it has been seen passing.
 #
 # - `pull_request_target` is not used and no secret is read: a pull request from a
 #   fork runs the code of the fork, so it must not be handed a secret or a
@@ -47,8 +48,11 @@ defaults:
     shell: bash
 
 jobs:
-  # What `make check` does, plus an unsigned build of the app. The preparation
-  # (Rust 1.98.1, Node 24, cargo-about) is the same as `build` in release.yml.
+  # The Rust checks of `make check`, plus an unsigned build of the app. The web checks
+  # are in `web`; Node is still set up here because `make app-build` builds the web.
+  # `cargo fmt` does not depend on the OS either, but it takes seconds and Rust is
+  # installed here anyway. The preparation (Rust 1.98.1, Node 24, cargo-about) is the
+  # same as `build` in release.yml.
   macos:
     name: macos
     runs-on: macos-latest
@@ -120,28 +124,6 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --no-fail-fast
 
-      # The web checks run even when `cargo test` failed, so one run shows every
-      # failure (the job still fails).
-      - name: Web typecheck
-        if: ${{ !cancelled() }}
-        run: cd web && npm run typecheck
-
-      - name: Web test
-        if: ${{ !cancelled() }}
-        run: cd web && npm test
-
-      - name: Web lint
-        if: ${{ !cancelled() }}
-        run: cd web && npm run lint
-
-      - name: Build Storybook
-        if: ${{ !cancelled() }}
-        run: cd web && npm run build-storybook
-
-      - name: Chrome extension test
-        if: ${{ !cancelled() }}
-        run: cd integrations/chrome && node --test
-
       # `make check` also runs `cargo build -p serpiff-app`. It is left out: clippy
       # --all-targets above and the release build below both compile serpiff-app.
       - name: Build the app (unsigned)
@@ -163,8 +145,54 @@ jobs:
           fi
           echo "Assets.car present, CFBundleIconName=$name"
 
+  # The checks of `make check` that do not depend on the OS, next to `macos` so that
+  # the pull request waits less. Linux is only the runner here: serpiff itself is not
+  # built or tested for it. The whole repository is checked out because some web
+  # tests read the Rust sources.
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install the web dependencies
+        run: cd web && npm ci
+
+      # Each check runs even when an earlier one failed, so one run shows every
+      # failure (the job still fails).
+      - name: Web typecheck
+        if: ${{ !cancelled() }}
+        run: cd web && npm run typecheck
+
+      - name: Web test
+        if: ${{ !cancelled() }}
+        run: cd web && npm test
+
+      - name: Web lint
+        if: ${{ !cancelled() }}
+        run: cd web && npm run lint
+
+      - name: Build Storybook
+        if: ${{ !cancelled() }}
+        run: cd web && npm run build-storybook
+
+      - name: Chrome extension test
+        if: ${{ !cancelled() }}
+        run: cd integrations/chrome && node --test
+
   # cargo clippy and cargo test only: release.yml's build-windows does the real build
-  # (NSIS installer) and is not duplicated here. Not required yet (see the top).
+  # (NSIS installer) and is not duplicated here. Required (see the top).
   windows:
     name: windows
     runs-on: windows-latest

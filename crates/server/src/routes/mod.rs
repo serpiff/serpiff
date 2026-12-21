@@ -665,7 +665,12 @@ pub(crate) fn router() -> Router<AppState> {
             "/api/remote/tailscale/serve",
             post(remote::post_tailscale_serve).delete(remote::delete_tailscale_serve),
         )
-        .route("/api/remote/pairing-code", post(remote::post_pairing_code))
+        .route(
+            "/api/remote/pairing-code",
+            get(remote::get_pairing_code)
+                .post(remote::post_pairing_code)
+                .delete(remote::delete_pairing_code),
+        )
         .route("/api/remote/devices", get(remote::list_devices))
         .route("/api/remote/devices/{id}", delete(remote::delete_device))
         .route("/api/{*rest}", any(api_not_found))

@@ -96,10 +96,34 @@ pub(crate) struct IssuedCode {
     pub expires_at: String,
 }
 
+/// The last pairing code and what became of it (docs/design.md §91「ペアリングのコードの状態」).
 struct Pairing {
     code: String,
-    expires: Instant,
-    wrong: u32,
+    /// Tells this code from a later one, so that a slow `pair` cannot touch a newer code.
+    serial: u64,
+    state: CodeState,
+}
+
+enum CodeState {
+    /// Can be used until `expires`; `wrong` attempts so far.
+    Active { expires: Instant, wrong: u32 },
+    /// The right code was received and the device is being saved. The code is used up.
+    Saving,
+    /// A device was paired with it. Kept until the next code is issued or dropped.
+    Used { id: i64, name: String },
+}
+
+/// What `GET /api/remote/pairing-code` answers.
+pub(crate) enum CodeStatus {
+    None,
+    Active {
+        code: String,
+    },
+    /// `device` is `None` while the device is being saved.
+    Used {
+        code: String,
+        device: Option<(i64, String)>,
+    },
 }
 
 struct Running {
@@ -120,6 +144,7 @@ pub(crate) struct Status {
 #[derive(Default)]
 pub struct RemoteHub {
     pairing: Mutex<Option<Pairing>>,
+    next_serial: std::sync::atomic::AtomicU64,
     running: Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
     /// Serializes the changes of the settings and of the listener (a PUT racing the startup).
@@ -145,8 +170,13 @@ impl RemoteHub {
             .collect();
         *self.pairing.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pairing {
             code: code.clone(),
-            expires: Instant::now() + CODE_TTL,
-            wrong: 0,
+            serial: self
+                .next_serial
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            state: CodeState::Active {
+                expires: Instant::now() + CODE_TTL,
+                wrong: 0,
+            },
         });
         let expires_at = jiff::Timestamp::now()
             .checked_add(jiff::SignedDuration::from_secs(CODE_TTL.as_secs() as i64))
@@ -155,34 +185,93 @@ impl RemoteHub {
         IssuedCode { code, expires_at }
     }
 
-    /// Uses the code up when it is right. A wrong one counts; the fifth in a row invalidates the
-    /// code. Spaces, dashes and case are ignored in what the user typed.
-    pub(crate) fn redeem_code(&self, given: &str) -> bool {
+    /// Drops the last code and its result, if any: it can no longer be redeemed and reads as
+    /// `none`.
+    pub(crate) fn drop_code(&self) {
+        *self.pairing.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The last code and its result. A code that is still `Active` after its time reads as `none`
+    /// (and is dropped); a saving or used one stays until the next code is issued or dropped.
+    pub(crate) fn code_status(&self) -> CodeStatus {
+        let mut guard = self.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(pairing) = guard.as_ref() else {
+            return CodeStatus::None;
+        };
+        match &pairing.state {
+            CodeState::Active { expires, .. } if Instant::now() >= *expires => {
+                *guard = None;
+                CodeStatus::None
+            }
+            CodeState::Active { .. } => CodeStatus::Active {
+                code: pairing.code.clone(),
+            },
+            CodeState::Saving => CodeStatus::Used {
+                code: pairing.code.clone(),
+                device: None,
+            },
+            CodeState::Used { id, name } => CodeStatus::Used {
+                code: pairing.code.clone(),
+                device: Some((*id, name.clone())),
+            },
+        }
+    }
+
+    /// Uses the code up when it is right and returns its serial (for [`Self::finish_pairing`] /
+    /// [`Self::fail_pairing`]); the code is then `Saving`. A wrong one counts; the fifth in a row
+    /// invalidates the code. Spaces, dashes and case are ignored in what the user typed.
+    pub(crate) fn redeem_code(&self, given: &str) -> Option<u64> {
         let given: String = given
             .chars()
             .filter(|c| !c.is_whitespace() && *c != '-')
             .map(|c| c.to_ascii_uppercase())
             .collect();
         let mut guard = self.pairing.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(pairing) = guard.as_mut() else {
-            return false;
+        let pairing = guard.as_mut()?;
+        // A saving or used code cannot be redeemed again.
+        let CodeState::Active { expires, wrong } = &mut pairing.state else {
+            return None;
         };
-        if Instant::now() >= pairing.expires {
+        if Instant::now() >= *expires {
             *guard = None;
-            return false;
+            return None;
         }
         if constant_time_eq(given.as_bytes(), pairing.code.as_bytes()) {
-            *guard = None;
-            return true;
+            pairing.state = CodeState::Saving;
+            return Some(pairing.serial);
         }
-        pairing.wrong += 1;
-        if pairing.wrong >= MAX_WRONG_ATTEMPTS {
+        *wrong += 1;
+        if *wrong >= MAX_WRONG_ATTEMPTS {
             *guard = None;
         }
-        false
+        None
     }
 
-    /// Whether a code is waiting to be used (tests).
+    /// The device was saved: the code (still the one that was `Saving` under `serial`) becomes
+    /// `Used`. Does nothing when the code was dropped or replaced meanwhile.
+    pub(crate) fn finish_pairing(&self, serial: u64, id: i64, name: String) {
+        let mut guard = self.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = guard.as_mut()
+            && p.serial == serial
+            && matches!(p.state, CodeState::Saving)
+        {
+            p.state = CodeState::Used { id, name };
+        }
+    }
+
+    /// Saving the device failed: the code (still the one that was `Saving` under `serial`) is
+    /// dropped, so that it reads as `none`. Does nothing when it was dropped or replaced meanwhile.
+    pub(crate) fn fail_pairing(&self, serial: u64) {
+        let mut guard = self.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        if guard
+            .as_ref()
+            .is_some_and(|p| p.serial == serial && matches!(p.state, CodeState::Saving))
+        {
+            *guard = None;
+        }
+    }
+
+    /// Whether a code of any state (active, saving or used) is remembered (tests).
     #[cfg(test)]
     fn has_code(&self) -> bool {
         self.pairing.lock().unwrap().is_some()
@@ -190,8 +279,12 @@ impl RemoteHub {
 
     #[cfg(test)]
     fn expire_code(&self) {
-        if let Some(p) = self.pairing.lock().unwrap().as_mut() {
-            p.expires = Instant::now();
+        if let Some(Pairing {
+            state: CodeState::Active { expires, .. },
+            ..
+        }) = self.pairing.lock().unwrap().as_mut()
+        {
+            *expires = Instant::now();
         }
     }
 
@@ -338,7 +431,7 @@ impl RemoteHub {
         *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if !settings.enabled {
             // A code issued for the listener that is gone must not wait for the next one.
-            *self.pairing.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.drop_code();
             return;
         }
         let addr = SocketAddr::from(([127, 0, 0, 1], settings.port));
@@ -715,7 +808,7 @@ mod tests {
         let hub = RemoteHub::default();
         let code = hub.issue_code().code;
         hub.expire_code();
-        assert!(!hub.redeem_code(&code));
+        assert!(hub.redeem_code(&code).is_none());
         assert!(!hub.has_code());
     }
 
@@ -723,8 +816,75 @@ mod tests {
     fn a_right_code_is_used_up() {
         let hub = RemoteHub::default();
         let code = hub.issue_code().code;
-        assert!(hub.redeem_code(&code));
-        assert!(!hub.redeem_code(&code));
+        assert!(hub.redeem_code(&code).is_some());
+        assert!(hub.redeem_code(&code).is_none());
+    }
+
+    #[test]
+    fn code_status_follows_the_code() {
+        let hub = RemoteHub::default();
+        assert!(matches!(hub.code_status(), CodeStatus::None));
+        let code = hub.issue_code().code;
+        assert!(matches!(hub.code_status(), CodeStatus::Active { code: c } if c == code));
+        let serial = hub.redeem_code(&code).unwrap();
+        assert!(matches!(
+            hub.code_status(),
+            CodeStatus::Used { device: None, .. }
+        ));
+        hub.finish_pairing(serial, 7, "iPhone".into());
+        assert!(matches!(
+            hub.code_status(),
+            CodeStatus::Used { code: c, device: Some((7, n)) } if c == code && n == "iPhone"
+        ));
+        // Used up for good, and a drop or a new code clears the result.
+        assert!(hub.redeem_code(&code).is_none());
+        hub.drop_code();
+        assert!(matches!(hub.code_status(), CodeStatus::None));
+        let first = hub.issue_code().code;
+        hub.redeem_code(&first).unwrap();
+        let second = hub.issue_code().code;
+        assert!(matches!(hub.code_status(), CodeStatus::Active { code: c } if c == second));
+    }
+
+    #[test]
+    fn an_expired_active_code_reads_as_none_but_a_used_one_stays() {
+        let hub = RemoteHub::default();
+        hub.issue_code();
+        hub.expire_code();
+        assert!(matches!(hub.code_status(), CodeStatus::None));
+        let code = hub.issue_code().code;
+        let serial = hub.redeem_code(&code).unwrap();
+        hub.finish_pairing(serial, 1, "x".into());
+        hub.expire_code();
+        assert!(matches!(hub.code_status(), CodeStatus::Used { .. }));
+    }
+
+    #[test]
+    fn a_failed_save_reads_as_none() {
+        let hub = RemoteHub::default();
+        let code = hub.issue_code().code;
+        let serial = hub.redeem_code(&code).unwrap();
+        hub.fail_pairing(serial);
+        assert!(matches!(hub.code_status(), CodeStatus::None));
+    }
+
+    #[test]
+    fn a_slow_save_does_not_touch_a_newer_code() {
+        let hub = RemoteHub::default();
+        let code = hub.issue_code().code;
+        let serial = hub.redeem_code(&code).unwrap();
+        // A new code is issued while the first device is still being saved.
+        let newer = hub.issue_code().code;
+        hub.finish_pairing(serial, 1, "x".into());
+        assert!(matches!(hub.code_status(), CodeStatus::Active { code: c } if c == newer));
+        hub.fail_pairing(serial);
+        assert!(matches!(hub.code_status(), CodeStatus::Active { .. }));
+        // Dropped while saving: neither call brings anything back.
+        let code = hub.issue_code().code;
+        let serial = hub.redeem_code(&code).unwrap();
+        hub.drop_code();
+        hub.finish_pairing(serial, 2, "y".into());
+        assert!(matches!(hub.code_status(), CodeStatus::None));
     }
 
     #[test]
@@ -732,17 +892,18 @@ mod tests {
         let hub = RemoteHub::default();
         let code = hub.issue_code().code;
         for _ in 0..4 {
-            assert!(!hub.redeem_code("AAAAAAAA"));
+            assert!(hub.redeem_code("AAAAAAAA").is_none());
             assert!(hub.has_code());
         }
-        assert!(!hub.redeem_code("AAAAAAAA"));
+        assert!(hub.redeem_code("AAAAAAAA").is_none());
         assert!(!hub.has_code());
-        assert!(!hub.redeem_code(&code));
+        assert!(matches!(hub.code_status(), CodeStatus::None));
+        assert!(hub.redeem_code(&code).is_none());
     }
 
     #[test]
     fn no_code_issued_means_none_works() {
-        assert!(!RemoteHub::default().redeem_code("AAAAAAAA"));
+        assert!(RemoteHub::default().redeem_code("AAAAAAAA").is_none());
     }
 
     #[test]

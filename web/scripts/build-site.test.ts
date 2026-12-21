@@ -180,6 +180,49 @@ describe('dmg direct link', () => {
   });
 });
 
+describe('install.ps1', () => {
+  const ps1 = fs.readFileSync(path.join(root, 'scripts', 'install.ps1'), 'utf8');
+  const privateYml = path.join(root, 'public', '.github', 'workflows', 'release.yml');
+  const releaseYml = fs.readFileSync(
+    fs.existsSync(privateYml) ? privateYml : path.join(root, '.github', 'workflows', 'release.yml'),
+    'utf8',
+  );
+  const oneLiner = 'gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex';
+  const code = ps1.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
+
+  it('is ASCII only, within 78 columns, with LF line ends (Windows PowerShell 5.1 and Out-String)', () => {
+    expect([...ps1].filter((c) => c !== '\n' && (c < ' ' || c > '~'))).toEqual([]);
+    expect(ps1).not.toContain('\r');
+    const long = ps1.split('\n').filter((l) => l.length > 78);
+    expect(long).toEqual([]);
+  });
+
+  it('does not exit the shell or set globals (it runs with iex in the session of the user)', () => {
+    expect(code).not.toMatch(/\bexit\b/i);
+    expect(code).not.toMatch(/\$global:/i);
+    expect(code).not.toMatch(/\$script:/i);
+  });
+
+  it('picks the setup.exe and not its .sig', () => {
+    const m = /\$AssetPattern = '([^']+)'/.exec(ps1);
+    expect(m, 'asset pattern in install.ps1').not.toBeNull();
+    const re = new RegExp(m![1]);
+    expect(re.test('serpiff_0.7.0_x64-setup.exe')).toBe(true);
+    expect(re.test('serpiff_0.7.0_x64-setup.exe.sig')).toBe(false);
+  });
+
+  it('is attached to the release, with the one-liner in the READMEs and the release notes', () => {
+    // Whole lines, so that a comment does not match: the sparse checkout, then the copy.
+    expect(releaseYml).toMatch(/^ +scripts\/install\.ps1$/m);
+    expect(releaseYml).toMatch(/^ +cp src\/scripts\/install\.ps1 dist\/install\.ps1$/m);
+    expect(releaseYml).toContain("'install.ps1'");
+    expect(releaseYml).toContain(oneLiner);
+    for (const name of ['README.md', 'README-ja.md']) {
+      expect(fs.readFileSync(path.join(root, 'site', name), 'utf8'), name).toContain(oneLiner);
+    }
+  });
+});
+
 describe('install section', () => {
   it('has CSS-only tabs with the one-liner selected by default', () => {
     const html = fs.readFileSync(path.join(siteDir, 'index.html'), 'utf8');

@@ -85,7 +85,7 @@ export const CAPABILITIES = {
    * the footer is, narrow and from outside included, as before; only the Review-only page withdraws it (§107), since its rows open Develop. */
   developBell: cap(false, false, [], true),
   /** "Connect from phone…" in the app menu and the settings popover, and the phone button on the Review left rail and in the band under Develop's worktree list (Issue #1548). */
-  remoteAccessSettings: cap(true, true, [get('/api/remote/settings'), post('/api/remote/pairing-code'), get('/api/remote/tailscale'), post('/api/remote/tailscale/serve'), del('/api/remote/tailscale/serve')]),
+  remoteAccessSettings: cap(true, true, [get('/api/remote/settings'), get('/api/remote/pairing-code'), post('/api/remote/pairing-code'), del('/api/remote/pairing-code'), get('/api/remote/tailscale'), post('/api/remote/tailscale/serve'), del('/api/remote/tailscale/serve')]),
 
   // -- Settings popover (§94) --
   /** The gear itself: what stays (theme, diff colours, signs, whitespace) is this device's own and is kept from outside. */

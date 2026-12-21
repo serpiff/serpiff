@@ -57,12 +57,11 @@ cargo build --release
 `make app-build` でデスクトップアプリを作る（手元の確認用）。**配布する `.dmg` は、公開先の serpiff/serpiff の
 `.github/workflows/release.yml`（GitHub Actions）で作る**。ビルドした OS の配布物ができる（`bundle.targets`
 は `crates/app/tauri.macos.conf.json`（`app` / `dmg`）と `tauri.windows.conf.json`（`nsis`）が OS ごとに決める）。
-クロスコンパイルはしない。開発は macOS で行う。Windows は試験的な扱いで、`build-windows`（`release.yml`）が版ごとに
+クロスコンパイルはしない。開発は macOS で行う。Windows は `build-windows`（`release.yml`）が版ごとに
 setup.exe を作り、`sign` がアップデーターの署名（`.sig`）を付けるので、自動の更新も届く（design.md §109）。
-public の CI（`ci.yml`）にも非必須の `windows` ジョブが
-あるが（`cargo clippy` と `cargo test`）、必須にはまだ上げていない。`build-windows` が失敗・欠けた版は Windows の分を
-欠く。下書きのうちなら、手元の Windows の機械でビルドして手でリリースに追加できる（公開した後は足せないので次の版で。
-`.claude/docs/release.md`「Windows 版を上げる（任意）」。この版は自動の更新が届かない）。手元の Windows で `make check` が通ることは求めない。
+public の CI（`ci.yml`）の `windows` ジョブ（`cargo clippy` と `cargo test`）も、`build-windows` も必須で、
+`build-windows` が失敗したら macOS の版も出ない（失敗したジョブを再実行して続けるか、直して版を上げ直す。
+`.claude/docs/release.md`）。手元の Windows で `make check` が通ることは求めない。
 
 | OS | 必要なもの | 出力 |
 |---|---|---|

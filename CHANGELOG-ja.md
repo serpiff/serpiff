@@ -4,6 +4,21 @@ serpiffの利用者向けの変更点を、版ごとにまとめています。�
 
 [English](https://github.com/serpiff/serpiff/blob/main/CHANGELOG.md) | 日本語
 
+## [0.7.1] - 2026-12-21
+
+### 追加
+
+- Windowsでも、PowerShellで`gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex`を実行すれば入れられるようにしました。最新のインストーラーを落とし、digestを照合してから起動します。これからの版には、Windowsの分が毎回そろいます
+
+### 変更
+
+- 「スマホからの接続」のダイアログで、tailscale serveが動いていないときは「端末を追加」を押せないようにしました（スマホから届かないため）。「転送を止める」で止めると、表示中のペアリングのコードも無効になります。表示中のコードは「キャンセル」で取り消せます
+
+### 修正
+
+- `~/.ssh/config`のHostの別名を使ったorigin（`git@github-alias:owner/repo.git`など）のリポジトリを、登録や`serp session add`で「not a github remote」と断っていたのを直しました。別名の行き先がgithub.comならGitHubのリモートとして扱います
+- ペアリングの直後にコードを閉じると、次に作ったコードで誤って「追加しました」と出ることがあったのを直しました。サーバーで無効になったコード（5回の誤り、別のウィンドウでの停止など）が期限まで画面に残っていたのも直し、「このコードは使えなくなりました」と案内します
+
 ## [0.7.0] - 2026-12-20
 
 ### 追加

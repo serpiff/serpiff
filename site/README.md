@@ -14,13 +14,21 @@ This repository holds the source code of serpiff for each released version. Deve
 
 ## Install
 
-serpiff is for Macs with Apple silicon (macOS 27.0 or later). `git` and `gh` must be installed and on your PATH, and you must be logged in with `gh auth login`. Run the following command in a terminal.
+serpiff is for Macs with Apple silicon (macOS 27.0 or later) and PCs with Windows 11 on x64. `git` and `gh` must be installed and on your PATH, and you must be logged in with `gh auth login`.
+
+On macOS, run the following command in a terminal.
 
 ```
 gh release download -R serpiff/serpiff -p install.sh -O - | sh
 ```
 
-For more, including how to install the dmg manually, see [serpiff.com](https://serpiff.com/en/#install).
+On Windows, run the following command in PowerShell.
+
+```
+gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex
+```
+
+For more, including how to install the dmg manually on macOS, see [serpiff.com](https://serpiff.com/en/#install). You can also download the Windows installer (`serpiff_<version>_x64-setup.exe`) from [Releases](https://github.com/serpiff/serpiff/releases/latest). It is not code-signed, so if a SmartScreen warning appears, choose "More info" and then "Run anyway".
 
 ## The name
 
@@ -173,7 +181,7 @@ On a GitHub pull request page, you can open that pull request in serpiff from th
 
 ## Orca plugin
 
-From Orca's command palette or status bar, you can open the workspace you are viewing as a serpiff Review in an Orca browser tab, beside the terminal. It needs serpiff 0.5.6 or later. Orca does not come with the community catalog, so add it once (Settings, Plugins, Add marketplace, URL `https://github.com/stablyai/orca-community-plugins.git`, Ref `main`) then search for `serpiff` and install it (page: [orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)). Or install without the catalog with `orca plugin install serpiff/orca-plugin`. For more, see the README of [serpiff/orca-plugin](https://github.com/serpiff/orca-plugin).
+From Orca's command palette or status bar, you can open the workspace you are viewing as a serpiff Review in an Orca browser tab, beside the terminal. It needs serpiff 0.5.6 or later. It is available only on macOS. Orca does not come with the community catalog, so add it once (Settings, Plugins, Add marketplace, URL `https://github.com/stablyai/orca-community-plugins.git`, Ref `main`) then search for `serpiff` and install it (page: [orca.dev](https://orca.dev/plugins/serpiff/orca-plugin)). Or install without the catalog with `orca plugin install serpiff/orca-plugin`. For more, see the README of [serpiff/orca-plugin](https://github.com/serpiff/orca-plugin).
 
 ## Contact
 
