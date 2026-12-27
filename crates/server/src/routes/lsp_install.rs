@@ -388,6 +388,8 @@ pub(crate) async fn update(
         if outcome.ok {
             state.lsp_updates.after_update(&env, language).await;
             state.lsp.invalidate_install_target_dir(language);
+            // Before the servers stop (docs/design.md §72).
+            state.call_marks.clear_all();
             state.lsp.restart_language(language).await;
             let _ = state.events.send(crate::state::Event::LspUpdatesUpdated);
         }

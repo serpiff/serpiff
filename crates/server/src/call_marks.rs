@@ -9,13 +9,21 @@
 //! `viewed` and `changed_since_viewed` are never kept; the route joins them
 //! in from the current diff on every request, so a Viewed toggle shows at
 //! once without resolving again.
+//!
+//! It also holds the queue of the files waiting for a language server (§72
+//! "ファイル単位の順番待ち"): per session and language, [`FILES_AT_ONCE`] files
+//! are resolved at a time and the others wait. Dropping the cache drops the
+//! queue, which wakes the waiting jobs to stop.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use serpiff_core::lsp::LspLanguage;
 use serpiff_core::session::DeclStatuses;
 use serpiff_core::store::SessionId;
+use tokio::sync::oneshot;
 
 /// One call whose callee is a single declaration in the repository (in the
 /// diff, or `outside` it), or an interface member (a declaration inside a
@@ -115,6 +123,112 @@ pub struct Epoch(u64);
 /// the rest of the head.
 pub const GIVE_UPS_BEFORE_UNAVAILABLE: u32 = 3;
 
+/// How many files of one language server (session and language) are resolved
+/// at a time.
+pub const FILES_AT_ONCE: usize = 2;
+
+/// A waiting file whose marks have not been asked for this long goes behind
+/// the others: the web asks again every 1.5s for the files near the screen.
+pub const ASKED_STALE_AFTER: Duration = Duration::from_secs(5);
+
+/// How far a `pending` file is (the `progress` of the answer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum CallProgress {
+    /// The language server or the worktree is not ready.
+    Preparing,
+    /// In the queue; `position` is 1-based among the waiting files.
+    Waiting { position: usize },
+    /// Being resolved: `done` of `total` calls answered.
+    Running { done: usize, total: usize },
+}
+
+/// The files of one language server's queue, in order (`lsp/status`'s
+/// `call_marks`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct QueueStatus {
+    pub running: Vec<RunningFile>,
+    pub waiting: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RunningFile {
+    pub path: String,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// When a `Pending` file was asked for.
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    /// The order of the request that started it.
+    order: u64,
+    /// The latest request that found it pending.
+    last: Instant,
+}
+
+struct Running {
+    ticket: u64,
+    file: RunningFile,
+}
+
+struct Waiting {
+    ticket: u64,
+    path: String,
+    total: usize,
+    turn: oneshot::Sender<()>,
+}
+
+#[derive(Default)]
+struct FileQueue {
+    running: Vec<Running>,
+    waiting: Vec<Waiting>,
+}
+
+/// The queue's order at `now`: the files asked for lately before the others,
+/// each group in the order the files were first asked for.
+fn rank(asked: &HashMap<String, Asked>, path: &str, now: Instant) -> (bool, u64) {
+    match asked.get(path) {
+        Some(asked) => (
+            now.saturating_duration_since(asked.last) >= ASKED_STALE_AFTER,
+            asked.order,
+        ),
+        None => (true, u64::MAX),
+    }
+}
+
+impl FileQueue {
+    /// Gives the free places to the first waiting files at `now`. A file that
+    /// runs is never stopped.
+    fn fill(&mut self, asked: &HashMap<String, Asked>, now: Instant) {
+        while self.running.len() < FILES_AT_ONCE {
+            let Some(next) =
+                (0..self.waiting.len()).min_by_key(|&i| rank(asked, &self.waiting[i].path, now))
+            else {
+                return;
+            };
+            let next = self.waiting.remove(next);
+            self.running.push(Running {
+                ticket: next.ticket,
+                file: RunningFile {
+                    path: next.path,
+                    done: 0,
+                    total: next.total,
+                },
+            });
+            // A receiver that is gone belongs to a `Place` that is being
+            // dropped, which takes this entry out again.
+            let _ = next.turn.send(());
+        }
+    }
+
+    fn ordered_waiting(&self, asked: &HashMap<String, Asked>, now: Instant) -> Vec<&str> {
+        let mut paths: Vec<&str> = self.waiting.iter().map(|w| w.path.as_str()).collect();
+        paths.sort_by_key(|path| rank(asked, path, now));
+        paths
+    }
+}
+
 struct SessionMarks {
     epoch: Epoch,
     key: MarksKey,
@@ -125,12 +239,17 @@ struct SessionMarks {
     give_ups: HashMap<String, u32>,
     /// The statuses of the declarations of the files the marks point at.
     statuses: HashMap<String, Arc<DeclStatuses>>,
+    /// The requests for the `Pending` files.
+    asked: HashMap<String, Asked>,
+    queues: HashMap<LspLanguage, FileQueue>,
 }
 
 #[derive(Default)]
 pub struct CallMarkCache {
     sessions: Mutex<HashMap<SessionId, SessionMarks>>,
     next_epoch: AtomicU64,
+    /// Numbers the requests that start a file and the places in the queues.
+    next_number: AtomicU64,
 }
 
 impl CallMarkCache {
@@ -153,6 +272,8 @@ impl CallMarkCache {
                     files: HashMap::new(),
                     give_ups: HashMap::new(),
                     statuses: HashMap::new(),
+                    asked: HashMap::new(),
+                    queues: HashMap::new(),
                 },
             );
         }
@@ -203,14 +324,29 @@ impl CallMarkCache {
     /// [`CallMarkCache::open`], a cache made for another key is thrown away
     /// whichever way the keys differ.
     pub fn begin(&self, session: SessionId, key: &MarksKey, path: &str) -> Lookup {
+        self.begin_at(session, key, path, Instant::now())
+    }
+
+    /// [`CallMarkCache::begin`] for a request made at `now`, which the queue's
+    /// order goes by.
+    fn begin_at(&self, session: SessionId, key: &MarksKey, path: &str, now: Instant) -> Lookup {
         let mut sessions = self.sessions.lock().unwrap();
         let entry = self.entry(&mut sessions, session, key);
         match entry.files.get(path) {
             Some(FileMarks::Ready(marks)) => Lookup::Ready(Arc::clone(marks)),
-            Some(FileMarks::Pending) => Lookup::Pending,
+            Some(FileMarks::Pending) => {
+                if let Some(asked) = entry.asked.get_mut(path) {
+                    asked.last = now;
+                }
+                Lookup::Pending
+            }
             Some(FileMarks::Unavailable(reason)) => Lookup::Unavailable(*reason),
             None => {
                 entry.files.insert(path.to_string(), FileMarks::Pending);
+                let order = self.next_number.fetch_add(1, Ordering::Relaxed);
+                entry
+                    .asked
+                    .insert(path.to_string(), Asked { order, last: now });
                 Lookup::Started(entry.epoch)
             }
         }
@@ -237,6 +373,7 @@ impl CallMarkCache {
         {
             *slot = marks;
             entry.give_ups.remove(path);
+            entry.asked.remove(path);
         }
     }
 
@@ -250,6 +387,7 @@ impl CallMarkCache {
             && matches!(entry.files.get(path), Some(FileMarks::Pending))
         {
             entry.files.remove(path);
+            entry.asked.remove(path);
         }
     }
 
@@ -262,6 +400,7 @@ impl CallMarkCache {
             && entry.epoch == epoch
             && matches!(entry.files.get(path), Some(FileMarks::Pending))
         {
+            entry.asked.remove(path);
             let count = entry.give_ups.entry(path.to_string()).or_insert(0);
             *count += 1;
             if *count >= GIVE_UPS_BEFORE_UNAVAILABLE {
@@ -273,6 +412,94 @@ impl CallMarkCache {
                 entry.files.remove(path);
             }
         }
+    }
+
+    /// Puts `path` (with `total` calls) in the queue of the session's
+    /// `language` server; it may get its turn at once. `None` once `epoch` is
+    /// no longer the session's cache. The returned [`Place`] leaves the queue
+    /// when dropped.
+    pub fn join_queue(
+        self: &Arc<Self>,
+        session: SessionId,
+        epoch: Epoch,
+        language: LspLanguage,
+        path: &str,
+        total: usize,
+        now: Instant,
+    ) -> Option<Place> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let entry = sessions
+            .get_mut(&session)
+            .filter(|entry| entry.epoch == epoch)?;
+        let ticket = self.next_number.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        let queue = entry.queues.entry(language).or_default();
+        queue.waiting.push(Waiting {
+            ticket,
+            path: path.to_string(),
+            total,
+            turn: tx,
+        });
+        queue.fill(&entry.asked, now);
+        Some(Place {
+            cache: Arc::clone(self),
+            session,
+            epoch,
+            language,
+            ticket,
+            turn: rx,
+            left: false,
+        })
+    }
+
+    /// Where `path` is in the queue at `now`; `None` when it is not in it.
+    pub fn queue_progress(
+        &self,
+        session: SessionId,
+        language: LspLanguage,
+        path: &str,
+        now: Instant,
+    ) -> Option<CallProgress> {
+        let sessions = self.sessions.lock().unwrap();
+        let entry = sessions.get(&session)?;
+        let queue = entry.queues.get(&language)?;
+        if let Some(running) = queue.running.iter().find(|r| r.file.path == path) {
+            return Some(CallProgress::Running {
+                done: running.file.done,
+                total: running.file.total,
+            });
+        }
+        let index = queue
+            .ordered_waiting(&entry.asked, now)
+            .iter()
+            .position(|waiting| *waiting == path)?;
+        Some(CallProgress::Waiting {
+            position: index + 1,
+        })
+    }
+
+    /// The queue of the session's `language` server at `now`; `None` when it
+    /// is empty. Reading it does not count as asking for a file.
+    pub fn queue_status(
+        &self,
+        session: SessionId,
+        language: LspLanguage,
+        now: Instant,
+    ) -> Option<QueueStatus> {
+        let sessions = self.sessions.lock().unwrap();
+        let entry = sessions.get(&session)?;
+        let queue = entry.queues.get(&language)?;
+        if queue.running.is_empty() && queue.waiting.is_empty() {
+            return None;
+        }
+        Some(QueueStatus {
+            running: queue.running.iter().map(|r| r.file.clone()).collect(),
+            waiting: queue
+                .ordered_waiting(&entry.asked, now)
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        })
     }
 
     /// The kept statuses of `paths` at `key` (none for another key).
@@ -311,10 +538,84 @@ impl CallMarkCache {
         self.sessions.lock().unwrap().remove(&session);
     }
 
+    /// Drops everything of every session (a language server was updated).
+    pub fn clear_all(&self) {
+        self.sessions.lock().unwrap().clear();
+    }
+
     /// Whether anything is held for `session`.
     #[cfg(test)]
     pub fn has_session(&self, session: SessionId) -> bool {
         self.sessions.lock().unwrap().contains_key(&session)
+    }
+}
+
+/// A job's place in a queue, waiting or running. Dropping it (however the job
+/// ends) leaves the queue and gives the next file its turn.
+pub struct Place {
+    cache: Arc<CallMarkCache>,
+    session: SessionId,
+    epoch: Epoch,
+    language: LspLanguage,
+    ticket: u64,
+    turn: oneshot::Receiver<()>,
+    left: bool,
+}
+
+impl Place {
+    /// Whether the turn has come already (without waiting).
+    pub fn has_turn(&mut self) -> bool {
+        self.with_queue(|queue, _, ticket| queue.running.iter().any(|r| r.ticket == ticket))
+            .unwrap_or(false)
+    }
+
+    /// Waits for the turn (call once). `false` when the cache was dropped
+    /// first.
+    pub async fn turn(&mut self) -> bool {
+        (&mut self.turn).await.is_ok()
+    }
+
+    /// Records how many of the calls have been answered.
+    pub fn advance(&self, done: usize) {
+        self.with_queue(|queue, _, ticket| {
+            if let Some(running) = queue.running.iter_mut().find(|r| r.ticket == ticket) {
+                running.file.done = done;
+            }
+        });
+    }
+
+    fn with_queue<T>(
+        &self,
+        f: impl FnOnce(&mut FileQueue, &HashMap<String, Asked>, u64) -> T,
+    ) -> Option<T> {
+        // A poisoned lock is read anyway: this runs in `drop`.
+        let mut sessions = self
+            .cache
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let entry = sessions
+            .get_mut(&self.session)
+            .filter(|entry| entry.epoch == self.epoch)?;
+        let queue = entry.queues.get_mut(&self.language)?;
+        Some(f(queue, &entry.asked, self.ticket))
+    }
+
+    fn leave_at(&mut self, now: Instant) {
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
+        self.with_queue(|queue, asked, ticket| {
+            queue.running.retain(|r| r.ticket != ticket);
+            queue.waiting.retain(|w| w.ticket != ticket);
+            queue.fill(asked, now);
+        });
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.leave_at(Instant::now());
     }
 }
 
@@ -588,6 +889,211 @@ mod tests {
             cache.is_current(ID, epoch),
             "the newer cache is still there"
         );
+    }
+
+    const GO: LspLanguage = LspLanguage::Go;
+
+    /// Asks for `path` at `at` and joins the queue, as a request and its job
+    /// do.
+    fn join(cache: &Arc<CallMarkCache>, id: SessionId, path: &str, at: Instant) -> Place {
+        let Lookup::Started(epoch) = cache.begin_at(id, &key("h1"), path, at) else {
+            panic!("started: {path}");
+        };
+        cache
+            .join_queue(id, epoch, GO, path, 3, at)
+            .expect("current cache")
+    }
+
+    fn progress(cache: &CallMarkCache, path: &str, now: Instant) -> Option<CallProgress> {
+        cache.queue_progress(ID, GO, path, now)
+    }
+
+    fn waiting(cache: &CallMarkCache, now: Instant) -> Vec<String> {
+        cache
+            .queue_status(ID, GO, now)
+            .map(|status| status.waiting)
+            .unwrap_or_default()
+    }
+
+    fn running(cache: &CallMarkCache, now: Instant) -> Vec<String> {
+        cache
+            .queue_status(ID, GO, now)
+            .map(|status| status.running.into_iter().map(|r| r.path).collect())
+            .unwrap_or_default()
+    }
+
+    /// Whether the place got its turn: `Ok(true)`, still waiting `Ok(false)`,
+    /// `Err` once the queue was dropped.
+    fn received(place: &mut Place) -> Result<bool, ()> {
+        match place.turn.try_recv() {
+            Ok(()) => Ok(true),
+            Err(oneshot::error::TryRecvError::Empty) => Ok(false),
+            Err(oneshot::error::TryRecvError::Closed) => Err(()),
+        }
+    }
+
+    #[test]
+    fn two_files_run_and_the_others_wait_in_the_order_they_were_asked_for() {
+        let cache = Arc::new(CallMarkCache::default());
+        let now = Instant::now();
+        // `d` was asked for before `c`, but its job joins the queue after it.
+        let mut a = join(&cache, ID, "a", now);
+        let mut b = join(&cache, ID, "b", now);
+        let Lookup::Started(epoch) = cache.begin_at(ID, &key("h1"), "d", now) else {
+            panic!("started");
+        };
+        let mut c = join(&cache, ID, "c", now);
+        let mut d = cache.join_queue(ID, epoch, GO, "d", 1, now).unwrap();
+        assert_eq!(received(&mut a), Ok(true));
+        assert_eq!(received(&mut b), Ok(true));
+        assert_eq!(received(&mut c), Ok(false));
+        assert!(a.has_turn() && !c.has_turn());
+        assert_eq!(running(&cache, now), ["a", "b"]);
+        assert_eq!(waiting(&cache, now), ["d", "c"]);
+        assert_eq!(
+            progress(&cache, "c", now),
+            Some(CallProgress::Waiting { position: 2 })
+        );
+        a.advance(2);
+        assert_eq!(
+            progress(&cache, "a", now),
+            Some(CallProgress::Running { done: 2, total: 3 })
+        );
+        assert_eq!(progress(&cache, "e", now), None);
+        drop(a);
+        assert_eq!(received(&mut d), Ok(true));
+        assert_eq!(received(&mut c), Ok(false));
+        assert_eq!(running(&cache, now), ["b", "d"]);
+        drop((b, c, d));
+        assert_eq!(cache.queue_status(ID, GO, now), None);
+    }
+
+    #[test]
+    fn a_file_not_asked_for_lately_goes_behind_until_it_is_asked_for_again() {
+        let cache = Arc::new(CallMarkCache::default());
+        let start = Instant::now();
+        let mut a = join(&cache, ID, "a", start);
+        let _b = join(&cache, ID, "b", start);
+        let mut c = join(&cache, ID, "c", start);
+        let mut d = join(&cache, ID, "d", start);
+        let mut e = join(&cache, ID, "e", start);
+        let later = start + ASKED_STALE_AFTER;
+        let just_before = later - Duration::from_millis(1);
+        assert_eq!(waiting(&cache, just_before), ["c", "d", "e"]);
+        // `d` and `e` are asked for again; `c` is not. Right up to the limit
+        // `c` still goes first.
+        for path in ["e", "d"] {
+            assert!(matches!(
+                cache.begin_at(ID, &key("h1"), path, start + Duration::from_secs(2)),
+                Lookup::Pending
+            ));
+        }
+        assert_eq!(waiting(&cache, just_before), ["c", "d", "e"]);
+        assert_eq!(waiting(&cache, later), ["d", "e", "c"]);
+        // Reading the queue is not asking: `c` stays behind.
+        assert_eq!(
+            progress(&cache, "c", later),
+            Some(CallProgress::Waiting { position: 3 })
+        );
+        // The running files go on however long ago they were asked for.
+        assert_eq!(running(&cache, later), ["a", "b"]);
+        a.leave_at(later);
+        assert_eq!(received(&mut d), Ok(true));
+        assert_eq!(received(&mut c), Ok(false));
+        assert_eq!(waiting(&cache, later), ["e", "c"]);
+        // Asked for again, `c` is back in its place.
+        cache.begin_at(ID, &key("h1"), "c", later);
+        assert_eq!(waiting(&cache, later), ["c", "e"]);
+        d.leave_at(later);
+        assert_eq!(received(&mut c), Ok(true));
+        assert_eq!(received(&mut e), Ok(false));
+        // With only stale files left, one of them still runs.
+        c.leave_at(later + ASKED_STALE_AFTER);
+        assert_eq!(received(&mut e), Ok(true));
+    }
+
+    #[test]
+    fn a_waiting_job_that_goes_leaves_no_place_taken() {
+        let cache = Arc::new(CallMarkCache::default());
+        let now = Instant::now();
+        let a = join(&cache, ID, "a", now);
+        let b = join(&cache, ID, "b", now);
+        let c = join(&cache, ID, "c", now);
+        let mut d = join(&cache, ID, "d", now);
+        // A waiting one leaves: nobody's turn yet.
+        drop(c);
+        assert_eq!(waiting(&cache, now), ["d"]);
+        assert_eq!(received(&mut d), Ok(false));
+        // `d` got its turn and goes without ever looking at it.
+        drop(a);
+        drop(d);
+        assert_eq!(running(&cache, now), ["b"]);
+        let mut e = join(&cache, ID, "e", now);
+        assert_eq!(received(&mut e), Ok(true));
+        drop(b);
+        drop(e);
+        assert_eq!(cache.queue_status(ID, GO, now), None);
+    }
+
+    #[test]
+    fn a_dropped_cache_wakes_the_waiting_jobs() {
+        let now = Instant::now();
+        type Forget = fn(&CallMarkCache);
+        let ways: [Forget; 3] = [
+            |cache| cache.clear(ID),
+            |cache| cache.clear_all(),
+            |cache| cache.open(ID, &key("h2")),
+        ];
+        for way in ways {
+            let cache = Arc::new(CallMarkCache::default());
+            let a = join(&cache, ID, "a", now);
+            let _b = join(&cache, ID, "b", now);
+            let mut c = join(&cache, ID, "c", now);
+            way(&cache);
+            assert_eq!(received(&mut c), Err(()));
+            assert_eq!(cache.queue_status(ID, GO, now), None);
+            assert!(
+                cache.join_queue(ID, a.epoch, GO, "a", 1, now).is_none(),
+                "an old epoch gets no place"
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_of_a_dropped_cache_does_not_touch_the_new_queue() {
+        let cache = Arc::new(CallMarkCache::default());
+        let now = Instant::now();
+        let old = join(&cache, ID, "a", now);
+        cache.clear(ID);
+        let _a = join(&cache, ID, "a", now);
+        let _b = join(&cache, ID, "b", now);
+        let mut c = join(&cache, ID, "c", now);
+        old.advance(3);
+        assert_eq!(
+            progress(&cache, "a", now),
+            Some(CallProgress::Running { done: 0, total: 3 })
+        );
+        drop(old);
+        assert_eq!(running(&cache, now), ["a", "b"]);
+        assert_eq!(received(&mut c), Ok(false));
+    }
+
+    #[test]
+    fn each_language_and_each_session_has_its_own_queue() {
+        let cache = Arc::new(CallMarkCache::default());
+        let now = Instant::now();
+        let _a = join(&cache, ID, "a", now);
+        let _b = join(&cache, ID, "b", now);
+        let mut other_session = join(&cache, SessionId(2), "a", now);
+        assert_eq!(received(&mut other_session), Ok(true));
+        let Lookup::Started(epoch) = cache.begin_at(ID, &key("h1"), "x.rs", now) else {
+            panic!("started");
+        };
+        let mut rust = cache
+            .join_queue(ID, epoch, LspLanguage::Rust, "x.rs", 1, now)
+            .unwrap();
+        assert_eq!(received(&mut rust), Ok(true));
+        assert_eq!(running(&cache, now), ["a", "b"]);
     }
 
     #[test]

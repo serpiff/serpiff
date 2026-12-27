@@ -114,7 +114,7 @@ export const Renamed: Story = {
 };
 export const IndentOnly: Story = { args: { entry: { ...ENTRY, added: 302, removed: 300, whitespace: 298 } } };
 export const ChangedSinceViewed: Story = { args: { entry: { ...ENTRY, viewed: true, changed_since_viewed: true } } };
-/** A file without declaration units with a since-viewed diff (Issue #1510): the `from viewed` pill after `!`. */
+/** A file without declaration units with a since-viewed diff (Issue #1510): the `from viewed` pill. */
 export const ChangedSinceViewedFile: Story = {
   args: { entry: { ...ENTRY, viewed: false, changed_since_viewed: true, since_viewed: true }, fileSinceViewedActive: true },
 };
@@ -123,9 +123,85 @@ export const Generated: Story = {
     entry: { ...ENTRY, path: 'crates/server/src/generated.pb.rs', generated: true, auto_viewed: true, viewed: true },
   },
 };
-/** The call marks are loading (docs/design.md §72): a part of a ring turning after the counts, shown once it has
- * lasted 0.5s (so it appears half a second after the story opens; still under `prefers-reduced-motion`). */
+/** The call marks are loading (docs/design.md §72), right after the file name: a ring alone while the answer says no
+ * more, shown once it has lasted 0.5s (so it appears half a second after the story opens; still under
+ * `prefers-reduced-motion`). */
 export const CallMarksLoading: Story = { args: { callMarks: { kind: 'loading' } } };
+const PREPARING = { kind: 'loading', progress: { phase: 'preparing' } } as const;
+const WAITING = { kind: 'loading', progress: { phase: 'waiting', position: 3 } } as const;
+const RUNNING = { kind: 'loading', progress: { phase: 'running', done: 8, total: 23 } } as const;
+/** Waiting for the language server. */
+export const CallMarksPreparing: Story = { args: { callMarks: PREPARING, callMarksLanguage: 'TypeScript' } };
+/** Waiting for the files ahead of it. */
+export const CallMarksWaiting: Story = { args: { callMarks: WAITING } };
+export const CallMarksRunning: Story = { args: { callMarks: RUNNING } };
+export const CallMarksGenerated: Story = { args: { entry: { ...ENTRY, generated: true }, callMarks: RUNNING } };
+/** A long path is cut; the status keeps its width. */
+export const CallMarksLongPath: Story = {
+  args: {
+    entry: { ...ENTRY, path: 'web/src/components/DiffView/a/very/deeply/nested/directory/that/goes/on/and/on/FileHeaderWithAVeryLongName.tsx' },
+    callMarks: WAITING,
+  },
+};
+const narrow: Story['decorators'] = [
+  (Story) => (
+    <div style={{ width: 420 }}>
+      <Story />
+    </div>
+  ),
+];
+/** A narrow header keeps the icon and the number: a dotted ring, a clock and the place, the ring and the count. */
+export const CallMarksPreparingNarrow: Story = { ...CallMarksPreparing, decorators: narrow };
+export const CallMarksWaitingNarrow: Story = { ...CallMarksWaiting, decorators: narrow };
+export const CallMarksRunningNarrow: Story = { ...CallMarksRunning, decorators: narrow };
+/** A phone's width with everything a header can hold (large counts, threads, the comment button): what is only read
+ * is hidden whole where it does not fit (docs/design.md §13), and the status is its icon alone. */
+const phone: Story['decorators'] = [
+  (Story) => (
+    <div style={{ width: 360 }}>
+      <Story />
+    </div>
+  ),
+];
+const CROWDED = {
+  entry: { ...ENTRY, added: 1302, removed: 941, decls: MANY_DECLS },
+  threadCount: 12,
+  pendingCount: 3,
+  onCommentOnFile: fn(),
+};
+/** Also changed since viewed and indent-only rows. */
+const CROWDED_CHANGED = { ...CROWDED, entry: { ...CROWDED.entry, changed_since_viewed: true, whitespace: 12 } };
+/** A generated file (viewed by itself) opened by hand. */
+const CROWDED_GENERATED = { ...CROWDED, entry: { ...CROWDED.entry, generated: true, auto_viewed: true, viewed: true } };
+export const CallMarksPreparingPhone: Story = { args: { ...CROWDED, callMarks: PREPARING, callMarksLanguage: 'TypeScript' }, decorators: phone };
+export const CallMarksWaitingPhone: Story = { args: { ...CROWDED, callMarks: WAITING }, decorators: phone };
+export const CallMarksRunningPhone: Story = { args: { ...CROWDED, callMarks: RUNNING }, decorators: phone };
+export const CallMarksRunningPhoneChanged: Story = { args: { ...CROWDED_CHANGED, callMarks: RUNNING }, decorators: phone };
+export const CallMarksRunningPhoneGenerated: Story = { args: { ...CROWDED_GENERATED, callMarks: RUNNING }, decorators: phone };
+/** The same crowded rows without a status. */
+export const CrowdedPhone: Story = { args: CROWDED, decorators: phone };
+export const CrowdedGeneratedPhone: Story = { args: CROWDED_GENERATED, decorators: phone };
+export const CrowdedRenamedPhone: Story = {
+  args: { ...CROWDED, entry: { ...CROWDED.entry, kind: { type: 'renamed', from: 'web/src/components/FileHeader.tsx', similarity: 92 } } },
+  decorators: phone,
+};
+/** `from viewed` is a control: it stays. */
+export const CrowdedSinceViewedPhone: Story = {
+  args: { ...CROWDED_CHANGED, entry: { ...CROWDED_CHANGED.entry, since_viewed: true, decls: null }, fileSinceViewedActive: true },
+  decorators: phone,
+};
+export const CrowdedMarkdownPhone: Story = {
+  args: { ...CROWDED, entry: { ...CROWDED.entry, path: 'docs/design.md' }, isMarkdown: true },
+  decorators: phone,
+};
+export const CrowdedStoriesPhone: Story = { args: { ...CROWDED, hasStories: true }, decorators: phone };
+export const CrowdedAnnotationsPhone: Story = {
+  args: { ...CROWDED, parseError: true, annotations: [ANNOTATION_FAILURE, ANNOTATION_WARNING] },
+  decorators: phone,
+};
+export const CrowdedSearchPhone: Story = { args: { ...CROWDED, matchCount: 5 }, decorators: phone };
+/** A name shorter than the path's minimum keeps its own length. */
+export const ShortNamePhone: Story = { args: { ...CROWDED, entry: { ...CROWDED.entry, path: 'a.ts' } }, decorators: phone };
 /** The call marks are unavailable: a faint slashed ring, the reason in its title. `disabled` / `no_language` show none. */
 export const CallMarksUnavailable: Story = { args: { callMarks: { kind: 'unavailable', reason: 'worktree_differs' } } };
 export const CallMarksUnavailableNoRoom: Story = { args: { callMarks: { kind: 'unavailable', reason: 'no_room' } } };

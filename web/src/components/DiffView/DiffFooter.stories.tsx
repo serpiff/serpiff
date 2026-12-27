@@ -23,7 +23,7 @@ import {
 import { headerNotices } from '../../lib/headerNotices';
 import { missingLspLanguages } from '../../lib/lspSetupNotice';
 import { untrustedLspLanguages } from '../../lib/lspTrustNotice';
-import type { LspState, LspStatusResponse } from '../../api/types';
+import type { LspLanguageStatus, LspState, LspStatusResponse } from '../../api/types';
 import { useAppStore } from '../../store';
 import { DiffFooter } from './DiffFooter';
 
@@ -115,7 +115,7 @@ const lspStories = (state: LspState, reason: string | null = null) => ({
   args: { info: synced() },
   parameters: { queryData: [[keys.sessions(), SESSIONS_QUIET], lspSeed(lspStatusWith(state, reason))] satisfies QuerySeed[] },
 });
-/** TypeScript in each state next to Go (ready). Hover for the state and the reason. */
+/** TypeScript in each state next to Go (ready). Hover for the state and the reason; press the name for its files. */
 export const LspReady: Story = lspStories('ready');
 export const LspStarting: Story = lspStories('starting');
 export const LspFailed: Story = lspStories('failed', 'typescript-language-server exited with code 1');
@@ -128,6 +128,44 @@ export const LspPreparing: Story = {
     queryData: [[keys.sessions(), SESSIONS_QUIET], lspSeed({ ...lspStatusWith('starting'), preparing: true })],
   },
 };
+
+const serverSeed = (go: Partial<LspLanguageStatus>) => ({
+  args: { info: synced() },
+  parameters: {
+    queryData: [
+      [keys.sessions(), SESSIONS_QUIET],
+      [keys.setup(), SETUP_OK],
+      lspSeed({ ...LSP_STATUS, languages: { ...LSP_STATUS.languages, go: { ...LSP_STATUS.languages.go, ...go } } }),
+    ] satisfies QuerySeed[],
+  },
+});
+const openGo = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: /^Go:/ }));
+};
+const QUEUE = {
+  running: [
+    { path: 'internal/limiter/limit.go', done: 8, total: 23 },
+    { path: 'internal/limiter/limit_test.go', done: 2, total: 40 },
+  ],
+  waiting: ['internal/server/server.go', 'internal/config/config.go', 'cmd/a/very/deeply/nested/directory/that/goes/on/and/on/main.go'],
+};
+
+/** A starting server says what it is doing (§38, Issue #1691): the title and a count, */
+export const LspProgressCount: Story = serverSeed({ state: 'starting', progress: { title: 'indexing', done: 1, total: 3 } });
+/** a percentage, */
+export const LspProgressPercentage: Story = serverSeed({ state: 'starting', progress: { title: 'Building compile-time-deps', percentage: 40 } });
+/** the title alone, */
+export const LspProgressTitleOnly: Story = serverSeed({ state: 'starting', progress: { title: 'Setting up workspace' } });
+/** or `starting` without a progress. */
+export const LspProgressNone: Story = serverSeed({ state: 'starting' });
+/** A ready server still loading (gopls). */
+export const LspReadyProgress: Story = serverSeed({ progress: { title: 'Setting up workspace' } });
+export const LspResolving: Story = serverSeed({ call_marks: QUEUE });
+export const LspWaitingOnly: Story = serverSeed({ call_marks: { running: [], waiting: QUEUE.waiting } });
+/** The list of files, opened from the language's name. */
+export const LspFilesList: Story = { ...serverSeed({ call_marks: QUEUE }), play: openGo };
+export const LspFilesListPreparing: Story = { ...serverSeed({ state: 'starting', call_marks: QUEUE }), play: openGo };
+export const LspFilesListEmpty: Story = { ...serverSeed({}), play: openGo };
 
 /** docs/design.md §42: the session's own worktree is being assigned (even with the language servers off). */
 export const WorktreePreparing: Story = {

@@ -95,7 +95,7 @@
   <h2>動作環境</h2>
   <h3>必須要件</h3>
   <ul>
-    <li>Appleシリコンを搭載したMac（macOS 27.0以降）であること。</li>
+    <li>次のどちらかであること。<ul><li>Appleシリコンを搭載したMac（macOS 27.0以降）</li><li>x64のWindows 11</li></ul></li>
     <li><code>git</code>と<code>gh</code>がインストールされPATHが通っていること。</li>
   </ul>
   <h3>推奨要件</h3>
@@ -109,9 +109,11 @@
   <h2>インストール</h2>
   <div class="tabs" role="radiogroup" aria-label="インストールの方法">
     <input type="radio" name="install" id="tab-oneliner" checked>
-    <label for="tab-oneliner">CLI</label>
+    <label for="tab-oneliner">macOS（CLI）</label>
     <input type="radio" name="install" id="tab-manual">
-    <label for="tab-manual">手動</label>
+    <label for="tab-manual">macOS（手動）</label>
+    <input type="radio" name="install" id="tab-windows">
+    <label for="tab-windows">Windows</label>
 
     <div class="tab-panel" id="panel-oneliner">
       <p>ターミナルで次のコマンドを実行します。</p>
@@ -127,6 +129,16 @@
         <li>「システム設定」→「プライバシーとセキュリティ」を開き、「"serpiff"はMacを保護するためにブロックされました」の「このまま開く」をクリック。（このボタンは起動を試してから約1時間しか出ないため、出ていなければ再度起動した後にお試しください。）</li>
         <li>確認のダイアログでもう一度「このまま開く」をクリックし、管理者のパスワードを入力。</li>
       </ol>
+    </div>
+
+    <div class="tab-panel" id="panel-windows">
+      <p>PowerShellで次のコマンドを実行します。</p>
+      <pre><code>gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex</code></pre>
+      <p>手動でインストールする場合は、Releasesから<code>serpiff_&lt;バージョン&gt;_x64-setup.exe</code>をダウンロードして実行します。管理者の権限は要りません。</p>
+      <p><a class="button" href="{{releases_url}}">{{icon_download}}Releasesを開く</a></p>
+      <p>コードの署名をしていないため、手動でダウンロードした場合はSmartScreenの警告が出ることがあります。その場合は「詳細情報」→「実行」をクリックしてください。</p>
+      <p><code>serp</code>コマンドは、インストール後に開き直したターミナルから使えます。</p>
+      <p>ウィンドウを閉じた後の常駐、ログイン時の起動、2つ目のウィンドウ、スリープの防止、Orcaのプラグインは、Windowsでは使えません。</p>
     </div>
   </div>
 </section>

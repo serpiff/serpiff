@@ -1,6 +1,7 @@
 // build-site.mjs の型（テストが使う分）
 export const DMG_FILE_NAME: string
 export const DOWNLOAD_URL: string
+export const RELEASES_URL: string
 export const SITE_TEXTS: Record<'ja' | 'en', Record<string, string>>
 export const ALTERNATES: { hreflang: string; href: string }[]
 export const CANONICAL_URLS: Record<string, string>

@@ -14,6 +14,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 use serpiff_core::config::{Config, LspConfigToml, TokenSource};
@@ -53,6 +54,17 @@ fn build_ctx_with_store_and_manager(
     store: Store,
     github_token: TokenSource,
 ) -> (Ctx, Arc<LspManager>) {
+    let (ctx, manager, _shutdown) = build_ctx_parts(repo_dir, lsp, store, github_token);
+    (ctx, manager)
+}
+
+/// [`build_ctx_with_store_and_manager`], with the app's shutdown token.
+fn build_ctx_parts(
+    repo_dir: TempDir,
+    lsp: LspConfigToml,
+    store: Store,
+    github_token: TokenSource,
+) -> (Ctx, Arc<LspManager>, CancellationToken) {
     let worktrees_dir = TempDir::new().expect("worktrees tempdir");
     let config = Config {
         port: 3939,
@@ -82,7 +94,7 @@ fn build_ctx_with_store_and_manager(
         suggestions: Default::default(),
     };
     let service = Arc::new(SessionService::new(store, config));
-    let (router, _events, _shutdown, lsp, _github_sync, _storybook) = serpiff_server::app(service);
+    let (router, _events, shutdown, lsp, _github_sync, _storybook) = serpiff_server::app(service);
     (
         Ctx {
             router,
@@ -90,6 +102,7 @@ fn build_ctx_with_store_and_manager(
             _worktrees_dir: worktrees_dir,
         },
         lsp,
+        shutdown,
     )
 }
 
@@ -990,6 +1003,7 @@ async fn while_the_setup_script_runs_the_answer_is_pending_and_nothing_starts() 
         let (status, body) = marks(&ctx, id, "caller.go").await;
         assert_eq!(status, StatusCode::OK, "{body:?}");
         assert_eq!(body["state"], "pending", "{body:?}");
+        assert_eq!(body["progress"], json!({"phase": "preparing"}), "{body:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let (_, status) = send(
@@ -1524,4 +1538,372 @@ async fn send_trust(ctx: &Ctx, id: i64) -> (StatusCode, ()) {
         .await
         .expect("call router");
     (response.status(), ())
+}
+
+/// A TypeScript server whose `initialize` waits for the file `{init}`, and
+/// every `definition` after the first for `{release}`.
+#[cfg(unix)]
+const QUEUE_FAKE: &str = r#"#!/usr/bin/env python3
+import sys, os, json, time
+
+INIT = "{init}"
+RELEASE = "{release}"
+
+open("{starts}", "a").write("start\n")
+
+def wait_for(path):
+    for _ in range(2400):
+        if os.path.exists(path):
+            return
+        time.sleep(0.025)
+
+def read_message():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if line in (b"\r\n", b"\n", b""):
+            break
+        if b":" in line:
+            k, v = line.split(b":", 1)
+            headers[k.strip().lower()] = v.strip()
+    if b"content-length" not in headers:
+        return None
+    return sys.stdin.buffer.read(int(headers[b"content-length"]))
+
+def write_message(obj):
+    body = json.dumps(obj).encode()
+    sys.stdout.buffer.write(("Content-Length: %d\r\n\r\n" % len(body)).encode() + body)
+    sys.stdout.buffer.flush()
+
+seen = 0
+while True:
+    body = read_message()
+    if body is None:
+        break
+    msg = json.loads(body)
+    method = msg.get("method")
+    if method == "initialize":
+        wait_for(INIT)
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})
+    elif method == "textDocument/definition":
+        seen += 1
+        # The first answer comes at once, the rest when released.
+        if seen > 1:
+            wait_for(RELEASE)
+        uri = msg["params"]["textDocument"]["uri"]
+        rng = {"start": {"line": 0, "character": 16}, "end": {"line": 0, "character": 22}}
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": [{"uri": uri, "range": rng}]})
+    elif method == "shutdown":
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+    elif method == "exit":
+        break
+"#;
+
+/// Asks `uri` until `done` says so.
+#[cfg(unix)]
+async fn get_until(ctx: &Ctx, uri: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (status, body) = send(&ctx.router, "GET", uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        if done(&body) {
+            return body;
+        }
+        assert!(Instant::now() < deadline, "{uri}: {body:?}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[cfg(unix)]
+struct QueueCtx {
+    ctx: Ctx,
+    manager: Arc<LspManager>,
+    shutdown: CancellationToken,
+    id: i64,
+    scripts: TempDir,
+    init: std::path::PathBuf,
+    release: std::path::PathBuf,
+}
+
+/// Three TypeScript files with two calls each (and one with none), served by
+/// [`QUEUE_FAKE`], which does `hold` before every `definition` but the first.
+/// Every start of the fake adds a line to `starts` in `scripts`. `None` when
+/// `python3` cannot run.
+#[cfg(unix)]
+async fn queue_ctx(hold: &str) -> Option<QueueCtx> {
+    use std::os::unix::fs::PermissionsExt;
+    if !std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        eprintln!("skipping: python3 not runnable");
+        return None;
+    }
+    let (dir, _repo) = init_repo();
+    let d = dir.path();
+    write_file(d, "base.txt", "base\n");
+    commit_all(d, "init");
+    run(d, &["remote", "add", "origin", "git@github.com:o/r.git"]);
+    run(d, &["checkout", "-q", "-b", "feature"]);
+    let source = "export function target() {\n  return 1;\n}\n\n\
+        export function caller() {\n  target();\n  return target();\n}\n";
+    for name in ["one.ts", "two.ts", "three.ts"] {
+        write_file(d, name, source);
+    }
+    write_file(d, "nocalls.ts", "export const x = 1;\n");
+    commit_all(d, "feature work");
+    run(d, &["checkout", "-q", "main"]);
+
+    let scripts = TempDir::new().expect("scripts tempdir");
+    let init = scripts.path().join("init");
+    let release = scripts.path().join("release");
+    let script = scripts.path().join("fake-tsc.py");
+    let text = QUEUE_FAKE
+        .replace("wait_for(RELEASE)\n", &format!("{hold}\n"))
+        .replace("{init}", &init.display().to_string())
+        .replace("{release}", &release.display().to_string())
+        .replace(
+            "{starts}",
+            &scripts.path().join("starts").display().to_string(),
+        );
+    std::fs::write(&script, text).expect("write fake lsp");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut lsp = LspConfigToml::default();
+    lsp.servers.typescript.command = script.to_string_lossy().into_owned();
+    lsp.servers.typescript.args = Vec::new();
+    let store = Store::open_in_memory().expect("open in-memory store");
+    let (ctx, manager, shutdown) = build_ctx_parts(dir, lsp, store, TokenSource::Gh);
+    manager.set_request_timeout(Duration::from_secs(60));
+    let id = open_session(&ctx).await;
+    Some(QueueCtx {
+        ctx,
+        manager,
+        shutdown,
+        id,
+        scripts,
+        init,
+        release,
+    })
+}
+
+/// The running and waiting TypeScript files of an `lsp/status` answer.
+#[cfg(unix)]
+fn queued(status: &Value) -> (usize, usize) {
+    let queue = &status["languages"]["typescript"]["call_marks"];
+    (
+        queue["running"].as_array().map_or(0, Vec::len),
+        queue["waiting"].as_array().map_or(0, Vec::len),
+    )
+}
+
+/// Lets the server start and puts the three files in the queue: two run and
+/// `three.ts` waits.
+#[cfg(unix)]
+async fn fill_the_queue(queue: &QueueCtx) {
+    let status_uri = format!("/api/sessions/{}/lsp/status", queue.id);
+    std::fs::write(&queue.init, "").expect("let initialize answer");
+    for (i, path) in ["one.ts", "two.ts", "three.ts"].iter().enumerate() {
+        let (status, body) = marks(&queue.ctx, queue.id, path).await;
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        get_until(&queue.ctx, &status_uri, |body| {
+            let (running, waiting) = queued(body);
+            running + waiting == i + 1
+        })
+        .await;
+    }
+    get_until(&queue.ctx, &status_uri, |body| {
+        body["languages"]["typescript"]["state"] == "ready" && queued(body) == (2, 1)
+    })
+    .await;
+}
+
+/// Deleting a session with a file waiting its turn starts no language server
+/// again (design.md §72 "キャッシュの形" "捨てる所").
+#[cfg(unix)]
+#[tokio::test]
+async fn deleting_a_session_with_a_waiting_file_leaves_no_server() {
+    // Answers slowly (not held): the server can still answer `shutdown`.
+    let Some(queue) = queue_ctx("time.sleep(1)").await else {
+        return;
+    };
+    fill_the_queue(&queue).await;
+    let starts = || {
+        std::fs::read_to_string(queue.scripts.path().join("starts"))
+            .expect("starts")
+            .lines()
+            .count()
+    };
+    assert_eq!(starts(), 1);
+
+    let (status, body) = send(
+        &queue.ctx.router,
+        "DELETE",
+        &format!("/api/sessions/{}", queue.id),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "{status}: {body:?}");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(starts(), 1);
+    assert_eq!(
+        queue.manager.state(
+            serpiff_core::store::SessionId(queue.id),
+            serpiff_core::lsp::LspScope::Head,
+            serpiff_core::lsp::LspLanguage::TypeScript,
+        ),
+        serpiff_core::lsp::LspState::Off
+    );
+}
+
+/// A file whose worktree copy changed while it waited is not resolved against
+/// it (design.md §72 "ファイル単位の順番待ち").
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_changed_while_it_waited_is_unavailable_as_differing() {
+    let Some(queue) = queue_ctx("wait_for(RELEASE)").await else {
+        return;
+    };
+    fill_the_queue(&queue).await;
+    let (_, session) = send(
+        &queue.ctx.router,
+        "GET",
+        &format!("/api/sessions/{}", queue.id),
+        None,
+    )
+    .await;
+    let worktree = session["worktree_path"].as_str().expect("worktree_path");
+    std::fs::write(
+        Path::new(worktree).join("three.ts"),
+        "export const changed = 1;\n",
+    )
+    .expect("change the waiting file");
+    std::fs::write(&queue.release, "").expect("release the answers");
+    let body = marks_when_settled(&queue.ctx, queue.id, "three.ts").await;
+    assert_eq!(body["state"], "unavailable", "{body:?}");
+    assert_eq!(body["reason"], "worktree_differs", "{body:?}");
+}
+
+/// The app's shutdown wakes a waiting job, which leaves the queue.
+#[cfg(unix)]
+#[tokio::test]
+async fn shutting_down_wakes_a_waiting_file() {
+    let Some(queue) = queue_ctx("wait_for(RELEASE)").await else {
+        return;
+    };
+    fill_the_queue(&queue).await;
+    queue.shutdown.cancel();
+    get_until(
+        &queue.ctx,
+        &format!("/api/sessions/{}/lsp/status", queue.id),
+        |body| queued(body) == (2, 0),
+    )
+    .await;
+    std::fs::write(&queue.release, "").expect("release the answers");
+}
+
+/// Two files of one language server are resolved at a time and the third
+/// waits; `call-marks` says how far each is, and `lsp/status` lists them
+/// (design.md §72 "ファイル単位の順番待ち", Issue #1691).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_third_file_waits_for_its_turn_and_both_apis_say_so() {
+    let Some(QueueCtx {
+        ctx,
+        id,
+        scripts: _scripts,
+        init,
+        release,
+        ..
+    }) = queue_ctx("wait_for(RELEASE)").await
+    else {
+        return;
+    };
+
+    let status_uri = format!("/api/sessions/{id}/lsp/status");
+    let marks_uri = |path: &str| format!("/api/sessions/{id}/call-marks?path={path}");
+    let queue = |body: &Value| body["languages"]["typescript"]["call_marks"].clone();
+    let listed = |body: &Value| {
+        let queue = queue(body);
+        queue["running"].as_array().map_or(0, Vec::len)
+            + queue["waiting"].as_array().map_or(0, Vec::len)
+    };
+
+    // One after the other, so that they join the queue in this order. The
+    // server is not ready: `preparing`, wherever the file is in the queue.
+    let mut head = String::new();
+    for (i, path) in ["one.ts", "two.ts", "three.ts"].iter().enumerate() {
+        let (status, body) = marks(&ctx, id, path).await;
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        assert_eq!(body["state"], "pending", "{body:?}");
+        assert_eq!(body["progress"], json!({"phase": "preparing"}), "{body:?}");
+        head = body["head_sha"].as_str().expect("head_sha").to_string();
+        get_until(&ctx, &status_uri, |body| listed(body) == i + 1).await;
+    }
+    let (_, body) = marks(&ctx, id, "three.ts").await;
+    assert_eq!(body["progress"], json!({"phase": "preparing"}), "{body:?}");
+    // A file with no call does not wait.
+    let ready = marks_when_settled(&ctx, id, "nocalls.ts").await;
+    assert_eq!(ready["state"], "ready", "{ready:?}");
+    assert!(ready.get("progress").is_none(), "{ready:?}");
+
+    std::fs::write(&init, "").expect("let initialize answer");
+    // One call of one running file is answered; the rest are held.
+    let status = get_until(&ctx, &status_uri, |body| {
+        body["languages"]["typescript"]["state"] == "ready"
+            && queue(body)["running"]
+                .as_array()
+                .is_some_and(|running| running.iter().any(|file| file["done"] == 1))
+    })
+    .await;
+    let running = queue(&status)["running"]
+        .as_array()
+        .expect("running")
+        .clone();
+    assert_eq!(running.len(), 2, "{status:?}");
+    assert_eq!(running[0]["path"], "one.ts", "{status:?}");
+    assert_eq!(running[1]["path"], "two.ts", "{status:?}");
+    let mut done: Vec<u64> = running.iter().filter_map(|f| f["done"].as_u64()).collect();
+    done.sort_unstable();
+    assert_eq!(done, [0, 1], "{status:?}");
+    assert_eq!(queue(&status)["waiting"], json!(["three.ts"]), "{status:?}");
+    assert!(
+        status["languages"]["go"].get("call_marks").is_none(),
+        "{status:?}"
+    );
+    let (_, commit) = send(
+        &ctx.router,
+        "GET",
+        &format!("{status_uri}?commit={head}"),
+        None,
+    )
+    .await;
+    assert!(
+        commit["languages"]["typescript"]
+            .as_object()
+            .is_some_and(|language| !language.contains_key("call_marks")),
+        "{commit:?}"
+    );
+
+    let (_, body) = marks(&ctx, id, "three.ts").await;
+    assert_eq!(
+        body["progress"],
+        json!({"phase": "waiting", "position": 1}),
+        "{body:?}"
+    );
+    for (i, path) in ["one.ts", "two.ts"].iter().enumerate() {
+        let body = get_until(&ctx, &marks_uri(path), |_| true).await;
+        assert_eq!(
+            body["progress"],
+            json!({"phase": "running", "done": running[i]["done"], "total": 2}),
+            "{body:?}"
+        );
+    }
+
+    std::fs::write(&release, "").expect("release the answers");
+    for path in ["one.ts", "two.ts", "three.ts"] {
+        let ready = marks_when_settled(&ctx, id, path).await;
+        assert_eq!(ready["state"], "ready", "{path}: {ready:?}");
+    }
+    get_until(&ctx, &status_uri, |body| listed(body) == 0).await;
 }

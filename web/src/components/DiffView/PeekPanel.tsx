@@ -33,6 +33,8 @@ import { callDotsForLine, callMarksByLine as callMarksByLineOf } from '../../lib
 import { liveDeclState, peekLabel } from '../../lib/decls';
 import { fullFileOpenOf, resolveJumpClick } from '../../lib/fullFile';
 import { indexTokensByLineNumber, reconstructSide } from '../../lib/diffText';
+import { getPeekTokenLines, putPeekTokenLines } from '../../lib/peekTokenCache';
+import type { PeekTokenLines } from '../../lib/peekTokenCache';
 import type { ShikiLine } from '../../lib/diffText';
 import type { Theme } from '../../lib/highlighter';
 import { tokenizeLines } from '../../lib/highlighter';
@@ -118,8 +120,8 @@ interface PeekPanelProps {
    * Ctrl+click toggling its nested child closed (called with
    * `depth + 1`) — either way `lib/peekChain.ts`'s `closeAt`, applied by
    * `SplitDiff`. Both are genuine, direct clicks, so `SplitDiff` also
-   * aligns the line that opened the closed level under the header when it
-   * is off screen (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」; `onCloseAt`'s own
+   * keeps the line that opened the closed level in place, or aligns it
+   * under the header when it is off screen (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」; `onCloseAt`'s own
    * doc, SplitDiff.tsx) — unlike `applyCloseAt` below. */
   onCloseAt: (depth: number, side?: PeekAlignSide) => void;
   /** Issue #152: a window band of the card at `depth` was clicked — widen that card's window by
@@ -180,58 +182,68 @@ interface PeekPanelProps {
   flash?: 'on' | 'out';
 }
 
-/** Tokenizes a peek's body rows — the same `reconstructSide` +
- * `indexTokensByLineNumber` pipeline `SplitDiff.tsx`'s own `useDiffTokens`
- * uses, just without its cross-render cache (a peek's body is small and
- * short-lived, not worth the bookkeeping). Works uniformly for a real
- * diff slice (both sides populated) and a synthetic source slice (`left`
- * always `null`, so the 'left' side simply tokenizes to nothing). */
-/** Shared by every `usePeekBodyTokens` call with nothing to tokenize —
- * returned directly (see below), never through `setState`, so an effect
- * never needs to synchronously round-trip a value already known during
- * render. */
+/** Shared by every `usePeekBodyTokens` call that has no tokens (yet). */
 const EMPTY_PEEK_TOKENS: { left: Map<number, ShikiLine>; right: Map<number, ShikiLine> } = {
   left: new Map(),
   right: new Map(),
 };
 
+/** Tokenizes a peek's body rows — the same `reconstructSide` + `indexTokensByLineNumber` pipeline as
+ * `SplitDiff.tsx`'s own `useDiffTokens`. Never returns another body's tokens (an instance is reused for
+ * another declaration when the card window shifts, and other text wraps differently, so lines would move,
+ * #1686): a body in `lib/peekTokenCache.ts` is colored at once, any other is plain until its own result
+ * arrives. Works uniformly for a real diff slice (both sides populated) and a synthetic source slice
+ * (`left` always `null`). */
 function usePeekBodyTokens(
   rows: DiffRow[] | null,
   path: string,
   theme: Theme,
 ): { left: Map<number, ShikiLine>; right: Map<number, ShikiLine> } {
-  const [tokens, setTokens] = useState(EMPTY_PEEK_TOKENS);
+  const body = useMemo(() => {
+    if (!rows || rows.length === 0) return null;
+    const base = reconstructSide(rows, 'left');
+    const head = reconstructSide(rows, 'right');
+    return { base, head, key: JSON.stringify([path, theme, base.text, head.text]) };
+  }, [rows, path, theme]);
+  const key = body?.key;
+  // Held per key, so an eviction cannot take the colors from a card on screen.
+  const cached = useMemo(() => (key === undefined ? undefined : getPeekTokenLines(key)), [key]);
+  const [result, setResult] = useState<{ key: string; lines: PeekTokenLines } | null>(null);
 
   useEffect(() => {
-    if (!rows || rows.length === 0) return; // Nothing to tokenize — handled by the render-time fallback below, no state to set.
+    if (!body || cached) return;
     let cancelled = false;
     const abort = new AbortController();
     const lang = langByExtension(path);
-    const base = reconstructSide(rows, 'left');
-    const head = reconstructSide(rows, 'right');
-    void (async () => {
-      const [baseTokens, headTokens] = await Promise.all([
-        tokenizeLines(base.text, lang, theme, abort.signal),
-        tokenizeLines(head.text, lang, theme, abort.signal),
-      ]);
-      if (cancelled) return;
-      setTokens({
-        left: baseTokens ? indexTokensByLineNumber(base.lineNumbers, baseTokens) : new Map(),
-        right: headTokens ? indexTokensByLineNumber(head.lineNumbers, headTokens) : new Map(),
-      });
-    })();
+    // An empty side (a source slice's `left`) is done, not a failure.
+    const tokenize = (text: string) => (text === '' ? Promise.resolve([]) : tokenizeLines(text, lang, theme, abort.signal));
+    // Asks the cache again: another card may have filled it since this one first rendered, and these
+    // rows may have been rebuilt before this card's own request finished.
+    const load = async (): Promise<PeekTokenLines> => {
+      const hit = getPeekTokenLines(body.key);
+      if (hit) return hit;
+      const [left, right] = await Promise.all([tokenize(body.base.text), tokenize(body.head.text)]);
+      const lines = { left: left ?? [], right: right ?? [] };
+      if (!cancelled && left && right) putPeekTokenLines(body.key, lines);
+      return lines;
+    };
+    void load().then((lines) => {
+      if (!cancelled) setResult({ key: body.key, lines });
+    });
     return () => {
       cancelled = true;
       abort.abort();
     };
-  }, [rows, path, theme]);
+  }, [body, cached, path, theme]);
 
-  // `rows` empty/null needs no async work at all — answered directly from
-  // the shared constant rather than through `tokens` state (which could
-  // otherwise still hold a PREVIOUS, now-stale, non-empty result for one
-  // render before the effect above gets a chance to clear it).
-  if (!rows || rows.length === 0) return EMPTY_PEEK_TOKENS;
-  return tokens;
+  const lines = cached ?? (result && result.key === key ? result.lines : undefined);
+  return useMemo(
+    () =>
+      body && lines
+        ? { left: indexTokensByLineNumber(body.base.lineNumbers, lines.left), right: indexTokensByLineNumber(body.head.lineNumbers, lines.right) }
+        : EMPTY_PEEK_TOKENS,
+    [body, lines],
+  );
 }
 
 /** The comment "+" of a card line: the diff's own button (`SplitDiff.module.css`'s `.plus`, shown on hover by the line's CSS). */
@@ -1127,7 +1139,7 @@ export function PeekPanel({
       } else {
         // Reported straight up to `SplitDiff`'s own chain state (`lib/peekChain.ts`'s `openAt`,
         // applied there) since this panel holds none of it itself; see this file's module doc comment.
-        // An open does not scroll (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」).
+        // `SplitDiff` keeps the clicked line in place across the open (docs/design.md §10).
         onOpenNested(depth, from.localIndex, target);
       }
     },

@@ -62,6 +62,8 @@
   gap: 10px;
   padding: 6px 12px;
   font-size: 12px;
+  /* `CallMarksStatus.module.css` drops its words in a narrow header (docs/design.md §72). */
+  container-type: inline-size;
 }
 
 /* A collapsed section renders only this header (see FileDiffSection.tsx), and
@@ -170,37 +172,95 @@
   background: var(--hover-bg);
 }
 
-/* Issue #305: the name plus the `generated` badge after it. Takes the
- * name's old `flex: 1`, so the badge stays next to the name and only the
- * name is ellipsized. */
+/* Issue #305: the name plus the `generated` badge and the call-marks status
+ * (§72) after it. Takes all the free space, so both stay next to the name. From a
+ * basis of 0 it only grows into what the rest leaves, so in a crowded row (§13) it
+ * gives way first, down to the path's minimum and the status's icon (`min-content`),
+ * never onto what follows. */
 .pathGroup {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 1;
-  min-width: 0;
+  min-width: min-content;
 }
 
+/* Ellipsized down to 80px, or a shorter name's own length: `width: 0` keeps the whole path out of
+ * `min-content`, and it grows back up to its own width. A full-width name is counted short. */
 .path {
   font-family: var(--font-mono);
-  flex: 0 1 auto;
-  min-width: 0;
+  flex-grow: 1;
+  width: 0;
+  max-width: max-content;
+  min-width: min(80px, calc(var(--path-chars) * 1ch));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What is only read, in a crowded row (§13 「ファイルヘッダの場所が足りないとき」): a row one line high that
+ * wraps, so an item that does not fit goes to a second line that is cut off, the rightmost first. The
+ * first item of a flex line never wraps, hence the empty `::before`. No `column-gap` (it would apply after
+ * `::before` too): each item has its own left margin, and the box takes back the parent's gap, so a box
+ * with everything hidden leaves no space. 20px (the expand button's height, so the row does not grow),
+ * not `lh` (an older WebKit has none): taller than any item, a fallback font's (Japanese) `normal` line
+ * included, so each item stays centred in the row by its own height. A taller line would push the text
+ * down. */
+.fold {
+  display: flex;
+  flex: 0 1 max-content;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  width: 0;
+  min-width: 0;
+  height: 20px;
+  margin-left: -10px; /* `.headerRow`'s gap */
+  overflow: hidden;
+}
+
+.fold::before {
+  content: '';
+  height: 20px;
+}
+
+/* The row's boxes give way one after another: `auto`, then what is about the review, the counts last. With
+ * equal weights 1px short would drop the rightmost item of every box at once and leave their room blank.
+ * The ratios are this large because even a share of 1/64px (the layout's unit) drops an item. */
+.fold.foldReview {
+  flex-shrink: 100000;
+}
+
+.fold.foldAuto {
+  flex-shrink: 10000000000;
+}
+
+.fold > *,
+.counts > * {
+  flex-shrink: 0;
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
+.pathGroup > .fold {
+  flex-shrink: 100000; /* before the status's words */
+  margin-left: -6px; /* `.pathGroup`'s gap */
+}
+
+.pathGroup > .fold > * {
+  margin-left: 6px;
 }
 
 .rename {
   color: var(--text-muted);
 }
 
+/* `contents`: each figure is an item of the `.fold` on its own. */
 .counts {
+  display: contents;
   font-family: var(--font-mono);
-  flex-shrink: 0;
-  /* Only actually visible for #108's image byte-size text (`3.4 KB → 4.1
-   * KB`) — the ordinary `+n -n` case never renders any text directly here,
-   * only its own colored `.added`/`.removed` child spans, which override
-   * this via normal cascade specificity. */
+  /* For #108's image byte sizes (`3.4 KB → 4.1 KB`) and `· k indent-only`;
+   * `+n` / `-n` take their own colours (`.added` / `.removed`). */
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -211,6 +271,14 @@
 .searchMatchBadge {
   composes: badge from '../../styles/searchMatch.module.css';
   font-family: var(--font-sans);
+}
+
+.counts > .searchMatchBadge {
+  margin-left: 6px;
+}
+
+.counts > .searchMatchBadge:first-child {
+  margin-left: 16px;
 }
 
 .added {
@@ -230,7 +298,7 @@
  * color (no colored child span needed, unlike `.added`/`.removed`: this
  * number isn't itself an addition or a removal, it's a count of both at
  * once). */
-.indentOnly {
+.counts > .indentOnly {
   margin-left: 4px;
 }
 

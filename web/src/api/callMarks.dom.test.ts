@@ -12,7 +12,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DiffSourceProvider } from '../components/DiffSourceProvider/DiffSourceProvider';
-import { callMarksRefetchInterval, invalidateCallMarks, useCallMarks, useCallMarksLspWatch, useCardCallMarksReader } from './queries';
+import { callMarksRefetchInterval, keys, invalidateCallMarks, lspStatusSignature, useCallMarks, useCallMarksLspWatch, useCardCallMarksReader, useLspLanguageId, useLspStatus, useLspStatusWithWork } from './queries';
 import type { CallMarksResponse, LspStatusResponse } from './types';
 
 const apiGet = vi.fn<(path: string) => Promise<unknown>>();
@@ -371,3 +371,209 @@ describe('useCallMarks with several readers', () => {
   });
 });
 
+describe('lsp/status for the footer (docs/design.md §38 「取り直し」, Issue #1691)', () => {
+  const statusCalls = () => apiGet.mock.calls.filter(([p]) => p.includes('/lsp/status')).length;
+  const quiet = lsp('ready');
+  const busy: LspStatusResponse = {
+    ...quiet,
+    languages: { go: { ...quiet.languages.go, call_marks: { running: [{ path: 'a.go', done: 0, total: 3 }], waiting: [] } } },
+  };
+
+  function Watcher({ paths }: { paths: string[] }) {
+    useLspStatus(7);
+    return createElement('div', null, ...paths.map((path) => createElement(Reader, { key: path, path, card: false })));
+  }
+  const watch = async (paths: string[]) => {
+    await act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(DiffSourceProvider, { readOnly: false, commit: null } as ComponentProps<typeof DiffSourceProvider>, createElement(Watcher, { paths })),
+        ),
+      );
+    });
+    await tick(0);
+  };
+  const answer = (status: () => LspStatusResponse, marks: () => CallMarksResponse['state'] = () => 'pending') =>
+    apiGet.mockImplementation(async (p) => (p.includes('lsp/status') ? status() : res(marks())));
+
+  it('reads it when a file is pending twice in a row, then at most every 5s while it stays pending', async () => {
+    answer(() => quiet);
+    await watch(['once.go']);
+    expect(statusCalls()).toBe(1);
+    await tick(1500);
+    expect(statusCalls()).toBe(2);
+    await tick(1500 * 3); // read 4.5s ago
+    expect(statusCalls()).toBe(2);
+    await tick(1500);
+    expect(statusCalls()).toBe(3);
+  });
+
+  it('keeps to the same pace while reading it keeps failing', async () => {
+    apiGet.mockImplementation(async (p) => {
+      if (p.includes('lsp/status')) throw new Error('500');
+      return res('pending');
+    });
+    await watch(['down.go']);
+    expect(statusCalls()).toBe(1);
+    await tick(29_000);
+    expect(callMarkCalls()).toBeGreaterThan(15);
+    // At 1.5s, then every 6s (the first `pending` 5s after the last read).
+    expect(statusCalls()).toBe(6);
+  });
+
+  it('leaves it to the fast poll while there is one', async () => {
+    answer(() => busy);
+    await watch(['fast.go']);
+    await tick(1500);
+    expect(callMarkCalls()).toBe(2);
+    expect(statusCalls()).toBe(1);
+  });
+
+  it('counts a failed read between two pending ones as the same wait', async () => {
+    let n = 0;
+    apiGet.mockImplementation(async (p) => {
+      if (p.includes('lsp/status')) return quiet;
+      if (n++ === 1) throw new Error('500');
+      return res('pending');
+    });
+    await watch(['failing.go']);
+    await tick(1500);
+    expect(statusCalls()).toBe(1);
+    await tick(5000);
+    expect(statusCalls()).toBe(2);
+  });
+
+  it('forgets the count when the file has no reader left', async () => {
+    answer(() => quiet);
+    await watch(['gone.go']);
+    await tick(1000);
+    await watch([]);
+    await watch(['gone.go']);
+    await tick(1500); // the first pending of the new count
+    expect(callMarkCalls()).toBe(2);
+    expect(statusCalls()).toBe(1);
+    await tick(1500);
+    expect(statusCalls()).toBe(2);
+  });
+
+  it('picks up a second wait after a ready answer', async () => {
+    let state: CallMarksResponse['state'] = 'pending';
+    answer(() => quiet, () => state);
+    await watch(['again.go']);
+    await tick(1500);
+    expect(statusCalls()).toBe(2);
+    state = 'ready';
+    await tick(1500);
+    state = 'pending';
+    await act(async () => void (await invalidateCallMarks(qc, 7)));
+    expect(statusCalls()).toBe(2);
+    await tick(1500);
+    expect(statusCalls()).toBe(3);
+  });
+
+  it('does not read it for a file answered at once or after one pending', async () => {
+    let n = 0;
+    answer(() => quiet, () => (n++ === 0 ? 'pending' : 'ready'));
+    await watch(['quick.go']);
+    await tick(1500 * 3);
+    expect(statusCalls()).toBe(1);
+  });
+
+  it('reads it once for several files waiting together', async () => {
+    answer(() => quiet);
+    await watch(['x.go', 'y.go', 'z.go']);
+    await tick(1500);
+    expect(statusCalls()).toBe(2);
+  });
+
+  it('polls every 2s while it has files of call marks or a progress, else every 30s', async () => {
+    let status = busy;
+    answer(() => status, () => 'ready');
+    await watch(['poll.go']);
+    await tick(2000);
+    expect(statusCalls()).toBe(2);
+    status = { ...quiet, languages: { go: { ...quiet.languages.go, progress: { title: 'indexing' } } } };
+    await tick(2000);
+    await tick(2000);
+    expect(statusCalls()).toBe(4);
+    status = quiet;
+    await tick(2000);
+    expect(statusCalls()).toBe(5);
+    await tick(20_000);
+    expect(statusCalls()).toBe(5);
+  });
+
+  it('keeps progress and call_marks out of the signature that re-reads the marks', () => {
+    const progressing = { ...quiet, languages: { go: { ...quiet.languages.go, progress: { title: 'indexing', done: 1, total: 2 } } } };
+    expect(lspStatusSignature(busy)).toBe(lspStatusSignature(quiet));
+    expect(lspStatusSignature(progressing)).toBe(lspStatusSignature(quiet));
+  });
+});
+
+describe('readers of lsp/status that do not show the work (Issue #1691)', () => {
+  const status = (done: number, state: 'starting' | 'ready' = 'ready'): LspStatusResponse => ({
+    enabled: true,
+    languages: {
+      go: {
+        ...lsp(state).languages.go,
+        progress: { title: 'indexing', done, total: 9 },
+        call_marks: { running: [{ path: 'a.go', done, total: 9 }], waiting: [] },
+      },
+    },
+  });
+  const rendered = vi.fn<(probe: 'plain' | 'work', data: LspStatusResponse | undefined) => void>();
+  const renders = (probe: 'plain' | 'work') => rendered.mock.calls.filter(([p]) => p === probe).length;
+  const plain = () => rendered.mock.calls.filter(([p]) => p === 'plain').at(-1)?.[1];
+  function Plain() {
+    rendered('plain', useLspStatus(7).data);
+    return null;
+  }
+  function WithWork() {
+    const data = useLspStatusWithWork(7).data;
+    // The read is what subscribes to `data`.
+    rendered('work', data);
+    return null;
+  }
+  function Name() {
+    useLspLanguageId(7, 'a.go');
+    return null;
+  }
+  const render = (...probes: (() => null)[]) =>
+    act(async () => {
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(DiffSourceProvider, { readOnly: false, commit: null } as ComponentProps<typeof DiffSourceProvider>, ...probes.map((p, i) => createElement(p, { key: i }))),
+        ),
+      );
+    });
+  const set = async (next: LspStatusResponse) => {
+    await act(async () => void qc.setQueryData(keys.lspStatus(7), next));
+    await tick(1);
+  };
+
+  it('do not render again when only progress and call_marks change', async () => {
+    apiGet.mockImplementation(() => new Promise(() => {}));
+    qc.setQueryData(keys.lspStatus(7), status(1));
+    await render(Plain, WithWork);
+    const before = { plain: renders('plain'), work: renders('work') };
+    const kept = plain();
+    expect(kept?.languages.go).not.toHaveProperty('progress');
+    expect(kept?.languages.go).not.toHaveProperty('call_marks');
+    await set(status(2));
+    expect(renders('plain')).toBe(before.plain);
+    expect(renders('work')).toBeGreaterThan(before.work);
+    expect(plain()).toBe(kept);
+    await set(status(2, 'starting'));
+    expect(renders('plain')).toBeGreaterThan(before.plain);
+  });
+
+  it('reads nothing on mount for the language name alone when the status is there', async () => {
+    qc.setQueryData(keys.lspStatus(7), status(1));
+    await render(Name);
+    expect(apiGet.mock.calls.filter(([p]) => p.includes('/lsp/status'))).toHaveLength(0);
+  });
+});

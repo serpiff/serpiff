@@ -1,0 +1,47 @@
+.ring {
+  display: block;
+  flex-shrink: 0;
+  animation: work-ring-spin 1s linear infinite;
+}
+
+.track,
+.arc {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.track {
+  stroke: var(--border);
+}
+
+.arc {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
+.muted .arc {
+  stroke: var(--text-muted);
+}
+
+@keyframes work-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .track {
+    stroke: GrayText;
+  }
+
+  .arc,
+  .muted .arc {
+    stroke: CanvasText;
+  }
+}

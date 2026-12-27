@@ -566,6 +566,11 @@ pub(crate) async fn move_to_develop(
         service.move_to_develop(id, name.as_deref(), facts.as_ref())
     })
     .await;
+    // What a request made again while the processes were stopping, against the
+    // worktree the session has just left (docs/design.md §72).
+    if stops {
+        state.call_marks.clear(id);
+    }
     // A session that is gone stays refused, like after a deletion.
     if stops && !matches!(result, Err(serpiff_core::Error::NotFound("session", _))) {
         allow_session_processes(&state, id);

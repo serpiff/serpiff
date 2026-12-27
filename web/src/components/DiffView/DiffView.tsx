@@ -410,21 +410,21 @@ export function DiffView({
     () => (shownTrustKey === null ? null : new Set(shownTrustKey === '' ? [] : shownTrustKey.split(','))),
     [shownTrustKey],
   );
+  // The effect below depends on the delay, not on `lsp/status`'s data: that is read every 2s while a
+  // server works, and each new object would start the timer over.
+  const trustClearDelay =
+    rawTrustState?.status === 'started'
+      ? lspTrustClearDelay(rawTrustState.languageIds, (id) => lspStatusQuery.data?.languages[id]?.state, shownTrustLanguageIds)
+      : null;
   useEffect(() => {
-    if (!rawTrustState || rawTrustState.status !== 'started') return;
-    const delay = lspTrustClearDelay(
-      rawTrustState.languageIds,
-      (id) => lspStatusQuery.data?.languages[id]?.state,
-      shownTrustLanguageIds,
-    );
-    if (delay === null) return;
+    if (!rawTrustState || rawTrustState.status !== 'started' || trustClearDelay === null) return;
     const timer = setTimeout(() => {
       if (useAppStore.getState().lspTrust[sessionId]?.status === 'started') {
         setLspTrustState(sessionId, undefined);
       }
-    }, delay);
+    }, trustClearDelay);
     return () => clearTimeout(timer);
-  }, [rawTrustState, lspStatusQuery.data, sessionId, setLspTrustState, shownTrustLanguageIds]);
+  }, [rawTrustState, trustClearDelay, sessionId, setLspTrustState]);
   // 2026-09-29 (docs/design.md §7 "通知は常に ⚠ N にまとめる"): each
   // failed language is its own danger notice in the "⚠ N" list (replacing
   // the old red `!` glyph) — except one whose server isn't installed at

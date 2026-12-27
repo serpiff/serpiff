@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import type { CheckAnnotation, DeclEntry, FileEntry } from '../../api/types';
 import { imageSizeSummary } from '../../lib/bytes';
@@ -129,7 +129,7 @@ interface Props {
   stickyUnitSinceViewedActive: boolean;
   /** Issue #1510 (docs/design.md §6 "宣言単位を持たないファイルの前回 Viewed 時点との差分"): whether this
    * file (one without declaration units) has a confirmed since-viewed diff to toggle — the `from viewed` /
-   * `from base` pill after `!`. The file's whole diff is one unit, key `""`, so there is no heading `DeclControls`
+   * `from base` pill after the thread count. The file's whole diff is one unit, key `""`, so there is no heading `DeclControls`
    * to carry the pill. Optional (absent = no pill). Hidden while the file is folded. */
   fileSinceViewedActive?: boolean;
   /** The sticky strip's own Viewed checkbox (docs/design.md §7): setting
@@ -235,6 +235,8 @@ interface Props {
   /** docs/design.md §72 「ファイルヘッダの読み込み中の印」「出せない印」: this file's call marks loading (after 0.5s) or
    * unavailable. Absent for a file no request is made for. */
   callMarks?: CallMarksHeaderState;
+  /** The display name of the file's language server, for `callMarks`' `preparing`. */
+  callMarksLanguage?: string;
 }
 
 export function FileHeader({
@@ -273,6 +275,7 @@ export function FileHeader({
   onToggleStories,
   matchCount,
   callMarks,
+  callMarksLanguage,
 }: Props) {
   const t = useT();
   // Which way the view toggle's slash should move, set by that button's own
@@ -321,6 +324,11 @@ export function FileHeader({
       ? { viewed: changedDecls.filter((d) => d.viewed).length, total: changedDecls.length }
       : null;
 
+  // #108: a raster image has no lines at all (`added`/`removed` are always 0 — it's always `binary`),
+  // so `+n -n` would just read as "no changes" for a file that plainly changed. SVG keeps the ordinary
+  // line counts (`!isSvg`): it's still a text diff at heart, images or not.
+  const imageSizes = entry.image && !isSvg ? imageSizeSummary(entry.image) : null;
+
   // docs/design.md §20 "検索" 段階 2a "a5"/"b4": `open` gated explicitly, same
   // "a disabled bar keeps answering off the last fetched diff" reasoning
   // `FileDiffSection.tsx`'s own `matchCount` doc explains. `[data-file-header]`
@@ -334,6 +342,9 @@ export function FileHeader({
   const isRename = entry.kind.type === 'renamed';
   const renameFrom = entry.kind.type === 'renamed' ? entry.kind.from : null;
   const headerPathText = fileHeaderText(entry.path, renameFrom);
+  const hasLineCounts = imageSizes === null && (entry.added > 0 || entry.removed > 0);
+  const hasCounts = imageSizes !== null || hasLineCounts || (imageSizes === null && hasWhitespace) || matchCount > 0;
+  const autoViewed = !readOnly && entry.auto_viewed;
   const fileNameMatches = search.open ? search.fileNameMatches(entry.path) : EMPTY_FILE_NAME_MATCHES;
   // The narrow screen draws Markdown raw only (docs/design.md §92): no raw / rendered toggle.
   const narrow = useAppStore(selectIsNarrow);
@@ -377,46 +388,59 @@ export function FileHeader({
             <Chevron open={expanded} size={14} />
           </button>
         )}
+        {/* In a crowded row what is only read is hidden whole, never a control (docs/design.md §13
+            「ファイルヘッダの場所が足りないとき」): each run of such items sits in a `.fold`, a box one line high
+            that wraps, so what does not fit drops out of sight. A new control goes outside those boxes, and a
+            box with nothing in it is not drawn. */}
         <span className={styles.pathGroup}>
-          <span className={styles.path}>
+          {/* The length is the path's width in `ch` (monospace), for its minimum width. */}
+          <span className={styles.path} style={{ '--path-chars': headerPathText.length } as CSSProperties}>
             <FileHeaderPath text={headerPathText} isRename={isRename} matches={fileNameMatches} currentPacked={currentPacked} />
           </span>
           {/* Issue #305 (docs/design.md §23 "判定"): right after the name,
-              not out with the counts — `.pathGroup` keeps it from being
-              ellipsized away with a long path. */}
+              not out with the counts. A long path is ellipsized before it;
+              in a crowded row it is the first item hidden (§13). */}
           {entry.generated && (
-            <Badge look="outline" tone="muted" title={t('diff.file.generatedTitle')}>
-              {t('diff.file.generated')}
-            </Badge>
+            <span className={styles.fold}>
+              <Badge look="outline" tone="muted" title={t('diff.file.generatedTitle')}>
+                {t('diff.file.generated')}
+              </Badge>
+            </span>
           )}
+          <CallMarksStatus state={callMarks} language={callMarksLanguage} />
         </span>
-        {/* #108: a raster image has no lines at all (`added`/`removed` are
-            always 0 — it's always `binary`), so `+n -n` would just read as
-            "no changes" for a file that plainly changed. SVG keeps the
-            ordinary line counts (`!isSvg`): it's still a text diff at
-            heart, images or not. */}
-        <span className={styles.counts}>
-          {entry.image && !isSvg ? (
-            imageSizeSummary(entry.image)
-          ) : (
-            <>
-              {/* Issue #162 (docs/design.md §2 "インデントだけの変更"):
-                  `added`/`removed` already count a `whitespace` row like
-                  any other change (`+302 -300`, not `+2 -0`), so no
-                  special-casing is needed here — the only addition is the
-                  `· k indent-only` breakdown, shown whenever this file has
-                  any `whitespace` rows at all. */}
-              {entry.added > 0 && <span className={styles.added}>+{entry.added}</span>}
-              {entry.removed > 0 && <span className={styles.removed}>-{entry.removed}</span>}
-              {hasWhitespace && <span className={styles.indentOnly}>· {t('diff.file.indentOnly', { n: entry.whitespace ?? 0 })}</span>}
-            </>
-          )}
-          {matchCount > 0 && <span className={styles.searchMatchBadge}>{t('common.matches', { n: matchCount })}</span>}
-          <CallMarksStatus state={callMarks} />
-        </span>
-        {declProgress && (
-          <span className={styles.declProgress}>
-            {t('diff.file.declProgress', declProgress)}
+        {(hasCounts || declProgress) && (
+          <span className={styles.fold}>
+            {hasCounts && (
+              <span className={styles.counts}>
+                {imageSizes !== null ? (
+                  <span>{imageSizes}</span>
+                ) : (
+                  <>
+                    {/* Issue #162 (docs/design.md §2 "インデントだけの変更"):
+                        `added`/`removed` already count a `whitespace` row like
+                        any other change (`+302 -300`, not `+2 -0`), so no
+                        special-casing is needed here — the only addition is the
+                        `· k indent-only` breakdown, shown whenever this file has
+                        any `whitespace` rows at all. */}
+                    {/* One item: one figure shown without the other would mislead. */}
+                    {hasLineCounts && (
+                      <span>
+                        {entry.added > 0 && <span className={styles.added}>+{entry.added}</span>}
+                        {entry.removed > 0 && <span className={styles.removed}>-{entry.removed}</span>}
+                      </span>
+                    )}
+                    {hasWhitespace && <span className={styles.indentOnly}>· {t('diff.file.indentOnly', { n: entry.whitespace ?? 0 })}</span>}
+                  </>
+                )}
+                {matchCount > 0 && <span className={styles.searchMatchBadge}>{t('common.matches', { n: matchCount })}</span>}
+              </span>
+            )}
+            {declProgress && (
+              <span className={styles.declProgress}>
+                {t('diff.file.declProgress', declProgress)}
+              </span>
+            )}
           </span>
         )}
         {canFoldAll(entry.decls) && !keptForDraft && (
@@ -430,12 +454,35 @@ export function FileHeader({
             <FoldAllIcon size={14} folded={foldAllMode === 'expand'} />
           </IconButton>
         )}
-        {parseError && (
-          <span className={styles.parseErrorNotice}>{t('diff.file.parseError')}</span>
-        )}
-        {entry.changed_since_viewed && (
-          <span className={styles.changedBadge} title={t('diff.changedSinceViewed')}>
-            {t('diff.file.changed')}
+        {(parseError || entry.changed_since_viewed || annotations.length > 0 || threadCount > 0) && (
+          <span className={`${styles.fold} ${styles.foldReview}`}>
+            {parseError && (
+              <span className={styles.parseErrorNotice}>{t('diff.file.parseError')}</span>
+            )}
+            {entry.changed_since_viewed && (
+              <span className={styles.changedBadge} title={t('diff.changedSinceViewed')}>
+                {t('diff.file.changed')}
+              </span>
+            )}
+            <AnnotationMark annotations={annotations} />
+            {threadCount > 0 && (
+              <span
+                className={styles.commentCount}
+                title={
+                  t('diff.file.threadsTitle', { n: threadCount }) +
+                  (pendingCount > 0 ? ` · ${t('diff.file.pendingTitle', { n: pendingCount })}` : '')
+                }
+              >
+                <CommentsIcon size={13} hidden={hideComments} />
+                {threadCount}
+                {pendingCount > 0 && (
+                  <>
+                    <span className={styles.commentCountSep}>·</span>
+                    <span className={styles.commentCountPending}>{pendingCount}</span>
+                  </>
+                )}
+              </span>
+            )}
           </span>
         )}
         {fileSinceViewedActive && expanded && (
@@ -443,25 +490,6 @@ export function FileHeader({
             vsBase={sinceViewedVsBase.has(sinceViewedUnitKey(entry.path, ''))}
             onToggle={() => setSinceViewedVsBase(entry.path, '', !sinceViewedVsBase.has(sinceViewedUnitKey(entry.path, '')))}
           />
-        )}
-        <AnnotationMark annotations={annotations} />
-        {threadCount > 0 && (
-          <span
-            className={styles.commentCount}
-            title={
-              t('diff.file.threadsTitle', { n: threadCount }) +
-              (pendingCount > 0 ? ` · ${t('diff.file.pendingTitle', { n: pendingCount })}` : '')
-            }
-          >
-            <CommentsIcon size={13} hidden={hideComments} />
-            {threadCount}
-            {pendingCount > 0 && (
-              <>
-                <span className={styles.commentCountSep}>·</span>
-                <span className={styles.commentCountPending}>{pendingCount}</span>
-              </>
-            )}
-          </span>
         )}
         {onCommentOnFile && (
           <IconButton frame="outline" onClick={onCommentOnFile} label={t('diff.file.commentOnFile')}>
@@ -545,10 +573,12 @@ export function FileHeader({
         )}
         {/* Issue #305 (docs/design.md §23 "画面"): the box is checked (the
             server reports `viewed = true`); unchecking it drops `auto`. */}
-        {!readOnly && entry.auto_viewed && (
-          <Badge look="outline" tone="muted" title={t('common.autoViewedTitle')}>
-            {t('common.autoViewed')}
-          </Badge>
+        {autoViewed && (
+          <span className={`${styles.fold} ${styles.foldAuto}`}>
+            <Badge look="outline" tone="muted" title={t('common.autoViewedTitle')}>
+              {t('common.autoViewed')}
+            </Badge>
+          </span>
         )}
         {!readOnly && (
           <Checkbox

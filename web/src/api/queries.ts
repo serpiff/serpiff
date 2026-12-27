@@ -1365,18 +1365,32 @@ const callMarksFailureKey = (id: number, path: string) => `${id}\u0000${path}`;
  * last one goes away. */
 const callMarksReaders = new Map<string, number>();
 
-/** Forgets the failure count of a file (its last reader went away, or the file changed). */
-function forgetCallMarksFailures(id: number | undefined, path: string | undefined) {
-  if (id !== undefined && path !== undefined) callMarksFailures.delete(callMarksFailureKey(id, path));
+/** `pending` answers in a row per call-marks query (`session:path`); a failed read between two does
+ * not break the row. */
+const callMarksPendings = new Map<string, number>();
+
+/** Forgets the counts of a file (its last reader went away, or the file changed). */
+function forgetCallMarksCounts(id: number | undefined, path: string | undefined) {
+  if (id === undefined || path === undefined) return;
+  callMarksFailures.delete(callMarksFailureKey(id, path));
+  callMarksPendings.delete(callMarksFailureKey(id, path));
 }
 
 export function callMarksQueryOptions(id: number, path: string) {
   return {
     queryKey: keys.callMarks(id, path),
-    queryFn: async () => {
+    queryFn: async ({ client }: { client: QueryClient }) => {
       try {
         const res = await apiGet<CallMarksResponse>(`/api/sessions/${id}/call-marks?${new URLSearchParams({ path }).toString()}`);
-        callMarksFailures.delete(callMarksFailureKey(id, path));
+        const counted = callMarksFailureKey(id, path);
+        callMarksFailures.delete(counted);
+        if (res.state === 'pending') {
+          const pendings = (callMarksPendings.get(counted) ?? 0) + 1;
+          callMarksPendings.set(counted, pendings);
+          if (pendings >= 2) refetchLspStatusForCallMarks(client, id, pendings === 2 ? LSP_STATUS_FRESH_MS : LSP_STATUS_STILL_PENDING_MS);
+        } else {
+          callMarksPendings.delete(counted);
+        }
         return res;
       } catch (err) {
         const k = callMarksFailureKey(id, path);
@@ -1459,7 +1473,7 @@ export function useCallMarks(id: number | undefined, path: string | undefined, e
         return;
       }
       callMarksReaders.delete(k);
-      forgetCallMarksFailures(id, path);
+      forgetCallMarksCounts(id, path);
     };
   }, [id, path]);
   return useQuery({
@@ -2356,6 +2370,38 @@ export function useCheckLspUpdates() {
  * session, which retrying wouldn't fix either.
  */
 export function useLspStatus(id: number | undefined) {
+  return useLspStatusSelected(id, lspStatusWithoutWork);
+}
+
+/** `useLspStatus` with each language's `progress` and `call_marks`, for the footer, which shows them.
+ * They change every 2s while a server works; without them no other reader renders for that. */
+export function useLspStatusWithWork(id: number | undefined) {
+  return useLspStatusSelected(id, wholeLspStatus);
+}
+
+const wholeLspStatus = (status: LspStatusResponse) => status;
+
+/** The structural sharing of the selected value keeps the reference while nothing else changes. */
+function lspStatusWithoutWork(status: LspStatusResponse): LspStatusResponse {
+  const busy = Object.values(status.languages ?? {}).some((l) => l.progress !== undefined || l.call_marks !== undefined);
+  if (!busy) return status;
+  const languages = Object.entries(status.languages).map(([id, language]) => {
+    const rest = { ...language };
+    delete rest.progress;
+    delete rest.call_marks;
+    return [id, rest] as const;
+  });
+  return { ...status, languages: Object.fromEntries(languages) };
+}
+
+/** The language server that serves `path` (`null` for none, or before `lsp/status` is read). A reader of
+ * `useLspStatus`'s query that renders again only when this changes. */
+export function useLspLanguageId(id: number | undefined, path: string): string | null {
+  // Which language serves a path does not change by being read again: a file's header mounting reads nothing.
+  return useLspStatusSelected(id, (status) => lspLanguageForPath(path, status.languages), { refetchOnMount: false }).data ?? null;
+}
+
+function useLspStatusSelected<T>(id: number | undefined, select: (status: LspStatusResponse) => T, options?: { refetchOnMount: false }) {
   const scope = useLspScope();
   const codeNavigation = useCan('codeNavigation');
   return useQuery({
@@ -2367,6 +2413,8 @@ export function useLspStatus(id: number | undefined) {
       apiGet<LspStatusResponse>(
         `/api/sessions/${id}/lsp/status${scope.commit !== null ? `?commit=${encodeURIComponent(scope.commit)}` : ''}`,
       ),
+    select,
+    ...options,
     // Served from outside too (§96); off only where code navigation is not offered.
     enabled: id !== undefined && scope.available && codeNavigation,
     // Faster while ANY language is coming up, so the header bar's spinner
@@ -2375,15 +2423,39 @@ export function useLspStatus(id: number | undefined) {
     // there's no single top-level `state` to check anymore, so this looks
     // across every entry in `languages` instead of just Go's. A commit's
     // status is also fast while its worktree is being prepared (`preparing`,
-    // docs/design.md §28).
-    refetchInterval: (query) =>
-      query.state.data?.preparing === true ||
-      Object.values(query.state.data?.languages ?? {}).some((l) => l.state === 'starting')
-        ? 2_000
-        : 30_000,
+    // docs/design.md §28). And while a server says what it is doing, or has files of call marks
+    // running or waiting (Issue #1691, §38 「取り直し」).
+    refetchInterval: (query) => (lspStatusPollsFast(query.state.data) ? LSP_STATUS_FAST_MS : 30_000),
     retry: false,
   });
 }
+
+const LSP_STATUS_FAST_MS = 2_000;
+
+function lspStatusPollsFast(status: LspStatusResponse | undefined): boolean {
+  return (
+    status?.preparing === true ||
+    Object.values(status?.languages ?? {}).some((l) => l.state === 'starting' || l.progress !== undefined || l.call_marks !== undefined)
+  );
+}
+
+/** A file's call marks are `pending` twice or more in a row: they take long enough for the footer to
+ * say so (docs/design.md §38 「取り直し」), and `lsp/status` may be up to 30s old. Read it, unless it is
+ * already polled fast or was read less than `maxAge` ago (the session's files share the one status). */
+function refetchLspStatusForCallMarks(qc: QueryClient, id: number, maxAge: number): void {
+  const queryKey = keys.lspStatus(id);
+  const state = qc.getQueryState<LspStatusResponse>(queryKey);
+  // A failed read counts too: while `lsp/status` keeps failing it is not asked on every `pending`.
+  if (!state || lspStatusPollsFast(state.data) || Date.now() - Math.max(state.dataUpdatedAt, state.errorUpdatedAt) < maxAge) return;
+  void qc.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+}
+
+/** At the second `pending`. Shorter than `CALL_MARKS_RETRY_MS`: a status this new was asked for after
+ * the file's first `pending`. */
+const LSP_STATUS_FRESH_MS = 1_000;
+/** From the third: what the second read found quiet may have started since (a setup script, a worktree
+ * being assigned, a moved head, a file given up on). */
+const LSP_STATUS_STILL_PENDING_MS = 5_000;
 
 /** Query-string builder shared by `useHover`/`useDefinition`/`useCalls` —
  * the three `lsp/*` routes taking the same `PositionQuery` shape
@@ -6371,9 +6443,11 @@ export function applyFileStateResponse(
  * (applied through the plain `applyFileStateResponse` right after, unmodified)
  * corrects it a moment later — a visible flicker (fold → flash open/shut →
  * fold again, GitHub Issue #100). Overriding it here to `viewed` up front
- * anticipates that second PUT's result, so the cache never shows the
- * in-between state at all. `FileDiff` has no file-level `collapsed` of its
- * own (only per-declaration, via `decls`), so only `files` needs this.
+ * anticipates that second PUT's result, so applying this response never shows
+ * the in-between state (a `files` read already in flight at this point would,
+ * so `onSuccess` cancels it — Issue #1689). `FileDiff` has no file-level
+ * `collapsed` of its own (only per-declaration, via `decls`), so only `files`
+ * needs this.
  */
 export function applyFirstFileStateResponseAnticipatingFold(
   files: FileEntry[] | undefined,
@@ -6959,6 +7033,12 @@ export function setFileStateMutationOptions(qc: QueryClient, id: number) {
       // the PUT's own (now pointless) response to clobber it again a moment
       // later.
       if (primary.fileFlipped) {
+        // Issue #1689: a `files` read from between the two PUTs still says
+        // "viewed, not folded" and would undo the anticipated `collapsed`;
+        // `onSettled` reads it again. After the `setQueryData` above, so the
+        // revert target is that value. Not awaited: the cancel and revert are
+        // synchronous, and a later operation must not slip in before the PUT.
+        void qc.cancelQueries({ queryKey: keys.files(id) });
         try {
           const data2 = await apiPut<FileStateResponse>(
             `/api/sessions/${id}/state/${encodePathSegments(path)}`,

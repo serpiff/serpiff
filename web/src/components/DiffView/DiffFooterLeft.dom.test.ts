@@ -10,9 +10,9 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BRANCH_INFO, LSP_STATUS, SESSION_INFO, lspStatusWith } from '../../../.storybook/fixtures';
+import { BRANCH_INFO, LSP_STATUS, SESSION_INFO, SETUP_OK, lspStatusWith } from '../../../.storybook/fixtures';
 import { keys } from '../../api/queries';
-import type { LspStatusResponse, SessionInfo } from '../../api/types';
+import type { LspLanguageStatus, LspStatusResponse, SessionInfo } from '../../api/types';
 import { useAppStore } from '../../store';
 import { DiffSourceProvider } from '../DiffSourceProvider/DiffSourceProvider';
 import { DiffFooterLeft, SYNCED_TICK_MS } from './DiffFooterLeft';
@@ -33,7 +33,7 @@ let container: HTMLDivElement;
 let root: Root;
 let qc: QueryClient;
 
-async function mount(info: SessionInfo, opts: { sha?: string; lsp?: LspStatusResponse; files?: string[]; onOpenSetupLog?: () => void } = {}) {
+async function mount(info: SessionInfo, opts: { sha?: string; lsp?: LspStatusResponse; files?: string[]; onOpenSetupLog?: () => void; diffPane?: HTMLElement } = {}) {
   // A fresh tree per call: the query observers are bound to the client they first saw.
   await act(async () => root.render(null));
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -49,6 +49,7 @@ async function mount(info: SessionInfo, opts: { sha?: string; lsp?: LspStatusRes
           sha: opts.sha ?? info.head_sha,
           filePaths: opts.files ?? ['a.ts', 'b.go'],
           onOpenSetupLog: opts.onOpenSetupLog,
+          diffPaneRef: { current: opts.diffPane ?? null },
         }),
       ),
     );
@@ -161,7 +162,7 @@ describe('Synced', () => {
 });
 
 describe('language servers', () => {
-  const title = (name: string) => container.querySelector(`[role="img"][aria-label^="${name}:"]`)?.getAttribute('title') ?? null;
+  const title = (name: string) => container.querySelector(`button[aria-label^="${name}:"]`)?.getAttribute('title') ?? null;
 
   it('shows the listed languages with their state and reason on hover', async () => {
     await mount(SESSION_INFO, { lsp: lspStatusWith('failed', 'exited with code 1') });
@@ -182,11 +183,12 @@ describe('language servers', () => {
     expect(container.querySelector('[role="group"]')).toBeNull();
   });
 
-  it('marks untrusted with a lock, and starting with a ring', async () => {
+  it('marks untrusted with a lock, and starting with a ring and the word', async () => {
     await mount(SESSION_INFO, { lsp: lspStatusWith('untrusted') });
     expect(container.querySelectorAll('svg')).toHaveLength(1);
     await mount(SESSION_INFO, { lsp: lspStatusWith('starting') });
-    expect(container.querySelectorAll('svg')).toHaveLength(0);
+    expect(container.querySelectorAll('svg')).toHaveLength(1); // the turning ring
+    expect(container.querySelector('button[aria-label^="TypeScript:"]')!.textContent).toBe('TypeScriptstarting');
     expect(title('TypeScript')).toBe('TypeScript: starting');
   });
 
@@ -197,9 +199,215 @@ describe('language servers', () => {
     expect(container.querySelector('[aria-label="Preparing worktree"]')).not.toBeNull();
   });
 
-  it('is not a button', async () => {
+  it('draws each language as a button that opens a dialog', async () => {
     await mount(SESSION_INFO);
-    expect(container.querySelectorAll('button')).toHaveLength(1); // the SHA only
+    const buttons = [...container.querySelectorAll('button[aria-haspopup="dialog"]')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Go', 'TypeScript']);
+    expect(buttons.map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'false']);
+  });
+});
+
+/** The fixtures' status with Go and TypeScript changed. */
+const lspWith = (go: Partial<LspLanguageStatus>, typescript: Partial<LspLanguageStatus> = {}): LspStatusResponse => ({
+  ...LSP_STATUS,
+  languages: {
+    ...LSP_STATUS.languages,
+    go: { ...LSP_STATUS.languages.go, ...go },
+    typescript: { ...LSP_STATUS.languages.typescript, ...typescript },
+  },
+});
+const QUEUE = {
+  running: [
+    { path: 'internal/limiter/limit.go', done: 8, total: 23 },
+    { path: 'main.go', done: 0, total: 2 },
+  ],
+  waiting: ['internal/server/server.go', 'internal/config/config.go'],
+};
+
+const langButton = (name: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find((b) => b.textContent?.startsWith(name))!;
+/** What the language's button says after its name. */
+const work = (name: string) => langButton(name).textContent!.slice(name.length);
+
+describe('what a language server is doing (Issue #1691)', () => {
+  it('shows the progress of a starting server: the count, else the percentage, else the title alone', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting', progress: { title: 'indexing', done: 1, total: 3, percentage: 33 } }) });
+    expect(work('Go')).toBe('indexing 1/3');
+    expect(langButton('Go').getAttribute('aria-label')).toBe('Go: starting — indexing 1/3');
+    await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting', progress: { title: 'Fetching', percentage: 40 } }) });
+    expect(work('Go')).toBe('Fetching 40%');
+    await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting', progress: { title: 'Setting up workspace' } }) });
+    expect(work('Go')).toBe('Loading packages');
+  });
+
+  it('counts the files resolving and waiting of a ready server, with a ring in place of the dot', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    expect(work('Go')).toBe('Processing 2 files, 2 waiting');
+    expect(langButton('Go').querySelectorAll('svg')).toHaveLength(1);
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: { running: QUEUE.running.slice(0, 1), waiting: [] } }) });
+    expect(work('Go')).toBe('Processing 1 file');
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: { running: [], waiting: QUEUE.waiting } }) });
+    expect(work('Go')).toBe('2 waiting');
+    await mount(SESSION_INFO, { lsp: lspWith({}) });
+    expect(work('Go')).toBe('');
+    expect(langButton('Go').querySelectorAll('svg')).toHaveLength(0);
+  });
+
+  it('puts a ready server\'s own progress before the files', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ progress: { title: 'Setting up workspace' }, call_marks: QUEUE }) });
+    expect(work('Go')).toBe('Loading packages');
+  });
+
+  it('says starting, not the files, while the server is not ready', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting', call_marks: QUEUE }) });
+    expect(work('Go')).toBe('starting');
+  });
+
+  it('says it in Japanese', async () => {
+    useAppStore.setState({ language: 'ja' });
+    try {
+      await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+      expect(work('Go')).toBe('2ファイルを処理中・待ち2');
+      await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting' }) });
+      expect(work('Go')).toBe('起動中');
+    } finally {
+      useAppStore.setState({ language: 'en' });
+    }
+  });
+});
+
+describe('the list of a language server\'s files (Issue #1691)', () => {
+  const dialog = () => container.querySelector<HTMLElement>('[role="dialog"]');
+  const rows = () => [...container.querySelectorAll<HTMLButtonElement>('[data-lsp-file]')];
+  const rowTexts = () => rows().map((r) => r.textContent);
+  const open = (name: string) => act(async () => langButton(name).click());
+  const push = (lsp: LspStatusResponse) =>
+    act(async () => {
+      qc.setQueryData(keys.lspStatus(SESSION_INFO.id), lsp);
+      // The query client tells its observers on a timer.
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+  it('opens with the name, server and state, the resolving files then the waiting ones', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    qc.setQueryData(keys.setup(), SETUP_OK);
+    await open('Go');
+    expect(langButton('Go').getAttribute('aria-expanded')).toBe('true');
+    expect(dialog()!.getAttribute('aria-label')).toBe('Go: files being processed');
+    expect(dialog()!.textContent).toContain('Gogoplsready');
+    expect(rows().map((r) => r.dataset.lspFile)).toEqual([...QUEUE.running.map((f) => f.path), ...QUEUE.waiting]);
+    expect(rowTexts()).toEqual([
+      'internal/limiter/limit.go8/23',
+      'main.go0/2',
+      'internal/server/server.goWaiting, #1',
+      'internal/config/config.goWaiting, #2',
+    ]);
+  });
+
+  it('says every file waits for the server while it is starting, and why it failed', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ state: 'starting', call_marks: QUEUE }) });
+    await open('Go');
+    expect(rows().every((r) => r.textContent!.endsWith('Waiting for the server'))).toBe(true);
+    await push(lspWith({ state: 'failed', reason: 'exited with code 1', call_marks: QUEUE }));
+    expect(dialog()!.textContent).toContain('failed');
+    expect(dialog()!.textContent).toContain('exited with code 1');
+    // Not waiting for a server that is not coming: the rows say their own values.
+    expect(rowTexts()[0]).toBe('internal/limiter/limit.go8/23');
+    expect(dialog()!.textContent).not.toContain('Waiting for the server');
+    await push(lspWith({ state: 'off', call_marks: QUEUE }));
+    expect(dialog()!.textContent).not.toContain('Waiting for the server');
+  });
+
+  it('follows the status while open, and says when there is nothing', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    await open('Go');
+    await push(lspWith({ call_marks: { running: [{ path: 'main.go', done: 1, total: 2 }], waiting: [] } }));
+    expect(rowTexts()).toEqual(['main.go1/2']);
+    await push(lspWith({}));
+    expect(rows()).toHaveLength(0);
+    expect(dialog()!.textContent).toContain('No files are being processed');
+  });
+
+  it('gives Close the focus when the focused row goes away', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    await open('Go');
+    act(() => rows()[0].focus());
+    await push(lspWith({}));
+    expect(document.activeElement).toBe(dialog()!.querySelector('button[aria-label="Close"]'));
+  });
+
+  it('leaves the focus alone after a press that left the row, which is still there', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    await open('Go');
+    act(() => rows()[0].focus());
+    // A press on the heading or a margin: the row loses the focus to `<body>`.
+    act(() => rows()[0].blur());
+    await push(lspWith({ call_marks: { running: QUEUE.running, waiting: [] } }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('closes when the session or the selected commit changes', async () => {
+    const sha = 'c'.repeat(40);
+    const other = { ...SESSION_INFO, id: SESSION_INFO.id + 1 };
+    const lsp = lspWith({ call_marks: QUEUE });
+    await mount(SESSION_INFO, { lsp });
+    qc.setQueryData(keys.lspStatus(other.id), lsp);
+    qc.setQueryData(keys.commitLspStatus(other.id, sha), lsp);
+    const show = (info: SessionInfo, commit: string | null) =>
+      act(async () => {
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client: qc },
+            createElement(
+              DiffSourceProvider,
+              { readOnly: commit !== null, commit } as ComponentProps<typeof DiffSourceProvider>,
+              createElement(DiffFooterLeft, { sessionId: info.id, info, sha: info.head_sha, filePaths: ['a.ts', 'b.go'] }),
+            ),
+          ),
+        );
+      });
+    await show(SESSION_INFO, null);
+    await open('Go');
+    await show(other, null);
+    expect(dialog()).toBeNull();
+    await open('Go');
+    await show(other, sha);
+    expect(dialog()).toBeNull();
+  });
+
+  it('closes on Escape with the focus back on the button, and on a press outside', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }) });
+    await open('Go');
+    act(() => rows()[0].focus());
+    await act(async () => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(langButton('Go'));
+    await open('Go');
+    await act(async () => void document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+    expect(dialog()).toBeNull();
+  });
+
+  it('moves to the pressed file, closes, and leaves the focus on the diff pane', async () => {
+    const diffPane = document.createElement('div');
+    diffPane.tabIndex = -1;
+    document.body.appendChild(diffPane);
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }), diffPane });
+    await open('Go');
+    act(() => rows()[2].focus());
+    await act(async () => rows()[2].click());
+    expect(dialog()).toBeNull();
+    expect(useAppStore.getState().selection.path).toBe('internal/server/server.go');
+    expect(document.activeElement).toBe(diffPane);
+    diffPane.remove();
+  });
+
+  it('closes with the language leaving the footer', async () => {
+    await mount(SESSION_INFO, { lsp: lspWith({ call_marks: QUEUE }), files: ['a.ts'] });
+    await open('Go');
+    await push({ ...LSP_STATUS, languages: { typescript: LSP_STATUS.languages.typescript } });
+    expect(dialog()).toBeNull();
+    expect(container.textContent).not.toContain('Go');
   });
 });
 
@@ -319,7 +527,7 @@ describe('in Japanese', () => {
   it('words the language servers and the worktree states', async () => {
     await mount(SESSION_INFO, { lsp: lspStatusWith('failed', 'exited with code 1') });
     expect(container.querySelector('[role="group"]')!.getAttribute('aria-label')).toBe('言語サーバー');
-    expect(container.querySelector('[role="img"][aria-label^="TypeScript"]')!.getAttribute('title')).toBe('TypeScript：失敗（exited with code 1）');
+    expect(container.querySelector('button[aria-label^="TypeScript"]')!.getAttribute('title')).toBe('TypeScript：失敗（exited with code 1）');
     await mount(SESSION_INFO, { lsp: { ...lspStatusWith('starting'), preparing: true } });
     expect(text()).toContain('ワークツリーを準備しています…');
     await mount({ ...SESSION_INFO, worktree_status: 'unassigned', worktree_path: '' });

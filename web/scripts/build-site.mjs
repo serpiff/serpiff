@@ -25,6 +25,8 @@ import { marked } from 'marked'
 // 同じ dmg を固定の名前 `serpiff_aarch64.dmg` でも付ける（design.md §17「リリース」。public のワークフロー `public/.github/workflows/release.yml`（書き出し後は `.github/workflows/release.yml`）と揃える）。
 export const DMG_FILE_NAME = 'serpiff_aarch64.dmg'
 export const DOWNLOAD_URL = `https://github.com/serpiff/serpiff/releases/latest/download/${DMG_FILE_NAME}`
+// Releases の最新のページ。Windows の手動のインストール（setup.exe は版を含む名前なので直リンクにせず、一覧から選んでもらう）。
+export const RELEASES_URL = 'https://github.com/serpiff/serpiff/releases/latest'
 
 // legal/*.md から作るページ（出力のパスは GitHub Pages が `/legal/eula` で返す形）
 export const LEGAL_PAGES = [
@@ -264,7 +266,7 @@ export function buildPages({ siteSrc, legalDir, starCount = null }) {
   const read = (name) => readFileSync(join(siteSrc, name), 'utf8')
   const layout = read('layout.html')
   // 差し込みを通すのは site/*.body.html だけ。Markdown から作った HTML は通さない。
-  const fillBody = (name) => fillTemplate(read(name), { download_url: DOWNLOAD_URL, icon_download: ICONS.download })
+  const fillBody = (name) => fillTemplate(read(name), { download_url: DOWNLOAD_URL, releases_url: RELEASES_URL, icon_download: ICONS.download })
   const pages = new Map()
 
   pages.set(

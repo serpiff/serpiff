@@ -1,57 +1,90 @@
-/* The file header's call-marks status (docs/design.md §72): a small ring, the colour of a not viewed dot. */
+/* The file header's call-marks status, right after the file name (docs/design.md §72). A long path
+ * gives way first. Where its words or number do not fit whole, they wrap to a second line that is cut
+ * off, leaving the icon: a row one line high that wraps. `width: 0` with `min-width` makes the icon all
+ * it asks of `.pathGroup`'s `min-content`; `flex-basis` still asks for everything on one line. The words
+ * stay in `title` / `aria-label`. */
 .status {
-  display: inline-flex;
-  flex-shrink: 0;
+  display: flex;
+  flex: 0 1 max-content;
+  flex-wrap: wrap;
+  align-content: flex-start;
   align-items: center;
-  width: 12px;
-  height: 12px;
-  margin-left: 6px;
-  color: var(--call-mark-unviewed);
+  column-gap: 5px;
+  width: 0;
+  min-width: 11px;
+  /* Not `normal`: a fallback font (Japanese) would make the words' line taller than the row and push
+   * them below the file name. `em`, not `lh`: an older WebKit has no `lh` and would show the second line. */
+  line-height: 1.4;
+  height: 1.4em;
+  overflow: hidden;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
+.status > * {
+  flex-shrink: 0;
+}
+
+.status[data-phase='running'] {
+  color: var(--text);
+}
+
+/* A whole line high, so the icon sits centred whether or not the words are beside it. */
 .status svg {
   display: block;
-  width: 100%;
-  height: 100%;
+  height: 1.4em;
 }
 
-.track,
-.arc,
-.slash {
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+.narrow,
+.status .dotted {
+  display: none;
+}
+
+.dotted circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 2.4 2.3;
+}
+
+/* Unavailable: a faint ring with a slash. */
+.faint {
+  color: var(--call-mark-unviewed);
+  opacity: 0.6;
+}
+
+.faint circle,
+.faint line {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
 }
 
-/* While loading, only the arc is solid; the rest of the ring is faint. */
-.spin .track {
-  opacity: 0.3;
-}
-
-.spin {
-  animation: call-marks-spin 1s linear infinite;
-}
-
-/* Unavailable: a faint ring with a slash. */
-.faint {
-  opacity: 0.6;
-}
-
-@keyframes call-marks-spin {
-  to {
-    transform: rotate(360deg);
+/* A narrow file header (the container is `FileHeader.module.css`'s `.headerRow`): the number in place
+ * of the words. */
+@container (max-width: 560px) {
+  .status .wide {
+    display: none;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
+  .narrow {
+    display: inline;
+  }
+
+  .status .dotted {
+    display: block;
   }
 }
 
 @media (forced-colors: active) {
-  .status {
+  .status,
+  .status[data-phase='running'],
+  .faint {
     color: CanvasText;
   }
 }

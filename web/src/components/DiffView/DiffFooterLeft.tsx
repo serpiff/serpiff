@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
-import { useLspScope, useLspStatus } from '../../api/queries';
+import { useLspScope, useLspStatusWithWork } from '../../api/queries';
 import type { LspLanguageStatus, SessionInfo } from '../../api/types';
 import { langDisplayName } from '../../lib/callsTree';
 import { lspStartingLabel, lspStartingText } from '../../lib/lspStartingText';
 import { footerLspLanguages } from '../../lib/footerLsp';
+import { lspProgressText } from '../../lib/lspProgressText';
 import { noWorktreeReasonText } from '../../lib/lspUnavailableText';
 import { branchLabel } from '../../lib/footerRef';
 import { newerPolledAt, syncedLabel } from '../../lib/syncedAt';
@@ -13,6 +14,8 @@ import { useT } from '../../i18n';
 import type { T } from '../../i18n';
 import { useAppStore } from '../../store';
 import { useCan } from '../../lib/useCan';
+import { LspFilesPopover } from './LspFilesPopover';
+import { WorkRing } from './WorkRing';
 import styles from './DiffFooterLeft.module.css';
 
 /** How often the relative time ("Synced 2m ago") is drawn again. */
@@ -93,9 +96,96 @@ function stateTitle(name: string, l: LspLanguageStatus, t: T): string {
   return l.reason ? t('diff.footer.lspStateReason', { name, state, reason: l.reason }) : t('diff.footer.lspState', { name, state });
 }
 
-/** Language servers (§38): a mark and the name per language, or one `Preparing worktree…` while a
- * commit's worktree is being checked out. Not buttons: the actions are in the `⚠ N` list. */
-function LspServers({ languages, preparing }: { languages: [string, LspLanguageStatus][]; preparing: boolean }) {
+/** What the server is doing, in words (§38 「作業の内容」): its progress while it starts (`starting`
+ * without one) or loads once `ready`, else the files of call marks it resolves and holds back. `null`
+ * when there is nothing to say. */
+function workText(l: LspLanguageStatus, t: T): string | null {
+  if (l.state !== 'starting' && l.state !== 'ready') return null;
+  if (l.progress) return lspProgressText(l.progress, t);
+  if (l.state === 'starting') return t('diff.footer.lspState.starting');
+  const resolving = l.call_marks?.running.length ?? 0;
+  const held = l.call_marks?.waiting.length ?? 0;
+  const running =
+    resolving === 0 ? null : resolving === 1 ? t('diff.footer.lspFiles.runningOne') : t('diff.footer.lspFiles.running', { n: resolving });
+  const waiting = held === 0 ? null : t('diff.footer.lspFiles.waitingCount', { n: held });
+  if (running !== null && waiting !== null) return t('diff.footer.lspFiles.both', { running, waiting });
+  return running ?? waiting;
+}
+
+/** One language's button: its mark, name and work, and the list of its files above it. */
+function LspServer({
+  sessionId,
+  id,
+  language,
+  diffPaneRef,
+}: {
+  sessionId: number;
+  id: string;
+  language: LspLanguageStatus;
+  diffPaneRef: RefObject<HTMLElement | null> | undefined;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const name = langDisplayName(id);
+  const work = workText(language, t);
+  // `starting` without a progress already says so in the state.
+  const says = work !== null && !(language.state === 'starting' && !language.progress);
+  const title = says ? t('diff.footer.lspWork', { name, state: t(`diff.footer.lspState.${language.state}`), work }) : stateTitle(name, language, t);
+  return (
+    <>
+      <button
+        type="button"
+        ref={anchorRef}
+        className={`${styles.lsp} ${styles.lspButton}`}
+        title={title}
+        aria-label={title}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {work !== null ? (
+          <WorkRing />
+        ) : (
+          <span
+            className={`${styles.dot} ${language.state === 'ready' ? styles.dotReady : language.state === 'failed' ? styles.dotFailed : styles.dotOff}`}
+            aria-hidden="true"
+          />
+        )}
+        {language.state === 'untrusted' && <LockIcon />}
+        {name}
+        {work !== null && <span className={styles.work}>{work}</span>}
+      </button>
+      {open && (
+        <LspFilesPopover
+          sessionId={sessionId}
+          id={id}
+          name={name}
+          language={language}
+          anchorRef={anchorRef}
+          diffPaneRef={diffPaneRef}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Language servers (§38): a button per language, or one `Preparing worktree…` while a commit's
+ * worktree is being checked out. The actions on a failed or untrusted one are in the `⚠ N` list. */
+function LspServers({
+  sessionId,
+  commit,
+  languages,
+  preparing,
+  diffPaneRef,
+}: {
+  sessionId: number;
+  commit: string | null;
+  languages: [string, LspLanguageStatus][];
+  preparing: boolean;
+  diffPaneRef: RefObject<HTMLElement | null> | undefined;
+}) {
   const t = useT();
   if (preparing) {
     return (
@@ -107,24 +197,10 @@ function LspServers({ languages, preparing }: { languages: [string, LspLanguageS
   }
   return (
     <span className={styles.lspList} role="group" aria-label={t('diff.footer.lspServers')}>
-      {languages.map(([id, l]) => {
-        const name = langDisplayName(id);
-        const title = stateTitle(name, l, t);
-        return (
-          <span key={id} className={styles.lsp} title={title} role="img" aria-label={title}>
-            {l.state === 'starting' ? (
-              <span className={styles.ring} aria-hidden="true" />
-            ) : (
-              <span
-                className={`${styles.dot} ${l.state === 'ready' ? styles.dotReady : l.state === 'failed' ? styles.dotFailed : styles.dotOff}`}
-                aria-hidden="true"
-              />
-            )}
-            {l.state === 'untrusted' && <LockIcon />}
-            {name}
-          </span>
-        );
-      })}
+      {languages.map(([id, l]) => (
+        // Keyed by session and commit too: an open list closes with a switch.
+        <LspServer key={`${sessionId}:${commit}:${id}`} sessionId={sessionId} id={id} language={l} diffPaneRef={diffPaneRef} />
+      ))}
     </span>
   );
 }
@@ -186,6 +262,7 @@ export function DiffFooterLeft({
   sha,
   filePaths,
   onOpenSetupLog,
+  diffPaneRef,
 }: {
   sessionId: number;
   info: SessionInfo;
@@ -193,13 +270,16 @@ export function DiffFooterLeft({
   filePaths: readonly string[];
   /** Opens the setup script's log dialog. */
   onOpenSetupLog?: () => void;
+  /** Where focus goes when an open list of files goes away with it. */
+  diffPaneRef?: RefObject<HTMLElement | null>;
 }) {
-  const lspStatus = useLspStatus(sessionId).data;
+  const lspStatus = useLspStatusWithWork(sessionId).data;
   const canLspStatus = useCan('lspStatus');
   const canWorktreePrepare = useCan('worktreePrepare');
   const canSetupLog = useCan('setupLog');
   // Only the Head scope waits for the setup script; a selected commit has a worktree of its own (§39).
-  const headScope = useLspScope().commit === null;
+  const { commit } = useLspScope();
+  const headScope = commit === null;
   // `preparing`: a commit's worktree (§28), or this session's own slot being assigned (§42: the
   // session says so even when the language servers are off, and `lsp/status` says so for the Head).
   const preparing = (lspStatus?.enabled === true && lspStatus.preparing === true) || (headScope && info.worktree_status === 'preparing');
@@ -209,13 +289,15 @@ export function DiffFooterLeft({
   const items: ReactNode[] = [<RefAndSha key="ref" info={info} sha={sha} />, <Synced key="synced" info={info} />];
   // From outside the setup script's log cannot be opened (§94); the worktree's recovery, the setup script's running and the language servers are drawn (§96).
   if (preparing) {
-    if (canLspStatus) items.push(<LspServers key="lsp" languages={languages} preparing />);
+    if (canLspStatus) items.push(<LspServers key="lsp" sessionId={sessionId} commit={commit} languages={languages} preparing diffPaneRef={diffPaneRef} />);
   } else if (unassigned) {
     if (canWorktreePrepare) items.push(<NoWorktree key="lsp" />);
   } else if (headScope && info.setup?.status === 'running') {
     // Without the log (over remote access, §94) the same words stand as plain text, not a button.
     items.push(<SetupRunning key="lsp" onOpenSetupLog={canSetupLog ? onOpenSetupLog : undefined} />);
-  } else if (languages.length > 0 && canLspStatus) items.push(<LspServers key="lsp" languages={languages} preparing={false} />);
+  } else if (languages.length > 0 && canLspStatus) {
+    items.push(<LspServers key="lsp" sessionId={sessionId} commit={commit} languages={languages} preparing={false} diffPaneRef={diffPaneRef} />);
+  }
   return (
     <>
       {items.flatMap((item, i) =>
