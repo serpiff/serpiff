@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DeclEntry } from '../api/types';
 
-import { cascadeFollowsTick, isPeekAlignTargetOffscreen, movedSince, peekAlignClearance, peekAlignRowIndex, peekLinkOrigin } from './peekAlign';
+import { cascadeFollowsTick, isPeekAlignTargetOffscreen, movedSince, peekAlignClearance, peekAlignHold, peekAlignRowIndex, peekLinkOrigin } from './peekAlign';
 import type { PeekChain } from './peekChain';
 import { STRIP_HEIGHT_PX } from './scrollAlign';
 
@@ -119,5 +119,37 @@ describe('isPeekAlignTargetOffscreen', () => {
   });
   it('is off screen when the row element is not in the DOM', () => {
     expect(isPeekAlignTargetOffscreen(null, pane, 40)).toBe(true);
+  });
+});
+
+describe('peekAlignHold', () => {
+  const pane = { top: 100, bottom: 700 };
+  const rect = (top: number) => ({ top, bottom: top + 20 });
+
+  it('keeps a line in view at its offset below the pane top, on an open and on a close', () => {
+    expect(peekAlignHold('open', rect(500), pane, 30)).toBe(400);
+    expect(peekAlignHold('close', rect(500), pane, 30)).toBe(400);
+  });
+
+  it('an open keeps a drawn line even off screen or under the header', () => {
+    expect(peekAlignHold('open', rect(-200), pane, 30)).toBe(-300);
+    expect(peekAlignHold('open', rect(900), pane, 30)).toBe(800);
+    expect(peekAlignHold('open', rect(110), pane, 30)).toBe(10);
+  });
+
+  it('a close keeps nothing for a line off screen or under the header', () => {
+    expect(peekAlignHold('close', rect(-200), pane, 30)).toBeNull();
+    expect(peekAlignHold('close', rect(900), pane, 30)).toBeNull();
+    expect(peekAlignHold('close', rect(110), pane, 30)).toBeNull();
+  });
+
+  it('an open keeps nothing once the whole section is above the pane', () => {
+    expect(peekAlignHold('open', rect(-200), pane, 30, { top: -900, bottom: 100 })).toBeNull();
+    expect(peekAlignHold('open', rect(-200), pane, 30, { top: -900, bottom: 101 })).toBe(-300);
+  });
+
+  it('keeps nothing for a line that is not drawn', () => {
+    expect(peekAlignHold('open', null, pane, 30)).toBeNull();
+    expect(peekAlignHold('close', null, pane, 30)).toBeNull();
   });
 });

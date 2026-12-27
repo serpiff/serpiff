@@ -3,7 +3,9 @@
 //! changed, for the dots the diff body shows after a call's name.
 //!
 //! The first request for a file starts the work in the background and
-//! answers `pending`; the web asks again. The work is: the identifiers of
+//! answers `pending`; the web asks again. Two files of one language server
+//! are resolved at a time, and the others wait their turn
+//! ([`crate::call_marks`]); a `pending` answer says which (`progress`). The work is: the identifiers of
 //! the calls on the head side's `Added` / `Modified` rows (`serpiff_lang`),
 //! the language server's `definition` at each, and `core::refs` turning
 //! each answer into a declaration. What is kept (see [`crate::call_marks`])
@@ -62,7 +64,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
@@ -76,7 +78,7 @@ use serpiff_core::store::{SessionId, SessionRecord};
 
 use super::lsp::{Scope, lsp_server_with, session_lsp_trusted, session_record};
 use crate::call_marks::{
-    Epoch, FileMarks, Lookup, MarksKey, PendingGuard, ResolvedMark, UnavailableReason,
+    CallProgress, Epoch, FileMarks, Lookup, MarksKey, PendingGuard, ResolvedMark, UnavailableReason,
 };
 use crate::error::{ApiError, AppPath, AppQuery};
 use crate::state::AppState;
@@ -118,15 +120,20 @@ pub(crate) struct CallMarksResponse {
     /// Only on `unavailable` (design.md §72 "ファイルヘッダの出せない印").
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<UnavailableReason>,
+    /// Only on `pending`, once how far the file is can be told (§72
+    /// "ファイル単位の順番待ち").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<CallProgress>,
 }
 
 impl CallMarksResponse {
-    fn empty(state: &'static str, head_sha: String) -> Json<Self> {
+    fn pending(head_sha: String, progress: Option<CallProgress>) -> Json<Self> {
         Json(CallMarksResponse {
-            state,
+            state: "pending",
             head_sha,
             marks: Vec::new(),
             reason: None,
+            progress,
         })
     }
 
@@ -136,6 +143,7 @@ impl CallMarksResponse {
             head_sha,
             marks,
             reason: None,
+            progress: None,
         })
     }
 
@@ -145,6 +153,7 @@ impl CallMarksResponse {
             head_sha,
             marks: Vec::new(),
             reason: Some(reason),
+            progress: None,
         })
     }
 }
@@ -264,7 +273,13 @@ pub(crate) async fn call_marks(
         }
         match gate_to_start(&state, &session, language) {
             Gate::Go => {}
-            Gate::Pending => return Ok(CallMarksResponse::empty("pending", head_sha)),
+            // Being assigned a worktree, or in its setup script.
+            Gate::Pending => {
+                return Ok(CallMarksResponse::pending(
+                    head_sha,
+                    Some(CallProgress::Preparing),
+                ));
+            }
             Gate::Unavailable(reason) => {
                 return Ok(CallMarksResponse::unavailable(head_sha, reason));
             }
@@ -276,7 +291,11 @@ pub(crate) async fn call_marks(
             let marks = join_current(&state, id, &key, &marks).await?;
             Ok(CallMarksResponse::ready(head_sha, marks))
         }
-        Lookup::Pending => Ok(CallMarksResponse::empty("pending", head_sha)),
+        Lookup::Pending => {
+            let progress =
+                language.and_then(|language| pending_progress(&state, id, language, &q.path));
+            Ok(CallMarksResponse::pending(head_sha, progress))
+        }
         Lookup::Unavailable(reason) => Ok(CallMarksResponse::unavailable(head_sha, reason)),
         Lookup::Started(epoch) => {
             // Takes the `Pending` entry back out on every way out but the
@@ -315,8 +334,9 @@ pub(crate) async fn call_marks(
             {
                 // The head or the base moved between the reads; the next
                 // request starts over on the new ones.
-                return Ok(CallMarksResponse::empty("pending", head_sha));
+                return Ok(CallMarksResponse::pending(head_sha, None));
             }
+            let path = q.path.clone();
             let job = Job {
                 state: state.clone(),
                 // As read after the diff: its worktree path is the one the
@@ -339,9 +359,29 @@ pub(crate) async fn call_marks(
                 }
                 drop(guard);
             });
-            Ok(CallMarksResponse::empty("pending", head_sha))
+            let progress = pending_progress(&state, id, language, &path);
+            Ok(CallMarksResponse::pending(head_sha, progress))
         }
     }
+}
+
+/// The `progress` of a `pending` file: `preparing` while its language server
+/// is not `Ready` (whatever its place in the queue), else its place; `None`
+/// before it is in the queue.
+fn pending_progress(
+    state: &AppState,
+    id: SessionId,
+    language: LspLanguage,
+    path: &str,
+) -> Option<CallProgress> {
+    if state.lsp.state(id, LspScope::Head, language) != LspState::Ready
+        || state.setup.is_running(id)
+    {
+        return Some(CallProgress::Preparing);
+    }
+    state
+        .call_marks
+        .queue_progress(id, language, path, Instant::now())
 }
 
 /// The cache key's merge-base and head, as shas.
@@ -813,8 +853,50 @@ impl Job {
             return Outcome::Done(FileMarks::Ready(Default::default()));
         };
         let scope = Scope::head(&self.session);
-        if !self.may_go_on() {
+        // Only a file with calls to ask takes a turn. `place` leaves the queue
+        // on every way out of here.
+        let Some(mut place) = self.state.call_marks.join_queue(
+            id,
+            self.epoch,
+            self.language,
+            &self.path,
+            sites.len(),
+            Instant::now(),
+        ) else {
             return Outcome::Stop;
+        };
+        let waited = !place.has_turn();
+        let turn = tokio::select! {
+            turn = place.turn() => turn,
+            () = self.state.shutdown.cancelled() => false,
+        };
+        if !turn || !self.may_go_on() {
+            return Outcome::Stop;
+        }
+        if waited {
+            // What may have changed while the file waited: the server may
+            // have become unusable (stop at once then), and the worktree's
+            // file may no longer be the head's.
+            if usable(&self.state, &self.session, self.language)
+                .await
+                .is_err()
+            {
+                return Outcome::Stop;
+            }
+            match self.head_bytes().await {
+                HeadBytes::Same(_) => {}
+                HeadBytes::Differs => {
+                    return Outcome::Done(FileMarks::Unavailable(
+                        UnavailableReason::WorktreeDiffers,
+                    ));
+                }
+                HeadBytes::Unreadable => return Outcome::GiveUp,
+            }
+            // The cache may have been dropped during those reads: a server
+            // got now could be one nobody stops.
+            if !self.may_go_on() {
+                return Outcome::Stop;
+            }
         }
         // One `get` for the file (the request came from the session, so it is
         // open); not one per call, which would move the LRU every time. It
@@ -842,7 +924,9 @@ impl Job {
         let mut answered: Vec<Answered> = Vec::with_capacity(sites.len());
         let mut tries = 0;
         let mut requery = Requery::default();
-        for site in sites {
+        let total = sites.len();
+        for (done, site) in sites.into_iter().enumerate() {
+            place.advance(done);
             let pos = position(&site);
             // Counted over the first ask and the re-ask together: the total
             // while the job is at this position (design.md §72).
@@ -892,6 +976,8 @@ impl Job {
             };
             answered.push((site, locations));
         }
+        // The `implementation` requests below are not counted.
+        place.advance(total);
         // The warning may have come up during the last request (the loop
         // checks before each one, so an earlier one has already stopped us).
         if !self.may_go_on() || self.server_warns(&server) {
@@ -2908,11 +2994,29 @@ mod tests {
             let Json(response) = if state == "ready" {
                 CallMarksResponse::ready("h".into(), Vec::new())
             } else {
-                CallMarksResponse::empty(state, "h".into())
+                CallMarksResponse::pending("h".into(), None)
             };
             let value = serde_json::to_value(&response).unwrap();
             assert!(value.get("reason").is_none());
+            assert!(value.get("progress").is_none());
             assert_eq!(value["state"], state);
+        }
+        for (progress, json) in [
+            (
+                CallProgress::Preparing,
+                serde_json::json!({"phase": "preparing"}),
+            ),
+            (
+                CallProgress::Waiting { position: 3 },
+                serde_json::json!({"phase": "waiting", "position": 3}),
+            ),
+            (
+                CallProgress::Running { done: 8, total: 23 },
+                serde_json::json!({"phase": "running", "done": 8, "total": 23}),
+            ),
+        ] {
+            let Json(response) = CallMarksResponse::pending("h".into(), Some(progress));
+            assert_eq!(serde_json::to_value(&response).unwrap()["progress"], json);
         }
     }
 }

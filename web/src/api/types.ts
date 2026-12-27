@@ -2448,6 +2448,29 @@ export interface LspLanguageStatus {
    * dedicated row (the key is absent otherwise): which one, so the web need
    * not match `reason`'s English text (docs/design.md §3, Issue #883). */
   code?: LspFailureCode;
+  /** The server's own work, from its `$/progress` (the key is absent without
+   * one): while `starting`, and also while `ready` for a language that is
+   * `ready` before it has loaded (docs/design.md §8 "言語サーバーの進捗",
+   * Issue #1691). */
+  progress?: LspLanguageProgress;
+  /** The files the call marks are resolving and holding back, in order (the
+   * key is absent when there are none, and on `commit=`; docs/design.md §72
+   * "ファイル単位の順番待ち"). */
+  call_marks?: LspCallMarksQueue;
+}
+
+export interface LspCallMarksQueue {
+  running: { path: string; done: number; total: number }[];
+  waiting: string[];
+}
+
+/** `LspLanguageStatus.progress`: the oldest work still running. `title` is the
+ * server's own English; `done` and `total` come together. */
+export interface LspLanguageProgress {
+  title: string;
+  done?: number;
+  total?: number;
+  percentage?: number;
 }
 
 /** `lsp/status`'s `code`: C++ without a `compile_commands.json`
@@ -2530,7 +2553,18 @@ export interface CallMarksResponse {
   marks: CallMark[];
   /** Only when `state` is `unavailable`. */
   reason?: CallMarksUnavailableReason;
+  /** Only when `state` is `pending`, once how far the file is can be told
+   * (docs/design.md §72 "ファイル単位の順番待ち"). */
+  progress?: CallMarksProgress;
 }
+
+/** `preparing`: the language server or the worktree is not ready. `waiting`:
+ * `position` is 1-based among the waiting files. `running`: `done` of `total`
+ * calls answered. */
+export type CallMarksProgress =
+  | { phase: 'preparing' }
+  | { phase: 'waiting'; position: number }
+  | { phase: 'running'; done: number; total: number };
 
 export interface LspStatusResponse {
   enabled: boolean;

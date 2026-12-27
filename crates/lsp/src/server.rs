@@ -91,10 +91,11 @@ use tokio::process::Child;
 
 use crate::convert::{self, parse_response};
 use crate::error::{Error, Result};
+use crate::progress::{WorkList, progress_token_key};
 use crate::transport::Client;
 use crate::types::{
-    CallTarget, ExitInfo, Hover, Launch, Location, LspConfig, LspState, LspWarning, LspWarningKind,
-    Position, Preparation, ProjectOpen, ReadinessRequest, ReadinessSignal,
+    CallTarget, ExitInfo, Hover, Launch, Location, LspConfig, LspProgress, LspState, LspWarning,
+    LspWarningKind, Position, Preparation, ProjectOpen, ReadinessRequest, ReadinessSignal,
 };
 use crate::widen::FileCache;
 
@@ -349,6 +350,10 @@ struct StateInner {
     /// spawn attempt's choice (Issue #715). Cleared by
     /// [`LspServer::begin_starting`].
     launch_warning: Option<LspWarning>,
+    /// The server's `$/progress` works still running in this spawn attempt
+    /// (Issue #1691, [`LspServer::progress`]). Cleared by
+    /// [`LspServer::begin_starting`].
+    works: WorkList,
 }
 
 /// One `[LanguageServerProjectSystem] Error while loading <csproj>: <reason>`
@@ -552,6 +557,7 @@ impl LspServer {
                 jdtls_import_event: None,
                 roslyn_load_failures: Vec::new(),
                 launch_warning: None,
+                works: WorkList::default(),
             })),
             session: Mutex::new(None),
             start_lock: tokio::sync::Mutex::new(()),
@@ -562,6 +568,26 @@ impl LspServer {
             preparing: Mutex::new(None),
             priority: crate::priority::Priority::new(),
         }
+    }
+
+    /// The oldest work the server reports as running (docs/design.md §8
+    /// "言語サーバーの進捗", Issue #1691), for a `status` API: while
+    /// `Starting`, and also while `Ready` for a server with no readiness
+    /// signal or request — it is `Ready` as soon as `initialize` answers, and
+    /// loads after that (gopls's `Setting up workspace`).
+    pub fn progress(&self) -> Option<LspProgress> {
+        let ready_at_initialize =
+            self.config.readiness_signal.is_none() && self.config.readiness_request.is_none();
+        // Reaps a failed or closed session first.
+        self.state();
+        // The state and the works under one lock: both of the same attempt.
+        let inner = self.state.lock().unwrap();
+        match inner.state {
+            LspState::Starting => {}
+            LspState::Ready if ready_at_initialize => {}
+            _ => return None,
+        }
+        inner.works.oldest()
     }
 
     /// Counts one hand-made request (hover, definition, calls, ...) while the
@@ -1926,6 +1952,7 @@ impl LspServer {
         inner.jdtls_import_event = None;
         inner.roslyn_load_failures.clear();
         inner.launch_warning = None;
+        inner.works.clear();
         inner.attempt = inner.attempt.wrapping_add(1);
         inner.attempt
     }
@@ -2752,15 +2779,6 @@ enum JdtlsTimer {
     SearchGuard(String),
 }
 
-/// A `$/progress` token (a string or an integer in LSP) as a string key.
-fn progress_token_key(token: &Value) -> Option<String> {
-    match token {
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
 /// Folds one jdtls notification into `state` — Issue #269 / #317,
 /// docs/design.md §8 "Java" → "準備中（`language/status`）" (the
 /// `ReadinessSignal::JdtlsLanguageStatus` counterpart of
@@ -3584,112 +3602,118 @@ async fn spawn_and_initialize(
     // `strip_prefix` comparisons later.
     let canonical_root = dunce::canonicalize(&config.root)
         .map_err(|e| Error::Unavailable(format!("root {:?} is not usable: {e}", config.root)))?;
-    // Only registered when this language actually speaks a readiness signal
-    // at all — see [`NotificationHandler`]'s doc, [`apply_server_status`],
-    // and [`apply_intellij_notification`]; gopls/tsc never send either
-    // notification, so there is nothing for a handler to ever be called
-    // with anyway.
-    let on_notification: Option<crate::transport::NotificationHandler> = {
+    // `$/progress` is kept for display (Issue #1691); a language with a
+    // readiness signal also gets its notifications folded into the state —
+    // see [`NotificationHandler`]'s doc, [`apply_server_status`], and
+    // [`apply_intellij_notification`].
+    let on_notification: crate::transport::NotificationHandler = {
         let root = canonical_root.clone();
         let state = Arc::clone(&state);
         let generation = Arc::clone(&generation);
-        match config.readiness_signal {
-            Some(signal) => Some(Arc::new(move |method: &str, params: &Value| {
-                // Issue #164 review "b1": a notification from a spawn attempt
-                // that's since been superseded (`restart()`/`stop()` bumped
-                // `generation` — possibly because THIS very session was already
-                // torn down, e.g. by `reap_failed_session`) must not touch
-                // `state` at all — it belongs to a session nobody considers
-                // current anymore, and could otherwise clobber whatever a brand
-                // new spawn attempt (reusing this same `LspServer`) has already
-                // set.
-                if !generation_is_current(&generation, expected_generation) {
-                    return;
+        let signal = config.readiness_signal;
+        let keep_progress = ReadinessSignal::reports_work_done_progress(signal);
+        Arc::new(move |method: &str, params: &Value| {
+            // Issue #164 review "b1": a notification from a spawn attempt
+            // that's since been superseded (`restart()`/`stop()` bumped
+            // `generation` — possibly because THIS very session was already
+            // torn down, e.g. by `reap_failed_session`) must not touch
+            // `state` at all — it belongs to a session nobody considers
+            // current anymore, and could otherwise clobber whatever a brand
+            // new spawn attempt (reusing this same `LspServer`) has already
+            // set.
+            if !generation_is_current(&generation, expected_generation) {
+                return;
+            }
+            if keep_progress && method == "$/progress" {
+                let mut inner = state.lock().unwrap();
+                // A silent respawn keeps the generation: the attempt
+                // tells the old process's works from the new one's.
+                if inner.attempt == attempt {
+                    inner.works.apply(params);
                 }
-                match signal {
-                    ReadinessSignal::RustServerStatus => {
-                        if method == "experimental/serverStatus" {
-                            if let Some(status) = parse_server_status(params) {
-                                apply_server_status(&state, status);
-                            } else {
-                                tracing::warn!(
-                                    ?params,
-                                    "lsp: unparseable experimental/serverStatus"
-                                );
-                            }
-                        }
-                    }
-                    ReadinessSignal::IntellijWorkspaceImport => {
-                        apply_intellij_notification(&state, method, params);
-                    }
-                    ReadinessSignal::JdtlsLanguageStatus => {
-                        match apply_jdtls_language_status(&state, method, params) {
-                            Some(JdtlsTimer::BeginGrace) => spawn_jdtls_search_grace(
-                                Arc::clone(&state),
-                                Arc::clone(&generation),
-                                expected_generation,
-                                attempt,
-                                JDTLS_SEARCH_BEGIN_GRACE,
-                            ),
-                            Some(JdtlsTimer::SearchGuard(token)) => spawn_jdtls_search_guard(
-                                Arc::clone(&state),
-                                Arc::clone(&generation),
-                                expected_generation,
-                                attempt,
-                                token,
-                                JDTLS_SEARCH_ESCAPE_HATCH,
-                            ),
-                            None => {}
-                        }
-                    }
-                    ReadinessSignal::ClangdBackgroundIndex => {
-                        if apply_clangd_notification(&state, method, params) {
-                            spawn_clangd_index_guard(
-                                Arc::clone(&state),
-                                Arc::clone(&generation),
-                                expected_generation,
-                                attempt,
-                                CLANGD_INDEX_ESCAPE_HATCH,
-                            );
-                        }
-                    }
-                    ReadinessSignal::RoslynProjectInitialization => {
-                        if method == "window/logMessage" {
-                            apply_roslyn_load_log(&state, &root, params);
-                            let message = params.get("message").and_then(Value::as_str);
-                            let timer = message.and_then(|message| {
-                                state
-                                    .lock()
-                                    .unwrap()
-                                    .roslyn_files
-                                    .apply_log(message, std::time::Instant::now())
-                            });
-                            if let Some(timer) = timer {
-                                spawn_roslyn_file_guard(
-                                    Arc::clone(&state),
-                                    Arc::clone(&generation),
-                                    expected_generation,
-                                    attempt,
-                                    timer,
-                                );
-                            }
-                        }
-                        if apply_roslyn_notification(&state, method, params) {
-                            spawn_roslyn_reload_guard(
-                                Arc::clone(&state),
-                                Arc::clone(&generation),
-                                expected_generation,
-                                attempt,
-                                ROSLYN_RELOAD_GUARD,
-                            );
+            }
+            let Some(signal) = signal else {
+                return;
+            };
+            match signal {
+                ReadinessSignal::RustServerStatus => {
+                    if method == "experimental/serverStatus" {
+                        if let Some(status) = parse_server_status(params) {
+                            apply_server_status(&state, status);
+                        } else {
+                            tracing::warn!(?params, "lsp: unparseable experimental/serverStatus");
                         }
                     }
                 }
-            })),
-            None => None,
-        }
+                ReadinessSignal::IntellijWorkspaceImport => {
+                    apply_intellij_notification(&state, method, params);
+                }
+                ReadinessSignal::JdtlsLanguageStatus => {
+                    match apply_jdtls_language_status(&state, method, params) {
+                        Some(JdtlsTimer::BeginGrace) => spawn_jdtls_search_grace(
+                            Arc::clone(&state),
+                            Arc::clone(&generation),
+                            expected_generation,
+                            attempt,
+                            JDTLS_SEARCH_BEGIN_GRACE,
+                        ),
+                        Some(JdtlsTimer::SearchGuard(token)) => spawn_jdtls_search_guard(
+                            Arc::clone(&state),
+                            Arc::clone(&generation),
+                            expected_generation,
+                            attempt,
+                            token,
+                            JDTLS_SEARCH_ESCAPE_HATCH,
+                        ),
+                        None => {}
+                    }
+                }
+                ReadinessSignal::ClangdBackgroundIndex => {
+                    if apply_clangd_notification(&state, method, params) {
+                        spawn_clangd_index_guard(
+                            Arc::clone(&state),
+                            Arc::clone(&generation),
+                            expected_generation,
+                            attempt,
+                            CLANGD_INDEX_ESCAPE_HATCH,
+                        );
+                    }
+                }
+                ReadinessSignal::RoslynProjectInitialization => {
+                    if method == "window/logMessage" {
+                        apply_roslyn_load_log(&state, &root, params);
+                        let message = params.get("message").and_then(Value::as_str);
+                        let timer = message.and_then(|message| {
+                            state
+                                .lock()
+                                .unwrap()
+                                .roslyn_files
+                                .apply_log(message, std::time::Instant::now())
+                        });
+                        if let Some(timer) = timer {
+                            spawn_roslyn_file_guard(
+                                Arc::clone(&state),
+                                Arc::clone(&generation),
+                                expected_generation,
+                                attempt,
+                                timer,
+                            );
+                        }
+                    }
+                    if apply_roslyn_notification(&state, method, params) {
+                        spawn_roslyn_reload_guard(
+                            Arc::clone(&state),
+                            Arc::clone(&generation),
+                            expected_generation,
+                            attempt,
+                            ROSLYN_RELOAD_GUARD,
+                        );
+                    }
+                }
+            }
+        })
     };
-    let client = Client::spawn_with_notify(stdout, stdin, on_notification);
+    let client = Client::spawn_with_notify(stdout, stdin, Some(on_notification));
 
     let root_uri = convert::path_to_file_uri(&canonical_root)
         .map_err(|e| Error::Unavailable(format!("root {:?} is not usable: {e}", config.root)))?;
@@ -3701,9 +3725,9 @@ async fn spawn_and_initialize(
             "callHierarchy": {"dynamicRegistration": false},
         },
     });
-    // Beyond the above, only what a readiness signal needs: rust-analyzer's
-    // `experimental.serverStatusNotification`, and `window.workDoneProgress`
-    // for clangd and jdtls (below). No `workspace.configuration`
+    // Beyond the above: rust-analyzer's `experimental.serverStatusNotification`
+    // for its readiness signal, and `window.workDoneProgress` (below). No
+    // `workspace.configuration`
     // (docs/design.md §8): advertising it would make rust-analyzer prefer
     // asking for settings that way over `initializationOptions`, which is
     // the simpler, request-free path. `transport` answers any server-initiated
@@ -3713,13 +3737,10 @@ async fn spawn_and_initialize(
     if config.readiness_signal == Some(ReadinessSignal::RustServerStatus) {
         capabilities["experimental"] = json!({"serverStatusNotification": true});
     }
-    // clangd reports its background index only to a client that can show
-    // progress (docs/design.md §8 "C++": no `$/progress` without it); jdtls
-    // likewise for its `Searching...` (§8 "Java", Issue #317).
-    if matches!(
-        config.readiness_signal,
-        Some(ReadinessSignal::ClangdBackgroundIndex | ReadinessSignal::JdtlsLanguageStatus)
-    ) {
+    // Servers report progress only to a client that can show it (docs/design.md
+    // §8 "言語サーバーの進捗"). clangd's background index (§8 "C++") and
+    // jdtls's `Searching...` (§8 "Java") are readiness signals on top.
+    if ReadinessSignal::reports_work_done_progress(config.readiness_signal) {
         capabilities["window"] = json!({"workDoneProgress": true});
     }
     let mut init_params = json!({
@@ -5887,12 +5908,14 @@ while True:
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn only_clangd_and_jdtls_advertise_work_done_progress() {
-        for signal in [
-            None,
-            Some(ReadinessSignal::RustServerStatus),
-            Some(ReadinessSignal::IntellijWorkspaceImport),
-            Some(ReadinessSignal::RoslynProjectInitialization),
+    async fn all_but_kotlin_and_roslyn_advertise_work_done_progress() {
+        for (signal, advertised) in [
+            (None, true),
+            (Some(ReadinessSignal::RustServerStatus), true),
+            (Some(ReadinessSignal::JdtlsLanguageStatus), true),
+            (Some(ReadinessSignal::ClangdBackgroundIndex), true),
+            (Some(ReadinessSignal::IntellijWorkspaceImport), false),
+            (Some(ReadinessSignal::RoslynProjectInitialization), false),
         ] {
             let dir = tempfile::TempDir::new().expect("tempdir");
             let log_path = dir.path().join("messages.log");
@@ -5902,13 +5925,229 @@ while True:
             let server = LspServer::new(config);
             server.ensure_started().await.expect("ensure_started");
             let messages = read_logged_messages(&log_path);
-            assert!(
-                messages[0]["params"]["capabilities"]
-                    .get("window")
-                    .is_none(),
+            let expected = advertised.then(|| json!({"workDoneProgress": true}));
+            assert_eq!(
+                messages[0]["params"]["capabilities"].get("window"),
+                expected.as_ref(),
                 "{signal:?}"
             );
             server.stop().await;
+        }
+    }
+
+    /// A fake server the test drives. Before answering `initialize` it begins
+    /// the work `Setting up workspace`. `test/send` writes the notifications in
+    /// `params.send` and then answers, so they are handled by the time the
+    /// request returns; `test/exit` ends the process.
+    #[cfg(unix)]
+    fn progress_fake_config(dir: &std::path::Path) -> LspConfig {
+        let script = r#"#!/usr/bin/env python3
+import sys, json
+
+def read_message():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if line in (b"\r\n", b"\n", b""):
+            break
+        if b":" in line:
+            k, v = line.split(b":", 1)
+            headers[k.strip().lower()] = v.strip()
+    if b"content-length" not in headers:
+        return None
+    return sys.stdin.buffer.read(int(headers[b"content-length"]))
+
+def write_message(msg):
+    body = json.dumps(msg).encode()
+    sys.stdout.buffer.write(("Content-Length: %d\r\n\r\n" % len(body)).encode() + body)
+    sys.stdout.buffer.flush()
+
+while True:
+    body = read_message()
+    if body is None:
+        break
+    msg = json.loads(body)
+    method = msg.get("method")
+    if method == "initialize":
+        write_message({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "setup", "value": {"kind": "begin", "title": "Setting up workspace", "message": "Loading packages..."}}})
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})
+    elif method == "test/send":
+        for params in msg["params"]["send"]:
+            write_message({"jsonrpc": "2.0", "method": "$/progress", "params": params})
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+    elif method == "test/exit":
+        break
+    elif method == "shutdown":
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+    elif method == "exit":
+        break
+"#;
+        let path = dir.join("fake-progress.py");
+        std::fs::write(&path, script).expect("write fake progress script");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LspConfig::new(dir.to_path_buf());
+        config.command = path.to_string_lossy().into_owned();
+        config.initialize_timeout = Duration::from_secs(5);
+        config
+    }
+
+    #[cfg(unix)]
+    async fn send_progress(server: &LspServer, send: Value) {
+        let session = server.session.lock().unwrap().clone().expect("a session");
+        session
+            .client
+            .request("test/send", json!({"send": send}))
+            .await
+            .expect("test/send");
+    }
+
+    fn begin_progress(token: &str, title: &str) -> Value {
+        json!({"token": token, "value": {"kind": "begin", "title": title}})
+    }
+
+    fn end_progress(token: &str) -> Value {
+        json!({"token": token, "value": {"kind": "end"}})
+    }
+
+    fn title_of(progress: Option<LspProgress>) -> Option<String> {
+        progress.map(|p| p.title)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_without_a_readiness_signal_reports_its_progress_while_ready() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let server = LspServer::new(progress_fake_config(dir.path()));
+        assert_eq!(server.progress(), None);
+        server.ensure_started().await.expect("ensure_started");
+        assert_eq!(server.state(), LspState::Ready);
+        // Begun before `initialize` was answered.
+        assert_eq!(
+            title_of(server.progress()).as_deref(),
+            Some("Setting up workspace")
+        );
+        send_progress(
+            &server,
+            json!([
+                begin_progress("index", "Indexing"),
+                {"token": "setup", "value": {"kind": "report", "message": "1/4: /abs/a", "percentage": 25}},
+            ]),
+        )
+        .await;
+        assert_eq!(
+            server.progress(),
+            Some(LspProgress {
+                title: "Setting up workspace".to_string(),
+                done: Some(1),
+                total: Some(4),
+                percentage: Some(25),
+            })
+        );
+        send_progress(&server, json!([end_progress("setup")])).await;
+        assert_eq!(title_of(server.progress()).as_deref(), Some("Indexing"));
+        send_progress(&server, json!([end_progress("index")])).await;
+        assert_eq!(server.progress(), None);
+        server.stop().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn progress_from_an_overtaken_process_is_ignored_and_none_is_left_behind() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let server = LspServer::new(progress_fake_config(dir.path()));
+        server.ensure_started().await.expect("ensure_started");
+        // A newer attempt (a silent respawn keeps the generation) starts empty
+        // and takes nothing from the old process.
+        server.begin_starting();
+        assert_eq!(server.progress(), None);
+        send_progress(&server, json!([begin_progress("a", "old attempt")])).await;
+        assert_eq!(server.progress(), None);
+        server.stop().await;
+
+        server.ensure_started().await.expect("ensure_started");
+        // A newer generation alone: the old process's notifications are dropped.
+        server.generation.fetch_add(1, Ordering::SeqCst);
+        send_progress(&server, json!([end_progress("setup")])).await;
+        assert_eq!(
+            title_of(server.progress()).as_deref(),
+            Some("Setting up workspace")
+        );
+        server.restart().await;
+        assert_eq!(server.progress(), None);
+
+        // A process that dies takes its works with it, and the next one has
+        // only its own.
+        server.ensure_started().await.expect("ensure_started");
+        send_progress(
+            &server,
+            json!([
+                end_progress("setup"),
+                begin_progress("a", "of the dead one")
+            ]),
+        )
+        .await;
+        let session = server.session.lock().unwrap().clone().expect("a session");
+        let _ = session.client.request("test/exit", json!({})).await;
+        wait_for_state(&server, LspState::Off).await;
+        assert_eq!(server.progress(), None);
+        server.ensure_started().await.expect("ensure_started");
+        assert_eq!(
+            title_of(server.progress()).as_deref(),
+            Some("Setting up workspace")
+        );
+        server.stop().await;
+        assert_eq!(server.progress(), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn kotlin_and_roslyn_progress_is_not_kept() {
+        for signal in [
+            ReadinessSignal::IntellijWorkspaceImport,
+            ReadinessSignal::RoslynProjectInitialization,
+        ] {
+            let dir = tempfile::TempDir::new().expect("tempdir");
+            let mut config = progress_fake_config(dir.path());
+            config.readiness_signal = Some(signal);
+            let server = LspServer::new(config);
+            server.ensure_started().await.expect("ensure_started");
+            send_progress(&server, json!([begin_progress("a", "Restore")])).await;
+            assert_eq!(server.state.lock().unwrap().works.oldest(), None);
+            assert_eq!(server.progress(), None, "{signal:?}");
+            server.stop().await;
+        }
+    }
+
+    #[test]
+    fn progress_is_visible_by_state_and_by_how_the_server_gets_ready() {
+        let plain = LspConfig::new(std::env::temp_dir());
+        let mut signal = plain.clone();
+        signal.readiness_signal = Some(ReadinessSignal::RustServerStatus);
+        let mut request = plain.clone();
+        request.readiness_request = Some(ReadinessRequest {
+            method: "workspace/synchronize".to_string(),
+            params: json!({"index": true}),
+            timeout: Duration::from_secs(1),
+        });
+        for (config, while_ready) in [(plain, true), (signal, false), (request, false)] {
+            let server = LspServer::new(config);
+            server.begin_starting();
+            server
+                .state
+                .lock()
+                .unwrap()
+                .works
+                .apply(&begin_progress("a", "Indexing"));
+            assert!(server.progress().is_some());
+            server.set_state(LspState::Ready, None);
+            assert_eq!(server.progress().is_some(), while_ready);
+            server.set_state(LspState::Off, None);
+            assert_eq!(server.progress(), None);
+            server.set_state(LspState::Failed, Some("broken".to_string()));
+            assert_eq!(server.progress(), None);
+            server.begin_starting();
+            assert_eq!(server.progress(), None, "a new attempt starts empty");
         }
     }
 
@@ -8881,6 +9120,7 @@ while True:
             jdtls_import_event: None,
             roslyn_load_failures: Vec::new(),
             launch_warning: None,
+            works: WorkList::default(),
         };
         assert!(readiness_response_applies(3, &inner));
         assert!(!readiness_response_applies(2, &inner));
@@ -8921,6 +9161,7 @@ while True:
             jdtls_import_event: None,
             roslyn_load_failures: Vec::new(),
             launch_warning: None,
+            works: WorkList::default(),
         };
         assert!(ready_escape_hatch_applies(1, &inner));
     }
@@ -8947,6 +9188,7 @@ while True:
             jdtls_import_event: None,
             roslyn_load_failures: Vec::new(),
             launch_warning: None,
+            works: WorkList::default(),
         };
         assert!(!ready_escape_hatch_applies(1, &inner));
     }
@@ -8968,6 +9210,7 @@ while True:
             jdtls_import_event: None,
             roslyn_load_failures: Vec::new(),
             launch_warning: None,
+            works: WorkList::default(),
         };
         assert!(!ready_escape_hatch_applies(1, &inner));
     }
@@ -8990,6 +9233,7 @@ while True:
                 jdtls_import_event: None,
                 roslyn_load_failures: Vec::new(),
                 launch_warning: None,
+                works: WorkList::default(),
             };
             assert!(!ready_escape_hatch_applies(1, &inner));
         }
@@ -9057,6 +9301,7 @@ while True:
             jdtls_import_event: None,
             roslyn_load_failures: Vec::new(),
             launch_warning: None,
+            works: WorkList::default(),
         })
     }
 

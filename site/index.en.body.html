@@ -95,7 +95,7 @@
   <h2>System requirements</h2>
   <h3>Required</h3>
   <ul>
-    <li>A Mac with Apple silicon (macOS 27.0 or later).</li>
+    <li>One of the following:<ul><li>A Mac with Apple silicon (macOS 27.0 or later)</li><li>A PC with Windows 11 on x64</li></ul></li>
     <li><code>git</code> and <code>gh</code> are installed and on your PATH.</li>
   </ul>
   <h3>Recommended</h3>
@@ -109,9 +109,11 @@
   <h2>Install</h2>
   <div class="tabs" role="radiogroup" aria-label="Install method">
     <input type="radio" name="install" id="tab-oneliner" checked>
-    <label for="tab-oneliner">CLI</label>
+    <label for="tab-oneliner">macOS (CLI)</label>
     <input type="radio" name="install" id="tab-manual">
-    <label for="tab-manual">Manual</label>
+    <label for="tab-manual">macOS (Manual)</label>
+    <input type="radio" name="install" id="tab-windows">
+    <label for="tab-windows">Windows</label>
 
     <div class="tab-panel" id="panel-oneliner">
       <p>Run the following command in a terminal.</p>
@@ -127,6 +129,16 @@
         <li>Open System Settings → Privacy &amp; Security and click Open Anyway next to the message saying “serpiff” was blocked to protect your Mac. This button appears for only about an hour after you try to open the app. If you don't see it, try opening the app again.</li>
         <li>In the confirmation dialog, click Open Anyway again and enter your administrator password.</li>
       </ol>
+    </div>
+
+    <div class="tab-panel" id="panel-windows">
+      <p>Run the following command in PowerShell.</p>
+      <pre><code>gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex</code></pre>
+      <p>To install it manually, download <code>serpiff_&lt;version&gt;_x64-setup.exe</code> from Releases and run it. Administrator rights are not needed.</p>
+      <p><a class="button" href="{{releases_url}}">{{icon_download}}Open Releases</a></p>
+      <p>The installer is not code-signed, so if you downloaded it manually, SmartScreen may show a warning. If it does, click More info, then Run anyway.</p>
+      <p>The <code>serp</code> command works in terminals you open after installing.</p>
+      <p>Staying in the background after the window is closed, opening at login, a second window, keeping the computer awake, and the Orca plugin are not available on Windows.</p>
     </div>
   </div>
 </section>

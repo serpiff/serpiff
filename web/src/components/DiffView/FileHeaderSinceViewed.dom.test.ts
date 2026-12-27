@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 //
-// The `from viewed` / `from base` pill after `!` for a file without declaration units (Issue #1510, docs/design.md
+// The `from viewed` / `from base` pill after the thread count for a file without declaration units (Issue #1510, docs/design.md
 // §6 「宣言単位を持たないファイルの前回 Viewed 時点との差分」): shown only while the file is unfolded and the
 // since-viewed diff is confirmed; a press flips the store's `from base` entry for path + "".
 
@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 
-async function renderHeader(e: FileEntry, { active = true, expanded = true } = {}) {
+async function renderHeader(e: FileEntry, { active = true, expanded = true, threadCount = 0 } = {}) {
   const props = {
     entry: e,
     expanded,
@@ -102,7 +102,7 @@ async function renderHeader(e: FileEntry, { active = true, expanded = true } = {
     hasStories: false,
     storiesOn: false,
     onToggleStories: () => undefined,
-    threadCount: 0,
+    threadCount,
     pendingCount: 0,
     annotations: [],
     hideComments: false,
@@ -129,11 +129,12 @@ const FILE = entry('cfg/app.yaml', { changed_since_viewed: true, since_viewed: t
 describe('FileHeader since-viewed pill for a file without declaration units (#1510)', () => {
   beforeEach(() => useAppStore.setState({ sinceViewedVsBase: new Set() }));
 
-  it('shows `from viewed` right after the `!`', async () => {
-    await renderHeader(FILE);
+  it('shows `from viewed` right of the thread count, outside the boxes that hide', async () => {
+    await renderHeader(FILE, { threadCount: 2 });
     expect(pill()?.textContent).toBe('from viewed');
-    const badge = container.querySelector('[class*="changedBadge"]')!;
-    expect(badge.compareDocumentPosition(pill()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const count = container.querySelector('[class*="commentCount"]')!;
+    expect(count.compareDocumentPosition(pill()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pill()!.closest('[class*="fold"]')).toBeNull();
   });
 
   it('is absent when the since-viewed diff is not confirmed, and while the file is folded', async () => {

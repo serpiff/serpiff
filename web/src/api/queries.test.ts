@@ -1845,6 +1845,78 @@ describe('setFileStateMutationOptions rolls diff caches back only when untouched
   });
 });
 
+describe('setFileStateMutationOptions drops a files read from between the two PUTs (#1689)', () => {
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const entry = (viewed: boolean, collapsed: boolean) => fileEntry({ path: 'a.go', viewed, collapsed, decls: null });
+
+  // A declaration toggle to `viewed`, with a `files` read started during the
+  // first PUT and still running when the second one is sent.
+  async function toggleAcrossRead(id: number, viewed: boolean) {
+    const qc = new QueryClient();
+    qc.setQueryData(keys.files(id), [entry(!viewed, !viewed)]);
+    const reads: ((files: FileEntry[]) => void)[] = [];
+    const watcher = new QueryObserver(qc, {
+      queryKey: keys.files(id),
+      queryFn: () => new Promise<FileEntry[]>((r) => reads.push(r)),
+      staleTime: Infinity,
+    });
+    const unsubscribe = watcher.subscribe(() => {});
+    let replyFirst!: (v: unknown) => void;
+    let replySecond!: (v: unknown) => void;
+    let failSecond!: (e: unknown) => void;
+    vi.mocked(apiPut)
+      .mockImplementationOnce(() => new Promise((r) => (replyFirst = r)) as never)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r, rej) => {
+            replySecond = r;
+            failSecond = rej;
+          }) as never,
+      );
+    const observer = new MutationObserver(qc, setFileStateMutationOptions(qc, id));
+    const done = observer.mutate({ path: 'a.go', patch: { decl: 'func:Foo', viewed } });
+    await flush(); // `onMutate`'s own cancel is over, the first PUT is in flight
+    void qc.refetchQueries({ queryKey: keys.files(id) });
+    replyFirst(response({ viewed, collapsed: !viewed }));
+    await flush(); // the second PUT is in flight
+    expect(vi.mocked(apiPut)).toHaveBeenCalledTimes(2);
+    reads[0]([entry(viewed, !viewed)]);
+    await flush();
+    const cached = () => qc.getQueryData<FileEntry[]>(keys.files(id))?.[0];
+    return { done, reads, cached, replySecond, failSecond, unsubscribe };
+  }
+
+  beforeEach(() => {
+    vi.mocked(apiPut).mockReset();
+  });
+
+  it.each([
+    { id: 16891, viewed: true, name: 'keeps the file folded when marking Viewed' },
+    { id: 16892, viewed: false, name: 'keeps the file open when removing Viewed' },
+  ])('$name', async ({ id, viewed }) => {
+    const { done, cached, replySecond, unsubscribe } = await toggleAcrossRead(id, viewed);
+    expect(cached()).toMatchObject({ viewed, collapsed: viewed });
+    replySecond(response({ viewed, collapsed: viewed }));
+    await done;
+    expect(cached()).toMatchObject({ viewed, collapsed: viewed });
+    unsubscribe();
+  });
+
+  it('still reads files again when the second PUT fails', async () => {
+    const { done, reads, cached, failSecond, unsubscribe } = await toggleAcrossRead(16893, true);
+    failSecond(new ApiError(500, 'boom'));
+    await done;
+    await flush();
+    expect(reads).toHaveLength(2);
+    reads[1]([entry(true, false)]);
+    await flush();
+    expect(cached()).toMatchObject({ viewed: true, collapsed: false });
+    unsubscribe();
+  });
+});
+
 describe('forced file diff (#52)', () => {
   it('has keys of its own, under the same prefix as the normal ones', () => {
     expect(keys.fileDiffForce(1, 'a.go')).toEqual(['session', 1, 'diff', 'a.go', 'force']);

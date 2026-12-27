@@ -632,6 +632,8 @@ pub(crate) async fn relocate(
         // Same order as `teardown_session`: whatever has the directory open
         // goes first.
         state.setup.stop_session(session_id).await;
+        // Before the servers stop (docs/design.md §72).
+        state.call_marks.clear(session_id);
         state.lsp.stop(session_id).await;
         state.suggestions.slots.cancel_session(session_id);
         state.questions.cancel_session(session_id);

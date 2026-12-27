@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use serpiff_lsp::{LspConfig, LspServer};
-pub use serpiff_lsp::{LspState, LspWarning, LspWarningKind};
+pub use serpiff_lsp::{LspProgress, LspState, LspWarning, LspWarningKind};
 
 use crate::config::LspServerConfig;
 use crate::error::{Error, Result};
@@ -2068,8 +2068,7 @@ impl LspManager {
     ///   index, so nothing is written into the worktree; removed with the
     ///   session ([`LspManager::stop`]).
     /// - `didOpen` (`languageId: "cpp"`) before every first request into a
-    ///   file, and the background index's `$/progress` as the readiness signal
-    ///   (the client advertises `window.workDoneProgress` for it).
+    ///   file, and the background index's `$/progress` as the readiness signal.
     /// - A declaration's Calls come from its definition
     ///   ([`LspConfig::outgoing_via_definition`]).
     fn apply_cpp_launch_settings(
@@ -2603,6 +2602,22 @@ impl LspManager {
             .unwrap()
             .get(&(id, scope))
             .and_then(|entry| entry.server.warning())
+    }
+
+    /// `id`'s [`LspServer::progress`] for `language` (the server's own work,
+    /// docs/design.md §8 "言語サーバーの進捗"), if it has an entry.
+    pub fn progress(
+        &self,
+        id: SessionId,
+        scope: LspScope,
+        language: LspLanguage,
+    ) -> Option<LspProgress> {
+        self.language_state(language)
+            .servers
+            .lock()
+            .unwrap()
+            .get(&(id, scope))
+            .and_then(|entry| entry.server.progress())
     }
 }
 

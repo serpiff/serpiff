@@ -122,9 +122,13 @@ h3 { font-size: 1.1rem; margin: 1.6em 0 0.4em; line-height: 1.4; }
 .tab-panel pre code { background: none; padding: 0; white-space: pre; }
 .tab-panel code { background: var(--bg); }
 .tabs > input[type="radio"] ~ .tab-panel { display: none; }
-#tab-oneliner:checked ~ #panel-oneliner, #tab-manual:checked ~ #panel-manual { display: block; }
+#tab-oneliner:checked ~ #panel-oneliner, #tab-manual:checked ~ #panel-manual, #tab-windows:checked ~ #panel-windows { display: block; }
 @media (max-width: 640px) {
   .tabs > label { padding: 0.5em 0.7em; font-size: 0.95rem; }
+}
+/* The three install tabs fit on one line down to a 360px wide screen (at 401-417px the 640px rule alone wraps the third). */
+@media (max-width: 440px) {
+  .tabs > label { padding: 0.5em 0.45em; margin-right: 2px; font-size: 0.85rem; }
 }
 
 /* 機能紹介のカルーセル（design.md §17）。

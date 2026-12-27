@@ -1,5 +1,6 @@
-// Pure rules for "align the row behind a peek close under the sticky header when it is off screen"
-// (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」, Issue #1366, #1481). `SplitDiff.tsx` records one
+// Pure rules for where the line behind a peek open / close ends up: it keeps its place on screen, or, when a
+// close finds it off screen, goes under the sticky header (docs/design.md §10
+// 「閉じたら、画面外の行をヘッダの直下に合わせる」, Issue #1366, #1481, #1686). `SplitDiff.tsx` records one
 // {@link PeekAlignTarget} where it calls `setPeeks` and consumes it on the next `peeks` commit;
 // everything that can be decided without the DOM lives here so it has a test.
 
@@ -9,7 +10,7 @@ import { anchorRow, unitAtRow } from './decls';
 import type { PeekChain } from './peekChain';
 import { STRIP_HEIGHT_PX } from './scrollAlign';
 
-/** The line to put under the header. `row` is the chain's origin row (the key of `peeks`). */
+/** The line to keep in place or put under the header. `row` is the chain's origin row (the key of `peeks`). */
 export type PeekAlignTarget =
   | { kind: 'row'; row: number; side: PeekAlignSide }
   | { kind: 'peekLine'; row: number; depth: number; localIndex: number; side: PeekAlignSide };
@@ -93,6 +94,22 @@ export interface VerticalRect {
 export function isPeekAlignTargetOffscreen(row: VerticalRect | null, pane: VerticalRect, clearance: number): boolean {
   if (!row) return true;
   return row.top < pane.top + clearance - 1 || row.bottom > pane.bottom + 1;
+}
+
+/**
+ * The offset below the pane's top to keep a line at across a `peeks` change, measured just before it
+ * (#1686), or `null` when there is nothing to keep. An open keeps any drawn line. A close keeps only a
+ * line in view: judged afterwards, a shifted card window can have pushed a visible line off screen, and it
+ * would jump to the header.
+ *
+ * `section` is the whole diff the line is in. An open keeps nothing once that is entirely above the pane
+ * (the reader moved to a later file while the definition answer was pending): the watch would suspend
+ * `scrollCompensation`, which is what cancels the card's height there.
+ */
+export function peekAlignHold(mode: 'open' | 'close', row: VerticalRect | null, pane: VerticalRect, clearance: number, section?: VerticalRect): number | null {
+  if (!row || (mode === 'close' && isPeekAlignTargetOffscreen(row, pane, clearance))) return null;
+  if (mode === 'open' && section && section.bottom <= pane.top) return null;
+  return row.top - pane.top;
 }
 
 /** How long after the reader toggled a card header's Viewed checkbox a cascade close still counts as

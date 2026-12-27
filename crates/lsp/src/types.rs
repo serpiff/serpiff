@@ -649,8 +649,7 @@ pub enum ReadinessSignal {
     /// docs/design.md §8 "Java" → "準備中（`language/status`）") plus its
     /// `$/progress` titled `Searching...`: `ServiceReady` alone is not enough,
     /// the entry is `Ready` once no `Searching...` is running (a 2-second wait
-    /// after `ServiceReady` sees whether one starts; Issue #317). The client
-    /// advertises `window.workDoneProgress` for it.
+    /// after `ServiceReady` sees whether one starts; Issue #317).
     JdtlsLanguageStatus,
     /// Roslyn's `workspace/projectInitializationComplete`, plus the restore
     /// that may follow it (Issue #335, docs/design.md §8 "C#" → "準備中").
@@ -658,8 +657,23 @@ pub enum ReadinessSignal {
     /// clangd's `$/progress` for the `backgroundIndexProgress` token (created
     /// with `window/workDoneProgress/create`): the `end` is "the initial
     /// background index is done" (Issue #334, docs/design.md §8 "C++" →
-    /// "準備中"). The client advertises `window.workDoneProgress` for it.
+    /// "準備中").
     ClangdBackgroundIndex,
+}
+
+impl ReadinessSignal {
+    /// Whether the client advertises `window.workDoneProgress` to a server
+    /// with this readiness signal (`None` too), and follows its `$/progress`
+    /// for display (docs/design.md §8 "言語サーバーの進捗", Issue #1691). Not
+    /// to kotlin-lsp (its progress was never measured) nor to Roslyn (whose
+    /// readiness reads the restore's `$/progress`, which advertising could
+    /// change).
+    pub(crate) fn reports_work_done_progress(signal: Option<Self>) -> bool {
+        !matches!(
+            signal,
+            Some(Self::IntellijWorkspaceImport | Self::RoslynProjectInitialization)
+        )
+    }
 }
 
 /// [`LspConfig::readiness_request`]: one JSON-RPC request (method + params)
@@ -798,6 +812,21 @@ pub struct LspWarning {
     pub reason: Option<String>,
     /// jdtls `eventType: 300`'s `highestJavaVersion` (`None` for Roslyn).
     pub java_version: Option<String>,
+}
+
+/// One work the language server is running, from its `$/progress` (docs/design.md
+/// §8 "言語サーバーの進捗", Issue #1691): the `progress` of `lsp/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LspProgress {
+    /// The `begin`'s `title`, as the server wrote it.
+    pub title: String,
+    /// The `n` and `m` of a `message` starting with `n/m`; both or neither.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percentage: Option<u32>,
 }
 
 /// The lifecycle state of one [`crate::LspServer`]'s gopls process, for a
