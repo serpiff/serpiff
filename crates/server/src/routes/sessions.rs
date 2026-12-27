@@ -784,6 +784,9 @@ pub(crate) async fn stop_session_processes(state: &AppState, id: SessionId) {
     // commit-scope servers: it sits under `<root>/<repo name>/`, which
     // deleting the repository removes only while empty.
     state.commit_worktrees.remove(&state.lsp, id).await;
+    // Dropped before the servers stop (docs/design.md §72): a call marks job
+    // waiting its turn would otherwise get one and start a server again.
+    state.call_marks.clear(id);
     state.lsp.stop(id).await;
     // docs/design.md §24 "呼び方": a Suggestions run in flight dies with its
     // session (the `claude` process is killed; its rows go with the session).

@@ -55,6 +55,7 @@ mod position;
 mod priority;
 pub mod process;
 pub mod process_tree;
+mod progress;
 mod resolve;
 mod server;
 mod tool;
@@ -83,8 +84,8 @@ pub use tool::{
 };
 pub use types::{
     CallTarget, DEFAULT_READY_ESCAPE_HATCH, ExitClassifier, ExitInfo, FallbackDirFuture,
-    FallbackDirResolver, Hover, Launch, LaunchResolver, Location, LspConfig, LspState, LspWarning,
-    LspWarningKind, Position, PrelaunchCheck, Preparation, ProjectOpen, ProjectOpenPlan,
-    ProjectOpenResolver, Range, ReadinessRequest, ReadinessSignal, RequestPathFilter, SymbolKind,
-    WorkspaceFoldersResolver,
+    FallbackDirResolver, Hover, Launch, LaunchResolver, Location, LspConfig, LspProgress, LspState,
+    LspWarning, LspWarningKind, Position, PrelaunchCheck, Preparation, ProjectOpen,
+    ProjectOpenPlan, ProjectOpenResolver, Range, ReadinessRequest, ReadinessSignal,
+    RequestPathFilter, SymbolKind, WorkspaceFoldersResolver,
 };

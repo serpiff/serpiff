@@ -156,9 +156,9 @@ enum WriteCmd {
 type WriteTx = mpsc::UnboundedSender<WriteCmd>;
 
 /// A callback invoked, synchronously, for every notification (a message
-/// with `method` and no `id`) the server sends — [`crate::server`]'s only
-/// use today is `experimental/serverStatus` (docs/design.md §8 "準備中"),
-/// but this stays generic (method name + raw params) rather than special-
+/// with `method` and no `id`) the server sends. [`crate::server`] uses it for
+/// the servers' readiness notifications (docs/design.md §8 "準備中") and for
+/// `$/progress` (§8 "言語サーバーの進捗"), so this stays generic (method name + raw params) rather than special-
 /// cased to that one method, matching [`dispatch`]'s own existing
 /// `tracing::debug!` of every notification regardless of method.
 pub(crate) type NotificationHandler = Arc<dyn Fn(&str, &Value) + Send + Sync>;

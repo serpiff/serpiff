@@ -10,7 +10,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { keys } from '../../api/queries';
+import { invalidateCallMarks, keys } from '../../api/queries';
 import type { CallMarksResponse, FileDiff, FileEntry } from '../../api/types';
 import { DIFF_ROWS, EMPTY_SEARCH, EMPTY_SEARCH_NAV } from '../../../.storybook/fixtures';
 import { useAppStore } from '../../store';
@@ -64,6 +64,7 @@ async function report(isIntersecting: boolean, pick: (l: Live) => boolean) {
 }
 const isWakeMargin = (l: Live) => l.margin === '400px 0px';
 const comesNear = () => report(true, isWakeMargin); // within 400px
+const farAway = () => report(false, (l) => !isWakeMargin(l)); // beyond the sleep margin (§58)
 
 const path = 'src/a.ts';
 const entry: FileEntry = {
@@ -216,6 +217,41 @@ describe('call marks of a diff file', () => {
     expect(callMarkCalls()).toBe(1);
   });
 
+  it('stops asking while the file is dormant, and asks again when it is back (Issue #1691)', async () => {
+    apiGet.mockImplementation(async (url) => {
+      if (url.includes('/diff/')) return diff;
+      if (url.includes('/call-marks')) return { state: 'pending', head_sha: 'h', marks: [] };
+      throw new Error(`unexpected ${url}`);
+    });
+    const sleep = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    await mount();
+    await settle();
+    await farAway();
+    const asked = callMarkCalls();
+    await sleep(1800);
+    expect(callMarkCalls()).toBe(asked);
+    await comesNear();
+    await sleep(1800);
+    expect(callMarkCalls()).toBe(asked + 1);
+  });
+
+  it('keeps the dots through a sleep and reads an answer dropped meanwhile on the way back', async () => {
+    await mount();
+    await settle();
+    await farAway();
+    await act(async () => void (await invalidateCallMarks(qc, 1)));
+    await settle();
+    expect(callMarkCalls()).toBe(1);
+    expect(qc.getQueryData(keys.callMarks(1, path))).toEqual(marks);
+    await comesNear();
+    await settle();
+    expect(callMarkCalls()).toBe(2);
+    expect(dots('[data-copy-side="right"]')).toBe(2);
+  });
+
   it('Split: dots on the right side of the added and modified rows only', async () => {
     await mount();
     await settle();
@@ -318,6 +354,34 @@ describe('the header mark of a file\'s call marks (Issue #1367)', () => {
     await sleep(2000);
     expect(callMarkCalls()).toBeGreaterThan(1);
     expect(headerMark()?.getAttribute('data-call-marks-status')).toBe('loading');
+  });
+
+  it('shows how far a pending file is', async () => {
+    answer({ state: 'pending', progress: { phase: 'running', done: 1, total: 4 } });
+    await mount();
+    await sleep(600);
+    expect(headerMark()?.getAttribute('data-phase')).toBe('running');
+    expect(headerMark()?.textContent).toBe('1/4');
+  });
+
+  it('names the language of the file from lsp/status while it waits for the server', async () => {
+    qc.setQueryData(keys.lspStatus(1), {
+      enabled: true,
+      languages: { typescript: { enabled: true, state: 'starting', reason: null, extensions: ['ts'] } },
+    });
+    answer({ state: 'pending', progress: { phase: 'preparing' } });
+    await mount();
+    await sleep(600);
+    expect(headerMark()?.getAttribute('title')).toBe('Waiting for TypeScript');
+  });
+
+  it('does not use the progress of another head than the diff\'s', async () => {
+    answer({ state: 'pending', head_sha: 'old', progress: { phase: 'running', done: 1, total: 4 } });
+    await mount();
+    await sleep(600);
+    expect(headerMark()?.getAttribute('data-call-marks-status')).toBe('loading');
+    expect(headerMark()?.getAttribute('data-phase')).toBeNull();
+    expect(headerMark()?.textContent).toBe('');
   });
 
   it('treats an answer of another head than the diff as loading', async () => {

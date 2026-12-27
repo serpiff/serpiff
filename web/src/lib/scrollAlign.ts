@@ -156,6 +156,8 @@ export interface RectSource {
  * this directly, so a target change partway through an in-flight
  * correction cancels it rather than fighting the next one.
  *
+ * `onStop` runs once when the watch ends, whichever of the three ways it does.
+ *
  * Also counts itself in {@link isAligning} for exactly as long as it's
  * active (from this call until `stopWatching` actually runs) — see that
  * function's own doc for why `DiffView.tsx`'s independent scroll
@@ -188,6 +190,7 @@ export function alignUnderHeader(
   scrollElRef: RefObject<HTMLDivElement | null>,
   getEl: () => RectSource | null,
   headerHeight: number | ((el: RectSource) => number),
+  onStop?: () => void,
 ): () => void {
   let cancelled = false;
   let frame: number | null = null;
@@ -214,6 +217,7 @@ export function alignUnderHeader(
     if (counted) {
       counted = false;
       activeAlignWatches--;
+      onStop?.();
     }
   };
 

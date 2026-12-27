@@ -4,6 +4,24 @@ User-facing changes to serpiff, listed by version. The format follows [Keep a Ch
 
 English | [日本語](https://github.com/serpiff/serpiff/blob/main/CHANGELOG-ja.md)
 
+## [0.7.2] - 2026-12-27
+
+### Added
+
+- The footer now shows what a language server is doing next to the language's name, such as building dependencies or indexing (C# and Kotlin still only say "starting"). Press the name to open a list of the files whose call marks are being worked out or are waiting, and choose one to go to it
+- When a file's call marks are not there yet, the file header now says why, to the right of the file name: waiting for the language server to get ready, waiting its turn (with its place in the queue), or in progress (such as "8/23")
+
+### Changed
+
+- Call marks are now worked out two files at a time for each language server, instead of a little of every file at once. Files away from the screen are left for later
+- When a file header runs out of room, it now hides items that are only for reading, such as badges and counts, and keeps the buttons and the Viewed checkbox
+
+### Fixed
+
+- In a narrow file header, the `generated` badge could overlap the counts, and the Viewed checkbox could end up past the right edge where it could not be pressed
+- Opening or closing a peek stacked four or more levels deep could move the row you acted on off the screen. The code of the previous declaration could also show for a moment right after opening
+- When marking or unmarking a declaration as Viewed also changed the file's Viewed state, a folded file could open for a moment (or, when unmarking, an open one could fold)
+
 ## [0.7.1] - 2026-12-21
 
 ### Added

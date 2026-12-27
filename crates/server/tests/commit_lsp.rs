@@ -445,6 +445,107 @@ async fn the_first_lsp_request_is_503_preparing_the_worktree() {
     }
 }
 
+/// `lsp/status` carries the language server's own work, at the head and for a
+/// commit, without the paths its `message` holds (docs/design.md §8
+/// "言語サーバーの進捗").
+#[cfg(unix)]
+#[tokio::test]
+async fn status_carries_the_servers_progress_without_its_message() {
+    use std::os::unix::fs::PermissionsExt;
+    if !std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        eprintln!("skipping: python3 not runnable");
+        return;
+    }
+    // A gopls that begins a work before answering `initialize` and never ends it.
+    let script = r#"#!/usr/bin/env python3
+import sys, json
+
+def read_message():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if line in (b"\r\n", b"\n", b""):
+            break
+        if b":" in line:
+            k, v = line.split(b":", 1)
+            headers[k.strip().lower()] = v.strip()
+    if b"content-length" not in headers:
+        return None
+    return sys.stdin.buffer.read(int(headers[b"content-length"]))
+
+def write_message(msg):
+    body = json.dumps(msg).encode()
+    sys.stdout.buffer.write(("Content-Length: %d\r\n\r\n" % len(body)).encode() + body)
+    sys.stdout.buffer.flush()
+
+while True:
+    body = read_message()
+    if body is None:
+        break
+    msg = json.loads(body)
+    method = msg.get("method")
+    if method == "initialize":
+        write_message({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": 1, "value": {"kind": "begin", "title": "Roots Scanned", "message": "2/5: /secret/path/lib.go", "percentage": 40}}})
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})
+    elif method == "exit":
+        break
+    elif "id" in msg:
+        write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+"#;
+    let scripts = TempDir::new().expect("scripts tempdir");
+    let path = scripts.path().join("fake-gopls.py");
+    std::fs::write(&path, script).expect("write fake gopls");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut lsp = LspConfigToml::default();
+    lsp.servers.go.command = path.to_string_lossy().into_owned();
+    lsp.servers.go.args = Vec::new();
+    let (dir, c1, c2) = setup_repo();
+    let ctx = build_ctx_with_lsp(dir, lsp);
+    let id = session(&ctx).await;
+
+    for commit in [String::new(), format!("commit={c1}")] {
+        let status_uri = format!("/api/sessions/{id}/lsp/status?{commit}");
+        let (_, before) = send(&ctx.router, "GET", &status_uri, None).await;
+        assert_eq!(before["languages"]["go"]["state"], "off", "{before:?}");
+        assert!(before["languages"]["go"].get("progress").is_none());
+
+        // A hover starts the server (and prepares the commit worktree).
+        let hover =
+            format!("/api/sessions/{id}/lsp/hover?path=main.go&line=4&character=5&{commit}");
+        let started = Instant::now();
+        loop {
+            let (status, body) = send(&ctx.router, "GET", &hover, None).await;
+            if status == StatusCode::OK {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "{body:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let (_, after) = send(&ctx.router, "GET", &status_uri, None).await;
+        assert_eq!(
+            after["languages"]["go"]["progress"],
+            json!({"title": "Roots Scanned", "done": 2, "total": 5, "percentage": 40}),
+            "{after:?}"
+        );
+        assert!(!after.to_string().contains("/secret/path"), "{after:?}");
+        assert!(after["languages"]["rust"].get("progress").is_none());
+    }
+
+    // The commit scope's server is still the one of `c1`: it says nothing
+    // about another commit.
+    let status_uri = format!("/api/sessions/{id}/lsp/status?commit={c2}");
+    let (_, other) = send(&ctx.router, "GET", &status_uri, None).await;
+    assert_eq!(other["languages"]["go"]["state"], "off", "{other:?}");
+    assert!(
+        other["languages"]["go"].get("progress").is_none(),
+        "{other:?}"
+    );
+}
+
 fn gopls_and_go_available() -> bool {
     for cmd in ["gopls", "go"] {
         match std::process::Command::new(cmd).arg("version").output() {

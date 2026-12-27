@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 
 use serpiff_core::commit_worktree::{Acquired, CommitWorktreeGuard, WaitError};
 use serpiff_core::lsp::{
-    CharRange, LspLanguage, LspScope, LspState, LspWarning, WorktreeTexts, char_range_from_text,
-    failure_code,
+    CharRange, LspLanguage, LspProgress, LspScope, LspState, LspWarning, WorktreeTexts,
+    char_range_from_text, failure_code,
 };
 use serpiff_core::markdown::Rendered;
 use serpiff_core::refs::{CallRef, DeclRef, RefScope, Resolver, SourceFile};
@@ -32,6 +32,7 @@ use serpiff_core::session::CheckedCommit;
 use serpiff_core::store::{SessionId, SessionKind, SessionRecord, WorktreeMode};
 
 use super::hover_doc::hover_doc;
+use crate::call_marks::QueueStatus;
 use crate::error::{ApiError, AppPath, AppQuery};
 use crate::state::{AppState, TrustCacheEntry};
 use crate::{blocking, blocking_core};
@@ -140,6 +141,15 @@ pub(crate) struct LanguageStatus {
     /// Omitted otherwise; `reason` stays the human-readable English text.
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<&'static str>,
+    /// The server's own work (docs/design.md §8 "言語サーバーの進捗", Issue
+    /// #1691); [`serpiff_core::lsp::LspManager::progress`] says when there is
+    /// one. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<LspProgress>,
+    /// The files the call marks are resolving or holding back (docs/design.md
+    /// §72 "ファイル単位の順番待ち"). Head only; omitted when there are none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call_marks: Option<QueueStatus>,
 }
 
 /// `code` of [`LanguageStatus`]: [`failure_code`] of the reason, but only while
@@ -380,6 +390,14 @@ pub(crate) async fn status(
                 (lsp_state_str(LspState::Off), None, None, None)
             }
         };
+        // Only for a state read from a server of this scope above.
+        let progress = matches!(state_str, "starting" | "ready")
+            .then(|| state.lsp.progress(id, scope, language))
+            .flatten();
+        let call_marks = commit
+            .is_none()
+            .then(|| state.call_marks.queue_status(id, language, Instant::now()))
+            .flatten();
         languages.insert(
             language.id(),
             LanguageStatus {
@@ -389,6 +407,8 @@ pub(crate) async fn status(
                 extensions: language.extensions(),
                 warning,
                 code,
+                progress,
+                call_marks,
             },
         );
     }
@@ -3758,6 +3778,8 @@ mod tests {
             extensions: &["java"],
             warning,
             code: None,
+            progress: None,
+            call_marks: None,
         })
         .expect("serialize")
     }
@@ -3770,6 +3792,8 @@ mod tests {
             extensions: &["cpp"],
             warning: None,
             code: failed_code(&state, Some(reason)),
+            progress: None,
+            call_marks: None,
         })
         .expect("serialize")
     }

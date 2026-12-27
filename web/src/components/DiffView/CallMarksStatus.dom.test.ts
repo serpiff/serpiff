@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 //
 // docs/design.md §72 「ファイルヘッダの読み込み中の印」「出せない印」: the loading mark waits 0.5s, the unavailable
-// mark's title says why (nothing for `disabled` / `no_language`), and FileHeader draws it after the counts.
+// mark's title says why (nothing for `disabled` / `no_language`), the phases of a pending answer
+// (Issue #1691), and FileHeader draws it after the file name.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
@@ -9,7 +10,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CallMarksUnavailableReason, FileEntry } from '../../api/types';
+import type { CallMarksProgress, CallMarksUnavailableReason, FileEntry } from '../../api/types';
 import { DiffSourceContext } from '../../lib/diffSource';
 import { useAppStore } from '../../store';
 import { SearchProvider } from '../Search/SearchContext';
@@ -63,6 +64,16 @@ describe('CallMarksStatus', () => {
     expect(status()).not.toBeNull();
   });
 
+  it('waits 0.5s again for a second wait after one that was shown', () => {
+    show({ kind: 'loading' });
+    act(() => vi.advanceTimersByTime(600));
+    show(undefined);
+    show({ kind: 'loading' });
+    expect(status()).toBeNull();
+    act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS));
+    expect(status()).not.toBeNull();
+  });
+
   it('goes away when the answer comes', () => {
     show({ kind: 'loading' });
     act(() => vi.advanceTimersByTime(600));
@@ -76,6 +87,55 @@ describe('CallMarksStatus', () => {
     act(() => vi.advanceTimersByTime(600));
     show({ kind: 'loading' });
     expect(status()).not.toBeNull();
+  });
+
+  const loading = (progress?: CallMarksProgress): CallMarksHeaderState => ({ kind: 'loading', progress });
+  const showWith = (state: CallMarksHeaderState, language?: string) =>
+    act(() => root.render(createElement(CallMarksStatus, { state, language })));
+
+  it('says what the file waits for, its place in line, or how far it is', () => {
+    showWith(loading({ phase: 'preparing' }), 'Go');
+    act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS));
+    expect(status()?.getAttribute('data-phase')).toBe('preparing');
+    expect(status()?.getAttribute('title')).toBe('Waiting for Go');
+    expect(status()?.getAttribute('aria-label')).toBe('Waiting for Go');
+    expect(status()?.textContent).toBe('Waiting for Go');
+    showWith(loading({ phase: 'waiting', position: 3 }), 'Go');
+    expect(status()?.getAttribute('title')).toBe('Waiting, #3');
+    // The words, and the number alone for a narrow header (the stylesheet shows one of them).
+    expect([...status()!.querySelectorAll('span')].map((e) => e.textContent)).toEqual(['Waiting, #3', '3']);
+    showWith(loading({ phase: 'running', done: 8, total: 23 }), 'Go');
+    expect(status()?.getAttribute('title')).toBe('Loading call marks (8/23)');
+    expect(status()?.textContent).toBe('8/23');
+  });
+
+  it('draws the ring alone without a progress, or without the language to name', () => {
+    for (const [state, language] of [[loading(), 'Go'], [loading({ phase: 'preparing' }), undefined]] as const) {
+      showWith(state, language);
+      act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS));
+      expect(status()?.textContent).toBe('');
+      expect(status()?.getAttribute('title')).toBe('Loading call marks');
+      expect(status()?.querySelectorAll('svg')).toHaveLength(1);
+    }
+  });
+
+  it('does not wait again when the phase changes', () => {
+    showWith(loading());
+    act(() => vi.advanceTimersByTime(300));
+    showWith(loading({ phase: 'waiting', position: 2 }));
+    act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS - 300));
+    expect(status()?.getAttribute('data-phase')).toBe('waiting');
+    showWith(loading({ phase: 'running', done: 0, total: 4 }));
+    expect(status()?.getAttribute('data-phase')).toBe('running');
+  });
+
+  it('words the phases in Japanese', () => {
+    useAppStore.setState({ language: 'ja' });
+    showWith(loading({ phase: 'preparing' }), 'Go');
+    act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS));
+    expect(status()?.textContent).toBe('Goの準備待ち');
+    showWith(loading({ phase: 'waiting', position: 3 }), 'Go');
+    expect(status()?.getAttribute('title')).toBe('待ち 3番目');
   });
 
   it('says why the marks are unavailable, at once', () => {
@@ -126,9 +186,9 @@ describe('FileHeader', () => {
     auto_viewed: false,
     too_large: false,
   };
-  const header = (callMarks: CallMarksHeaderState | undefined) => {
+  const header = (callMarks: CallMarksHeaderState | undefined, over: Partial<FileEntry> = {}) => {
     const props = {
-      entry,
+      entry: { ...entry, ...over },
       expanded: true,
       flash: false,
       current: false,
@@ -159,6 +219,7 @@ describe('FileHeader', () => {
       hideComments: false,
       matchCount: 0,
       callMarks,
+      callMarksLanguage: 'TypeScript',
     };
     useAppStore.setState({ selectedSessionId: 1 });
     const qc = new QueryClient();
@@ -177,13 +238,18 @@ describe('FileHeader', () => {
     );
   };
 
-  it('draws the status right after the counts, inside them', () => {
+  it('draws the status right after the file name, and after the generated badge', () => {
     header({ kind: 'unavailable', reason: 'failed' });
-    const el = status()!;
-    expect(el).not.toBeNull();
-    expect(el.parentElement?.textContent).toContain('+5');
-    expect(el.parentElement?.textContent).toContain('-3');
-    expect(el.previousElementSibling?.textContent).toBe('-3');
+    expect(status()!.previousElementSibling?.textContent).toBe('a.ts');
+    header({ kind: 'unavailable', reason: 'failed' }, { generated: true });
+    expect(status()!.previousElementSibling?.textContent).toBe('generated');
+    expect(status()!.parentElement?.textContent).toBe('a.tsgenerated');
+  });
+
+  it('hands the language name to the status', () => {
+    header({ kind: 'loading', progress: { phase: 'preparing' } });
+    act(() => vi.advanceTimersByTime(CALL_MARKS_LOADING_DELAY_MS));
+    expect(status()?.getAttribute('title')).toBe('Waiting for TypeScript');
   });
   it('draws nothing without a state', () => {
     header(undefined);

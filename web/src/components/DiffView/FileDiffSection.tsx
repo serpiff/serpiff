@@ -4,7 +4,7 @@ import type { CSSProperties, RefObject } from 'react';
 
 import { callMarksByLine as callMarksByLineOf, reuseCallMarks } from '../../lib/callMarks';
 import { findCommentEl } from '../../lib/commentDom';
-import { keys, useCallMarks, useCallMarksActive, useFileDiff, useRenderedDiff, useSetFileState, useSinceViewedDiff, useThreads } from '../../api/queries';
+import { keys, useCallMarks, useCallMarksActive, useFileDiff, useLspLanguageId, useRenderedDiff, useSetFileState, useSinceViewedDiff, useThreads } from '../../api/queries';
 import type { CheckAnnotation, DeclEntry, DiffRow, FileEntry, FileThread, LineThread } from '../../api/types';
 import { commentableRows, draftPositionLabel, filePositionLabel, fileThreadsOf, isPublishedOutdated, isRowFoldedOrHidden, isRowGoneForReleasedDraft, activeSinceViewedKeys, lineRowIndex, lineThreadsOf, pendingOf, placeThreads } from '../../lib/comments';
 import { draftDiffHiddenHint, draftLineFoldedHint, draftLineGoneHint, draftLostHint } from '../../lib/draftHints';
@@ -41,6 +41,7 @@ import { CommentEditor } from './CommentEditor';
 import commentStyles from './Comment.module.css';
 import { FileHeader } from './FileHeader';
 import type { CallMarksHeaderState } from './CallMarksStatus';
+import { langDisplayName } from '../../lib/langDisplayName';
 import { ESTIMATED_HEIGHT_ATTR } from '../../lib/estimatedHeight';
 import styles from './FileDiffSection.module.css';
 import { ImageDiff } from './ImageDiff';
@@ -837,6 +838,7 @@ export const FileDiffSection = memo(function FileDiffSection({
   const [sticky, setSticky] = useState<{ key: string; toggleFold: (entry: DeclEntry) => void } | null>(null);
   // What the body's call-marks read says, for the header's loading / unavailable mark (docs/design.md §72).
   const [callMarksHeader, setCallMarksHeader] = useState<CallMarksHeaderState | undefined>(undefined);
+  const callMarksLanguage = useLspLanguageId(sessionId, entry.path);
   const [prevExpanded, setPrevExpanded] = useState(expanded);
   if (expanded !== prevExpanded) {
     setPrevExpanded(expanded);
@@ -1127,6 +1129,7 @@ export const FileDiffSection = memo(function FileDiffSection({
       <FileHeader
         entry={headerEntry}
         callMarks={callMarksHeader}
+        callMarksLanguage={callMarksLanguage === null ? undefined : langDisplayName(callMarksLanguage)}
         onSelectFile={() => focusUnit(entry.path, null)}
         expanded={expanded}
         flash={flash}
@@ -1970,10 +1973,11 @@ function FileDiffBodyContent({
   const hasSinceViewedCandidate = isSinceViewedCandidate(entry, force);
   const sinceViewedQuery = useSinceViewedDiff(sessionId, path, hasSinceViewedCandidate && (nearViewport || isSelected));
   // Issue #1266 (docs/design.md §72): the dots after the calls on the changed lines, asked for the same
-  // files as the diff itself. Never in a commit / Develop Changes (`useCallMarks` is off for `readOnly`),
-  // and not for a forced (too large) diff or a Markdown rendered view. The peek cards of an in-diff file read the same query
+  // files as the diff itself, but not while the body is dormant (§58): the server resolves the files
+  // not asked for in 5s last, so a file scrolled past has to stop asking. Never in a commit / Develop
+  // Changes (`useCallMarks` is off for `readOnly`), and not for a forced (too large) diff or a Markdown rendered view. The peek cards of an in-diff file read the same query
   // themselves (`PeekPanel`, docs/design.md §10 「カードの中の呼び出しの印」).
-  const callMarksWanted = !force && (nearViewport || isSelected);
+  const callMarksWanted = !force && ((nearViewport && awake) || isSelected);
   const callMarksQuery = useCallMarks(sessionId, path, callMarksWanted);
   // What the header says (docs/design.md §72): only for a file a request is made for, and one with a head-side
   // line that can carry a mark: only an `Added` / `Modified` row does. `added` also counts the `Whitespace` rows
@@ -1986,7 +1990,9 @@ function FileDiffBodyContent({
     // A failed read (a passing 500) shows nothing while it is asked again.
     if (callMarksQuery.isError) return undefined;
     // No answer yet, `pending`, or an answer of another head than the diff's (it is read again): loading.
-    if (!data || data.state === 'pending' || (callMarksHead != null && data.head_sha !== callMarksHead)) return { kind: 'loading' };
+    // Another head's `progress` says nothing about this one.
+    if (!data || (callMarksHead != null && data.head_sha !== callMarksHead)) return { kind: 'loading' };
+    if (data.state === 'pending') return { kind: 'loading', progress: data.progress };
     if (data.state === 'unavailable' && data.reason) return { kind: 'unavailable', reason: data.reason };
     return undefined;
   }, [callMarksAsked, callMarksQuery.data, callMarksQuery.isError, callMarksHead]);

@@ -1,5 +1,6 @@
-/* The footer's left (docs/design.md §38). Only the branch names shrink (with an ellipsis); the SHA,
- * Synced and the language servers keep their width. */
+/* The footer's left (docs/design.md §38). Only the branch names shrink with the room (with an
+ * ellipsis); the SHA, Synced and the language servers keep their width (a server's work is cut at a
+ * fixed one). */
 .ref {
   display: inline-flex;
   align-items: baseline;
@@ -67,7 +68,8 @@
   background: var(--border);
 }
 
-/* `Running setup script…` (docs/design.md §39): a button that looks like the plain text next to it. */
+/* A language, and `Running setup script…` (docs/design.md §39): buttons that look like the plain
+ * text next to them. */
 .lspButton {
   padding: 0 4px;
   margin: 0 -4px;
@@ -95,6 +97,15 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+/* What a language server is doing (§38), cut when the server's own title is long: the whole text is
+ * in the button's `title`. */
+.work {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
 }
 
 .dot {

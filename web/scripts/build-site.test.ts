@@ -231,6 +231,23 @@ describe('install section', () => {
     expect(html).toContain('gh release download -R serpiff/serpiff -p install.sh -O - | sh');
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/i);
   });
+
+  it('has a Windows tab that the CSS shows, with the PowerShell one-liner, in both languages', () => {
+    const oneLiner = 'gh release download -R serpiff/serpiff -p install.ps1 -O - | Out-String | iex';
+    for (const rel of ['index.html', 'en/index.html']) {
+      const html = fs.readFileSync(path.join(siteDir, rel), 'utf8');
+      expect(html, rel).toContain('<input type="radio" name="install" id="tab-windows">');
+      // From the panel's start to the next panel or the end of the tabs, so a nested <div> does not cut it short.
+      const start = html.indexOf('<div class="tab-panel" id="panel-windows">');
+      expect(start, `${rel} panel-windows`).toBeGreaterThan(-1);
+      const panel = html.slice(start, html.indexOf('</section>', start));
+      expect(panel, rel).toContain(oneLiner);
+      expect(panel, rel).toContain(`href="${site.RELEASES_URL}"`);
+      expect(html, rel).toContain(`href="${site.DOWNLOAD_URL}"`);
+    }
+    const css = fs.readFileSync(path.join(siteDir, 'style.css'), 'utf8');
+    expect(css).toContain('#tab-windows:checked ~ #panel-windows');
+  });
 });
 
 describe('README images', () => {

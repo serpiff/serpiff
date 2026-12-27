@@ -133,7 +133,7 @@ export function DiffFooter(props: DiffFooterProps) {
   const canKeepAwake = useCan('keepAwake');
   return (
     <Footer
-      left={<DiffFooterLeft sessionId={sessionId} info={info} sha={sha} filePaths={filePaths} onOpenSetupLog={onOpenSetupLog} />}
+      left={<DiffFooterLeft sessionId={sessionId} info={info} sha={sha} filePaths={filePaths} onOpenSetupLog={onOpenSetupLog} diffPaneRef={diffPaneRef} />}
       right={
         <>
           {/* Issue #1486 (§86): keep the Mac awake, left of the terminal toggle. */}

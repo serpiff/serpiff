@@ -73,7 +73,7 @@ import { CardSelectionBar } from './CardSelectionBar';
 import { peekHeaderSelector, peekLineBaseSelector, peekLineSelector } from '../../lib/peekBody';
 import type { PeekChain } from '../../lib/peekChain';
 import { closeAt, expandBodyWindowAt, openAt, resetBodyWindowAt, returnTo, sameChain, viewedSuffixStart, wasTicked } from '../../lib/peekChain';
-import { cascadeFollowsTick, isPeekAlignTargetOffscreen, movedSince, PEEK_HEADER_FALLBACK_PX, peekAlignClearance, peekAlignRowIndex, peekLinkOrigin } from '../../lib/peekAlign';
+import { cascadeFollowsTick, isPeekAlignTargetOffscreen, movedSince, PEEK_HEADER_FALLBACK_PX, peekAlignClearance, peekAlignHold, peekAlignRowIndex, peekLinkOrigin } from '../../lib/peekAlign';
 import type { PeekAlignTarget, TickMark } from '../../lib/peekAlign';
 import { choosePeekLanding } from '../../lib/peekLanding';
 import {
@@ -3560,8 +3560,8 @@ export function SplitDiff({
   // 「閉じたら、画面外の行をヘッダの直下に合わせる」) takes over: `onCascadeClose` below
   // requests an alignment of the row that opened the outermost closed level,
   // whose watch (`startScrollWatch`) first stops this one — so the two never
-  // fight over `scrollTop`. That alignment happens only when the row is off
-  // screen; when it is in view nothing is aligned and this watch keeps running.
+  // fight over `scrollTop`. A row only the close brought into view is not
+  // aligned, and this watch keeps running.
   // `scrollWatchStopRef` holds the currently-running watch's own stop
   // function so a second tick shortly after the first cancels it, rather
   // than two watches fighting over the same `scrollTop`; the effect below
@@ -3577,6 +3577,9 @@ export function SplitDiff({
     scrollWatchStopRef.current?.();
     scrollWatchStopRef.current = stop;
   }, []);
+  // The tick's watch while it is still running, so a cascade close can put the root row back before it
+  // measures the line it switches to.
+  const tickWatchRef = useRef<{ el: HTMLElement; offset: number } | null>(null);
   // The last card-header Viewed toggle (any direction), for `onCascadeClose`'s `cascadeFollowsTick`.
   const tickMarkRef = useRef<TickMark | null>(null);
   const beginTickAnchorWatch = useCallback(
@@ -3591,24 +3594,44 @@ export function SplitDiff({
         return;
       }
       const targetOffset = anchorEl.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top;
-      startScrollWatch(alignUnderHeader(scrollElRef, () => (anchorEl.isConnected ? anchorEl : null), targetOffset));
+      const watch = { el: anchorEl, offset: targetOffset };
+      tickWatchRef.current = watch;
+      startScrollWatch(
+        alignUnderHeader(scrollElRef, () => (anchorEl.isConnected ? anchorEl : null), targetOffset, () => {
+          if (tickWatchRef.current === watch) tickWatchRef.current = null;
+        }),
+      );
     },
     [findChainRootRow, scrollElRef, startScrollWatch],
   );
 
-  // Issue #1366 (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」): the line a close should put
-  // under the sticky header when it is off screen. Recorded by `requestPeekAlign` right where `setPeeks` is called (outside the
-  // updater, from the current `peeks`) and consumed by the `useLayoutEffect` after the display maps are
-  // built (next to the `peekLanding` effect), i.e. on the `peeks` commit. A ref, so recording never renders,
+  // Issue #1366, #1686 (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」): the line an open or
+  // close acted on. Recorded by `requestPeekAlign` right before `setPeeks` is called (outside the updater, from
+  // the current `peeks`) and consumed by the `useLayoutEffect` after the display maps are built (next to the
+  // `peekLanding` effect), i.e. on the `peeks` commit. `hold` is where the line stays (`peekAlignHold`);
+  // `null` puts it under the header if the close left it off screen. A ref, so recording never renders,
   // expiring after one frame so a `setPeeks` that changes nothing cannot leave a target for some later,
   // unrelated commit. Closes use `peekLinkOrigin(chain before the close, outermost closed level, row)`.
-  const pendingAlignRef = useRef<PeekAlignTarget | null>(null);
-  const requestPeekAlign = useCallback((target: PeekAlignTarget): void => {
-    pendingAlignRef.current = target;
-    requestAnimationFrame(() => {
-      if (pendingAlignRef.current === target) pendingAlignRef.current = null;
-    });
-  }, []);
+  const pendingAlignRef = useRef<{ target: PeekAlignTarget; hold: number | null } | null>(null);
+  // How to find and clear a target's line, from the latest commit's display maps (declared further down).
+  const alignLookupRef = useRef<{ line: (target: PeekAlignTarget) => HTMLElement | null; clearance: (target: PeekAlignTarget) => number } | null>(null);
+  const requestPeekAlign = useCallback(
+    (target: PeekAlignTarget, mode: 'open' | 'close' = 'close'): void => {
+      const lookup = alignLookupRef.current;
+      const pane = scrollElRef.current;
+      const hold =
+        lookup && pane
+          ? peekAlignHold(mode, lookup.line(target)?.getBoundingClientRect() ?? null, pane.getBoundingClientRect(), lookup.clearance(target), anchorRef.current?.getBoundingClientRect())
+          : null;
+      if (mode === 'open' && hold === null) return; // Nothing to keep: an open never goes under the header.
+      const pending = { target, hold };
+      pendingAlignRef.current = pending;
+      requestAnimationFrame(() => {
+        if (pendingAlignRef.current === pending) pendingAlignRef.current = null;
+      });
+    },
+    [scrollElRef],
+  );
 
   // The last time the reader acted on this pane with one of the inputs that also stop `alignUnderHeader`
   // (`lib/scrollAlign.ts`). A Viewed cascade close waits for the write; if the reader has moved since the
@@ -3633,7 +3656,7 @@ export function SplitDiff({
   // Closes a whole chain (the root card's × — depth 0 — or the Ctrl+click
   // toggle below): unlike `onCloseAt` further down, this always removes
   // the row's map entry outright rather than leaving a shorter, non-empty
-  // chain behind. Aligns the chain's origin row under the header when it is off screen (§10).
+  // chain behind. Keeps the chain's origin row in place, or aligns it under the header when off screen (§10).
   const closePeek = useCallback((row: number, side?: 'left' | 'right') => {
     const chain = peeks.get(row);
     if (chain) requestPeekAlign(peekLinkOrigin(chain, 0, row, side));
@@ -3645,22 +3668,16 @@ export function SplitDiff({
     });
   }, [peeks, requestPeekAlign, setPeeks]);
 
-  // The three chain operations (`lib/peekChain.ts`), each closed over
-  // `setPeeks`'s functional updater rather than the current `peeks` value
-  // — so these stay referentially stable across renders (`setPeeks` itself
-  // is a `useCallback` over the store's own stable `setPeeksForPath` action,
-  // this component's own stable `path` and — since #149 e1 — `rowsVersion`, so
-  // it changes only when the file's rows actually change, 2026-09-26 review,
-  // #131, 段階 2b — listed explicitly below only because it's no longer a bare
-  // `useState` setter the linter recognizes as stable on its own), same as
-  // `closePeek` above, even though a new peek click can happen on any
-  // render. Each takes the ROOT row explicitly rather than being bound to
-  // one row apiece: the render below (the `{ type: 'peek' }` display item
-  // and `PeekStack`'s own callbacks) closes over `displayItem.row` at the
-  // call site instead, which is simpler than maintaining one stable
-  // callback per open row.
-  // An open does not scroll (§10 「閉じたら、画面外の行をヘッダの直下に合わせる」).
+  // The three chain operations (`lib/peekChain.ts`) go through `setPeeks`'s
+  // functional updater; the ones that measure a line first also read `peeks`.
+  // Each takes the ROOT row explicitly rather than being bound to one row
+  // apiece: the render below (the `{ type: 'peek' }` display item and
+  // `PeekStack`'s own callbacks) closes over `displayItem.row` at the call
+  // site instead, which is simpler than maintaining one callback per open row.
+  // Keeps the clicked line in place: the card window may shift and move it (§10, #1686). Measured here,
+  // not at the click, because the definition answer arrives later.
   const onOpenNested = useCallback((row: number, depth: number, localIndex: number, decl: DeclRef) => {
+    if (peeks.has(row)) requestPeekAlign({ kind: 'peekLine', row, depth, localIndex, side: 'right' }, 'open');
     setPeeks((prev) => {
       const chain = prev.get(row);
       if (!chain) return prev; // Shouldn't happen — a nested open always comes from an already-open chain.
@@ -3668,7 +3685,7 @@ export function SplitDiff({
       next.set(row, openAt(chain, depth, { decl, fromLocalIndex: localIndex }));
       return next;
     });
-  }, [setPeeks]);
+  }, [peeks, requestPeekAlign, setPeeks]);
   // `closeAt`'s own `setPeeks` update, WITHOUT requesting an alignment — split
   // out from `onCloseAt` below. `PeekPanel`'s own refetch-reset effect
   // (its own doc, PeekPanel.tsx) calls it directly: that is not a
@@ -3699,8 +3716,8 @@ export function SplitDiff({
   // The card's own × (and a Ctrl+click toggling a nested child closed) —
   // both genuine, direct clicks that always DO close something (the card
   // exists at `depth`/`depth + 1`, so `closeAt` can never be a no-op for
-  // either), with no tick/fold involved at all. Aligns the line that opened
-  // level `depth` — the outermost level closed — under the header when it is off screen (§10).
+  // either), with no tick/fold involved at all. Keeps the line that opened level `depth` — the outermost
+  // level closed — in place, or aligns it under the header when off screen (§10).
   const onCloseAt = useCallback(
     (row: number, depth: number, side?: 'left' | 'right') => {
       const chain = peeks.get(row);
@@ -3717,9 +3734,9 @@ export function SplitDiff({
   // `beginTickAnchorWatch`, consumed here). Then it aligns the line that
   // opened the outermost closed level, like a ×; the alignment's
   // `startScrollWatch` stops the tick's watch first, so the two never fight
-  // over `scrollTop`. That happens only when the line is off screen; when it
-  // is in view nothing is aligned and the tick's watch keeps running. A tick
-  // that closes nothing never reaches here and keeps that watch.
+  // over `scrollTop`. A line only the close brought into view is not aligned
+  // and the tick's watch keeps running, as it does for a tick that closes
+  // nothing and so never reaches here.
   const onCascadeClose = useCallback(
     (row: number, depth: number) => {
       const chain = peeks.get(row);
@@ -3728,11 +3745,14 @@ export function SplitDiff({
       // comes before the mark) means the reader has moved on: do not pull them back.
       if (chain && cascadeFollowsTick(mark, row, Date.now()) && !movedSince(mark?.at, lastPaneInputAtRef.current)) {
         tickMarkRef.current = null;
+        // Measure with the root row where the reader left it, not mid-shift from the tick's fold.
+        const tick = tickWatchRef.current;
+        if (tick?.el.isConnected && scrollElRef.current) alignOnce(scrollElRef.current, tick.el, tick.offset);
         requestPeekAlign(peekLinkOrigin(chain, depth, row));
       }
       applyCloseAt(row, depth);
     },
-    [peeks, requestPeekAlign, applyCloseAt],
+    [peeks, requestPeekAlign, applyCloseAt, scrollElRef],
   );
   // Issue #152: a peek card's window band was clicked — widens only that link's window
   // (`expandBodyWindowAt`); descendants stay open. Not a close, so no alignment.
@@ -3761,7 +3781,7 @@ export function SplitDiff({
     });
   }, [setPeeks]);
   // A band's "return to this peek": closes levels `depth + 1` and deeper, so the line that opened level
-  // `depth + 1` goes under the header when it is off screen (§10). Nothing is closed when `depth` is already the last level.
+  // `depth + 1` stays in place, or goes under the header when off screen (§10). Nothing is closed when `depth` is already the last level.
   const onReturnTo = useCallback((row: number, depth: number) => {
     const chain = peeks.get(row);
     if (chain && chain.length > depth + 1) requestPeekAlign(peekLinkOrigin(chain, depth + 1, row));
@@ -3908,7 +3928,7 @@ export function SplitDiff({
         // A fresh root chain: one link, opened from the main diff (not from
         // inside any card, hence `fromLocalIndex: null` — see `PeekLink`'s
         // own doc comment).
-        // An open does not scroll (§10 「閉じたら、画面外の行をヘッダの直下に合わせる」).
+        // Nothing above the clicked row moves here, so there is no place to keep (§10).
         setPeeks((prev) => {
           const next = new Map(prev);
           next.set(from.rowIndex, [{ decl: target, fromLocalIndex: null }]);
@@ -5601,48 +5621,80 @@ export function SplitDiff({
     );
   }, [peekLanding, virtualizer, scrollElRef, alignLanding]);
 
-  // Issue #1366 (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」): consumes `pendingAlignRef` on the
-  // commit of the `peeks` change a close made. Instant (no animation). The `alignUnderHeader` watch is
-  // deliberately NOT this effect's cleanup: right after a close `peeks` changes again (a card's window
-  // initialising, ...), which would cut the watch short — same reason as `peekLanding` above. It lives in
-  // `scrollWatchStopRef` (`startScrollWatch`) and is stopped by the next alignment or on unmount.
-  useLayoutEffect(() => {
-    const target = pendingAlignRef.current;
-    if (!target) return;
-    const alignCtx = { decls, headerHeight, rowDisplayIndex, baseRowDisplayIndex, firstRowDisplayIndex, peekHeaderHeight: PEEK_HEADER_FALLBACK_PX };
-    // A card line's clearance includes its card's heading, measured each time it is asked.
-    const clearanceNow = () =>
-      peekAlignClearance(target, target.kind === 'peekLine' ? { ...alignCtx, peekHeaderHeight: peekHeaderHeightOf(target.row, target.depth) } : alignCtx);
-    const clearance = clearanceNow();
-    const scrollPane = scrollElRef.current;
-    // §10: a line already fully in view stays where it is (and the tick's watch, if any, keeps running).
-    const keepInView = (el: Element | null | undefined): boolean =>
-      !!scrollPane && !isPeekAlignTargetOffscreen(el ? el.getBoundingClientRect() : null, scrollPane.getBoundingClientRect(), clearance);
-    if (target.kind === 'row') {
-      const index = peekAlignRowIndex(target.row, target.side, alignCtx);
-      if (index === undefined) return; // Not displayed (yet): wait for a later commit, until the frame expiry.
-      pendingAlignRef.current = null;
-      if (keepInView(anchorRef.current?.querySelector(`[data-index="${index}"]`))) return;
-      // Scroll first so a row the virtualizer has not mounted is reached, then keep it under the header.
-      const offset = virtualizer.getOffsetForIndex(index, 'start');
-      if (offset) virtualizer.scrollToOffset(Math.max(0, offset[0] - clearance), { align: 'start' });
-      startScrollWatch(
-        alignUnderHeader(scrollElRef, () => anchorRef.current?.querySelector(`[data-index="${index}"]`) ?? null, clearance),
-      );
-      return;
-    }
-    // A card's body is not virtualized: once its item is mounted the line is in the DOM. A left click in
-    // Unified lands on the body row's `-` line when it has one (like the `'peekLine'` search landing).
-    const getLine = (): HTMLElement | null => {
+  // The one way both the measurement before `setPeeks` and the alignment after it find a target's line. A
+  // card's window shift recreates its rows, so the line is looked up every time, never held.
+  const alignLineOf = useCallback(
+    (target: PeekAlignTarget): HTMLElement | null => {
       const pane = anchorRef.current;
       if (!pane) return null;
+      if (target.kind === 'row') {
+        const index = peekAlignRowIndex(target.row, target.side, { rowDisplayIndex, baseRowDisplayIndex });
+        return index === undefined ? null : pane.querySelector<HTMLElement>(`[data-index="${index}"]`);
+      }
+      // A left click in Unified lands on the body row's `-` line when it has one (like the `'peekLine'`
+      // search landing).
       return (
         (target.side === 'left' ? pane.querySelector<HTMLElement>(peekLineBaseSelector(target.row, target.depth, target.localIndex)) : null) ??
         pane.querySelector<HTMLElement>(peekLineSelector(target.row, target.depth, target.localIndex))
       );
-    };
-    const lineEl = getLine();
+    },
+    [rowDisplayIndex, baseRowDisplayIndex],
+  );
+  // How far below the pane's top the line counts as covered. A card line's includes its card's heading,
+  // measured each time it is asked.
+  const alignClearanceOf = useCallback(
+    (target: PeekAlignTarget): number =>
+      peekAlignClearance(target, {
+        decls,
+        headerHeight,
+        rowDisplayIndex,
+        baseRowDisplayIndex,
+        firstRowDisplayIndex,
+        peekHeaderHeight: target.kind === 'peekLine' ? peekHeaderHeightOf(target.row, target.depth) : PEEK_HEADER_FALLBACK_PX,
+      }),
+    [decls, headerHeight, rowDisplayIndex, baseRowDisplayIndex, firstRowDisplayIndex, peekHeaderHeightOf],
+  );
+  useLayoutEffect(() => {
+    alignLookupRef.current = { line: alignLineOf, clearance: alignClearanceOf };
+  }, [alignLineOf, alignClearanceOf]);
+
+  // Issue #1366, #1686 (docs/design.md §10 「閉じたら、画面外の行をヘッダの直下に合わせる」): consumes `pendingAlignRef` on the
+  // commit of the `peeks` change an open or close made. Instant (no animation). The `alignUnderHeader` watch is
+  // deliberately NOT this effect's cleanup: right after a close `peeks` changes again (a card's window
+  // initialising, ...), which would cut the watch short — same reason as `peekLanding` above. It lives in
+  // `scrollWatchStopRef` (`startScrollWatch`) and is stopped by the next alignment or on unmount.
+  useLayoutEffect(() => {
+    const pending = pendingAlignRef.current;
+    if (!pending) return;
+    const { target, hold } = pending;
     const scrollEl = scrollElRef.current;
+    if (hold !== null) {
+      pendingAlignRef.current = null;
+      // Later frames ask the latest maps. A line not drawn yet is put back once it is.
+      const getLine = () => alignLookupRef.current?.line(target) ?? null;
+      const el = alignLineOf(target);
+      if (el && scrollEl) alignOnce(scrollEl, el, hold);
+      startScrollWatch(alignUnderHeader(scrollElRef, getLine, hold));
+      return;
+    }
+    const clearance = alignClearanceOf(target);
+    // §10: a line already fully in view stays where it is (and the tick's watch, if any, keeps running).
+    const keepInView = (el: Element | null): boolean =>
+      !!scrollEl && !isPeekAlignTargetOffscreen(el ? el.getBoundingClientRect() : null, scrollEl.getBoundingClientRect(), clearance);
+    const getLine = () => alignLineOf(target);
+    if (target.kind === 'row') {
+      const index = peekAlignRowIndex(target.row, target.side, { rowDisplayIndex, baseRowDisplayIndex });
+      if (index === undefined) return; // Not displayed (yet): wait for a later commit, until the frame expiry.
+      pendingAlignRef.current = null;
+      if (keepInView(getLine())) return;
+      // Scroll first so a row the virtualizer has not mounted is reached, then keep it under the header.
+      const offset = virtualizer.getOffsetForIndex(index, 'start');
+      if (offset) virtualizer.scrollToOffset(Math.max(0, offset[0] - clearance), { align: 'start' });
+      startScrollWatch(alignUnderHeader(scrollElRef, getLine, clearance));
+      return;
+    }
+    // A card's body is not virtualized: once its item is mounted the line is in the DOM.
+    const lineEl = getLine();
     if (keepInView(lineEl)) {
       pendingAlignRef.current = null;
       return;
@@ -5658,8 +5710,8 @@ export function SplitDiff({
       if (offset) virtualizer.scrollToOffset(Math.max(0, offset[0] - clearance), { align: 'start' });
     }
     pendingAlignRef.current = null;
-    startScrollWatch(alignUnderHeader(scrollElRef, getLine, clearanceNow));
-  }, [peeks, decls, headerHeight, rowDisplayIndex, baseRowDisplayIndex, firstRowDisplayIndex, peekDisplayIndexByRow, virtualizer, scrollElRef, startScrollWatch, peekHeaderHeightOf]);
+    startScrollWatch(alignUnderHeader(scrollElRef, getLine, () => alignClearanceOf(target)));
+  }, [peeks, rowDisplayIndex, baseRowDisplayIndex, peekDisplayIndexByRow, virtualizer, scrollElRef, startScrollWatch, alignLineOf, alignClearanceOf]);
 
   // Issue #229: `[gutter] base head [sign?] text` in Unified (`lib/diffColumns.ts`).
   // Every full-width item (`GapRow`, `FoldedRow`, `SinceViewedHeaderRow`)
@@ -6981,8 +7033,8 @@ export function SplitDiff({
           inside `PeekStack`/`PeekPanel` instead. Renders nothing; keyed by
           `row` (the chain's own root row, `peeks`' map key) like every
           other per-chain lookup in this file. `onCascadeClose`, NOT
-          `onCloseAt`: it aligns only when the cascade really closed
-          something, and (via `startScrollWatch`) replaces the watch
+          `onCloseAt`: it moves the pane only after the reader's own tick
+          in this chain, and (via `startScrollWatch`) replaces the watch
           `beginTickAnchorWatch` started when the tick was made. */}
       {Array.from(peeks.entries()).map(([row, chain]) => (
         <PeekChainWatcher key={row} sessionId={sessionId} row={row} chain={chain} onCloseAt={onCascadeClose} />
